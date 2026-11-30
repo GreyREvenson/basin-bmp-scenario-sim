@@ -10,127 +10,37 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
-import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
-from numpy.random import SeedSequence, default_rng
+from numpy.random import SeedSequence
 
-from basin_bmp_sim.bmp.pathways.plet_pathway_efficiency import _apply_pathway_reduction, _get_current_total_load_rate, _get_pathway_load_rates
-from basin_bmp_sim.bmp.sampling.selection import _get_bmp_name, _get_bmp_selection_probs, _select_bmp_type
-from basin_bmp_sim.bmp.sampling.efficiency import _sample_efficiency_map
-from basin_bmp_sim.bmp.grassed_waterway.response.plet_pathway_efficiency import _simulate_grassed
-from basin_bmp_sim.bmp.infield.response.plet_pathway_efficiency import _simulate_infield
-from basin_bmp_sim.bmp.wetland.response.plet_pathway_efficiency import _simulate_wetland
-from basin_bmp_sim.scenarios.generator import (
-    BMPScenario, StochasticScenarioGenerator,
-)
-from basin_bmp_sim.science.formulations.formulation_registry import validate_formulation_selection
-from basin_bmp_sim.scenarios.costs import _estimate_costs_for_probabilities, _get_bmp_cost, _select_cost_rate_median
-from basin_bmp_sim.science.afo.feedlot import feedlot_bmp_cost_quantities
-from basin_bmp_sim.common.io import _write_parquet_atomic, _flatten_plot_records
-from basin_bmp_sim.common.distributions import sample_group_key
+from basin_bmp_sim.scenarios.generator import BMPScenario
+from basin_bmp_sim.common.io import _write_parquet_atomic
 from basin_bmp_sim.common.logging import make_worker_logger, log_scope
-from basin_bmp_sim.domain.parcel import (
-    _get_delivery_coeffs,
-    _get_parcel_metadata,
-    _get_parcel_out_oids,
-    _get_parcel_up_list,
-    _sample_parcel_index,
-    _sample_load_rate,
-)
-from basin_bmp_sim.scenarios.sampling import _piecewise_quantile_sample, _sample_from_stats, _trunc_normal
 from basin_bmp_sim.results.bmp_summary import BMPSummaryCollector
 from basin_bmp_sim.execution.bmi_coupling import AnnualBmiScenarioCoupler, get_bmi_value
 from basin_bmp_sim.results.trajectory_output_manager import collect_and_write_trajectories
 from basin_bmp_sim.science.model_context import ScenarioModelContext
 from basin_bmp_sim.science.prepared_inputs import PreparedModelInputs
-from basin_bmp_sim.science.assemblies.annual_model_realization import AnnualModelRealization
 from basin_bmp_sim.science.accounting.afo_accounting import (
     build_operation_budget_rows, build_load_component_rows,
 )
 from basin_bmp_sim.science.diagnostics.load_parameter_records import model_parameter_records
 from basin_bmp_sim.domain.constants import (
-    CURRENT_TIMESTEP_YEARS as _CURRENT_TIMESTEP_YEARS,
     CFG_BMP_COST,
-    CFG_BMP_SEL,
-    CFG_DETERMINISTIC_BMP_TYPE_ORDER,
-    CFG_DETERMINISTIC_PARCEL_ORDER,
     CFG_OUTPUTS,
     CFG_PARALLEL,
-    CFG_VERBOSE,  # pass verbose to worker loggers
-    # Failure config keys
-    CFG_BMP_FAIL_RATE,
-    CFG_BMP_FAIL_REDUCTION,
-    DEFAULT_BMP_FAIL_REDUCTION,
-    # Outputs
-    OUTPUT_PORTION_TREATED,
-    OUTPUT_BMP_FAILED,
-    COL_POLLUTANT,
-    COL_PATHWAY,
-    COL_SDR_F_TO_S,
-    COL_SDR_S_TO_O,
-    COL_NDR_F_TO_S,
-    COL_NDR_S_TO_O,
-    DATA_AVG_AREA_HA,
-    DATA_AVG_PERIM_M,
-    DATA_BMP_COST,
-    DATA_BMP_EFFICIENCY,
-    DATA_BMP_LIMIT_N,
-    DATA_BMP_LIMIT_USD,
-    DATA_CPS,
-    DATA_DELIVERY_RATIOS,
+    CFG_VERBOSE,
     DATA_N_SCENARIOS,
-    DATA_RANDOM_SEED,
-    DATA_OUTLET_LOC,
-    DATA_OUTLET_MEAN,
-    DATA_OUTLET_TARGET,
-    DATA_PARCEL_OUT_MAP,
-    DATA_PARCEL_P,
-    DATA_PARCEL_DOWN_MAP,
-    DATA_PARCELS,
-    DATA_POLLUTANT_LOAD_RATE,
-    DATA_LOAD_GENERATION,
-    DATA_PLET_INPUTS,
-    DATA_RUSLE_INPUTS,
-    DATA_POLLUTANT_CONCENTRATIONS,
-    DATA_GROUNDWATER_CONCENTRATIONS,
-    DATA_PATHWAYS,
-    DATA_POLLUTANT_LOAD_RATE_PATHWAY_FRACTIONS,
-    DATA_POLLUTANT_LOAD_RATE_IS_AGGREGATE,
-    LOAD_GROUNDWATER_LOADS,
-    LOAD_MODE_PLET_RUSLE,
-    LOAD_MODE_STATISTICAL,
-    DATA_POLLUTANTS,
-    DIR_OUTLET_TRAJECTORIES,
     DIR_SCENARIO_METRICS,
-    FILE_ALL_SCENARIOS_PARQUET,
-    OUTPUT_BUFFER_AREA,
-    OUTPUT_CATCHMENT_RATIO,
-    OUTPUT_COST_USD,
-    OUTPUT_IMPACTED_PIDS,
-    OUTPUT_LINEAR_LENGTH,
-    OUTPUT_REMOVED,
-    OUTPUT_TREATED,
-    OUTPUT_WETLAND_AREA,
     XAXIS_COST,
     XAXIS_COUNT,
     YAXIS_MEAN,
     YAXIS_TARGET,
     YAXIS_TOTAL,
 )
-
-
-# Scientific accounting symbols used by this driver.
-from basin_bmp_sim.science.accounting.bmp_mass import (
-    _safe_mass_ratio, _bmp_impacted_parcel_indices,
-    _removed_mass_by_parcel_kg, _baseline_mass_before_bmp_kg,
-    _add_mass_metrics_to_bmp_record,
-)
-from basin_bmp_sim.science.routing.outlet_delivery import _accumulate_delivered_bmp_reductions
-from basin_bmp_sim.scenarios.deterministic_selection import _next_deterministic_bmp_type
-
 
 
 class Model(PreparedModelInputs):
@@ -150,7 +60,6 @@ class Model(PreparedModelInputs):
         """
         outputs_dir = Path(self.cfg[CFG_OUTPUTS])
         outputs_dir.mkdir(parents=True, exist_ok=True)
-        self.outputs_dir = outputs_dir
 
         n_scenarios = int(self.data[DATA_N_SCENARIOS])
         parallel = dict(self.cfg.get(CFG_PARALLEL) or {})
@@ -183,10 +92,6 @@ class Model(PreparedModelInputs):
         return collect_and_write_trajectories(
             results, outputs_dir, self.logger, write_parquet=_write_parquet_atomic
         )
-
-
-# Historical name retained for external callers and regression fixtures.
-_ScenarioContext = ScenarioModelContext
 
 
 def _run_one_scenario(
@@ -223,7 +128,7 @@ def _run_one_scenario(
         scenario_id=sid,
         verbose=bool(cfg[CFG_VERBOSE]),
     )
-    ctx = _ScenarioContext(cfg, shared, logger, seed)
+    ctx = ScenarioModelContext(cfg, shared, logger, seed)
 
     with log_scope(label=f"scenario {sid}", logger=logger, level=logging.INFO):
         logger.info(f"=== scenario {sid} start ===")

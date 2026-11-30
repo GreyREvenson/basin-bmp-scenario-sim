@@ -8,28 +8,26 @@ from __future__ import annotations
 from basin_bmp_sim.bmp.sampling.selection import _get_bmp_selection_probs
 
 import logging
-from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 import numpy as np
 import pandas as pd
 
-from basin_bmp_sim.scenarios.sampling_context import SamplingContext
 from basin_bmp_sim.science.formulations.formulation_registry import validate_formulation_selection
 from basin_bmp_sim.common.logging import log_scope
 from basin_bmp_sim.domain.constants import (
-    CFG_BMP_SEL, DATA_RANDOM_SEED, DATA_PARCELS, DATA_POLLUTANTS,
+    DATA_PARCELS, DATA_POLLUTANTS,
     DATA_PARCEL_OUT_MAP, DATA_PARCEL_DOWN_MAP, DATA_PARCEL_P,
     DATA_OUTLET_LOC, DATA_OUTLET_TARGET, DATA_OUTLET_MEAN,
     DATA_PATHWAYS, DATA_POLLUTANT_LOAD_RATE_PATHWAY_FRACTIONS,
     DATA_POLLUTANT_LOAD_RATE_IS_AGGREGATE, DATA_CPS, DATA_BMP_EFFICIENCY,
     DATA_LOAD_GENERATION, DATA_PLET_INPUTS, DATA_RUSLE_INPUTS,
     DATA_POLLUTANT_CONCENTRATIONS, DATA_GROUNDWATER_CONCENTRATIONS,
-    DATA_POLLUTANT_LOAD_RATE, DATA_AVG_AREA_HA, DATA_AVG_PERIM_M,
+    DATA_POLLUTANT_LOAD_RATE,
     COL_POLLUTANT, COL_PATHWAY, LOAD_MODE_PLET_RUSLE,
 )
 
-class PreparedModelInputs(SamplingContext):
+class PreparedModelInputs:
     """Reusable validated model-input preparation, independent of the driver.
 
     Builds validated lookup tables and worker inputs; does not execute scenarios.
@@ -67,9 +65,6 @@ class PreparedModelInputs(SamplingContext):
         self.cfg = cfg
         self.data = data
         self.logger = logger
-        seed = data[DATA_RANDOM_SEED]
-        self.rng = np.random.default_rng(seed)
-        self.outputs_dir: Optional[Path] = None
 
         # Pathway definitions and aggregate-load-rate fractions are validated in
         # input_config because statistical mode may use arbitrary pathway names.
@@ -225,7 +220,7 @@ class PreparedModelInputs(SamplingContext):
 
 
             # BMP selection probabilities (possibly via costs or explicit table)
-            bmp_probs = _get_bmp_selection_probs(self, self.cfg.get(CFG_BMP_SEL))
+            bmp_probs = _get_bmp_selection_probs(self)
             self.bmp_cps = bmp_probs["cps"].astype(int).tolist()
             self.bmp_selection_probs = bmp_probs["probability"].astype(float).to_numpy()
 
@@ -249,7 +244,6 @@ class PreparedModelInputs(SamplingContext):
         pollutant_load_rate_is_aggregate = bool(self.pollutant_load_rate_is_aggregate)
 
         return dict(
-            cfg=self.cfg,
             data=self.data,
             # Full hydrologic parcel universe.  Scenario load arrays, routing,
             # and upstream relationships use these indices.
@@ -284,13 +278,10 @@ class PreparedModelInputs(SamplingContext):
             groundwater_loads=self.groundwater_loads,
             # AFO support is optional.  Some lightweight Model objects (including
             # hydrologic-universe test fixtures) are constructed with __new__ and
-            # intentionally omit optional attributes.  Match _ScenarioContext's
+            # intentionally omit optional attributes.  Match ScenarioModelContext's
             # defaults instead of requiring an AFO input when none is configured.
             afo_inputs=getattr(self, "afo_inputs", None),
             feedlot_bmp_cps=set(getattr(self, "feedlot_bmp_cps", None) or ()),
             bmp_cps=self.bmp_cps,
             bmp_selection_probs=self.bmp_selection_probs,
-            avg_area_ha=self.data[DATA_AVG_AREA_HA],
-            avg_perim_m=self.data[DATA_AVG_PERIM_M],
-            random_seed=self.data.get("random_seed"),
         )

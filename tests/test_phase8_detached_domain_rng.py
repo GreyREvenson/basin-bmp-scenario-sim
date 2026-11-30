@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from basin_bmp_sim.execution.bmi_coupling import AnnualBmiScenarioCoupler, get_bmi_value
-from basin_bmp_sim.execution.monte_carlo_driver import _ScenarioContext
+from basin_bmp_sim.science.model_context import ScenarioModelContext
 from basin_bmp_sim.interfaces.bmi.watershed_model_bmi import WatershedModelBmi
 from basin_bmp_sim.interfaces.domain_exchange import (
     DOMAIN_FIELDS, export_placement_domain, install_placement_domain,
@@ -20,7 +20,7 @@ from test_phase2_scenario_generation import _case, _capture
 
 def _coupler(case, tmp_path, *, replay=None):
     shared, cfg, seed = _case(case, tmp_path)
-    ctx = _ScenarioContext(cfg, shared, logging.getLogger("phase8"), seed)
+    ctx = ScenarioModelContext(cfg, shared, logging.getLogger("phase8"), seed)
     return AnnualBmiScenarioCoupler(ctx, cfg, ctx.logger,
                                     scenario_id=1, seed=seed, replay=replay)
 

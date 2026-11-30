@@ -10,7 +10,7 @@ from basin_bmp_sim.execution.bmi_coupling import (
     AnnualBmiScenarioCoupler, get_bmi_value, transfer_bmi_value,
     validate_annual_model_bmi,
 )
-from basin_bmp_sim.execution.monte_carlo_driver import _ScenarioContext
+from basin_bmp_sim.science.model_context import ScenarioModelContext
 from basin_bmp_sim.interfaces.annual_model_contract import (
     AnnualBMPPlacement, AnnualLoadSnapshot, AnnualModelDomain,
 )
@@ -82,7 +82,7 @@ class IndependentToyBackend:
 
 def test_domain_and_snapshot_are_typed_validated_and_defensively_copied(tmp_path):
     shared, cfg, seed = _case('mixed_budget', tmp_path)
-    ctx = _ScenarioContext(cfg, shared, logging.getLogger('p10.domain'), seed)
+    ctx = ScenarioModelContext(cfg, shared, logging.getLogger('p10.domain'), seed)
     dom = _domain(ctx)
     original = dom.parcel_area_ha.copy()
     ctx.parcel_area_ha[:] = 300.0
@@ -104,7 +104,7 @@ def test_domain_and_snapshot_are_typed_validated_and_defensively_copied(tmp_path
 
 def test_external_model_couples_to_unmodified_generator_without_native_context(monkeypatch, tmp_path):
     manifest, shared, cfg, seed = _mocked_config_inputs(monkeypatch, tmp_path, 'mixed_budget')
-    ctx = _ScenarioContext(cfg, shared, logging.getLogger('p10.toy'), seed)
+    ctx = ScenarioModelContext(cfg, shared, logging.getLogger('p10.toy'), seed)
     domain = _domain(ctx)
     backend = IndependentToyBackend(domain)
     external = ExternalWatershedModelBmi(domain, backend, np.random.default_rng(seed))
@@ -135,7 +135,7 @@ def test_external_model_couples_to_unmodified_generator_without_native_context(m
 
 def test_invalid_external_request_rejected_before_backend_call(tmp_path):
     shared, cfg, seed = _case('mixed_budget', tmp_path)
-    ctx = _ScenarioContext(cfg, shared, logging.getLogger('p10.invalid'), seed)
+    ctx = ScenarioModelContext(cfg, shared, logging.getLogger('p10.invalid'), seed)
     domain = _domain(ctx)
     backend = IndependentToyBackend(domain)
     external = ExternalWatershedModelBmi(domain, backend, np.random.default_rng(seed))
@@ -176,7 +176,7 @@ def test_invalid_external_request_rejected_before_backend_call(tmp_path):
 
 def test_preflight_rejects_altered_external_units(tmp_path, monkeypatch):
     shared, cfg, seed = _case('mixed_budget', tmp_path)
-    ctx = _ScenarioContext(cfg, shared, logging.getLogger('p10.preflight'), seed)
+    ctx = ScenarioModelContext(cfg, shared, logging.getLogger('p10.preflight'), seed)
     dom = _domain(ctx)
     model = ExternalWatershedModelBmi(dom, IndependentToyBackend(dom), np.random.default_rng(seed))
     model.initialize()
@@ -191,7 +191,7 @@ def test_preflight_rejects_altered_external_units(tmp_path, monkeypatch):
 
 def test_external_backend_fails_preflight_if_pollutant_identity_differs(monkeypatch, tmp_path):
     manifest, shared, cfg, seed = _mocked_config_inputs(monkeypatch, tmp_path, 'mixed_budget')
-    ctx = _ScenarioContext(cfg, shared, logging.getLogger('p10.mismatch'), seed)
+    ctx = ScenarioModelContext(cfg, shared, logging.getLogger('p10.mismatch'), seed)
     base = _domain(ctx)
     incompatible = AnnualModelDomain(
         base.parcel_ids, base.outlet_oids, tuple(reversed(base.pollutants)),
@@ -213,7 +213,7 @@ def test_external_backend_fails_preflight_if_pollutant_identity_differs(monkeypa
 
 def test_signed_efficiencies_are_preserved_in_neutral_placement_request(tmp_path):
     shared, cfg, seed = _case('mixed_budget', tmp_path)
-    ctx = _ScenarioContext(cfg, shared, logging.getLogger('p10.signed'), seed)
+    ctx = ScenarioModelContext(cfg, shared, logging.getLogger('p10.signed'), seed)
     dom = _domain(ctx)
     backend = IndependentToyBackend(dom)
     model = ExternalWatershedModelBmi(dom, backend, np.random.default_rng(seed))

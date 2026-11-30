@@ -16,14 +16,14 @@ from reference_backend.annual_linear import LinearAnnualBackend, make_backend
 from basin_bmp_sim.execution.backend_selection import run_backend_selection
 from basin_bmp_sim.interfaces.annual_model_contract import AnnualBMPPlacement
 from basin_bmp_sim.certification.acceptance import accept_backend
-from basin_bmp_sim.execution.monte_carlo_driver import _ScenarioContext
+from basin_bmp_sim.science.model_context import ScenarioModelContext
 from test_phase10_model_neutral_exchange import _domain
 from test_phase9_independent_bmi_initialization import _mocked_config_inputs
 
 
 def _fixture(monkeypatch, tmp_path):
     manifest, shared, cfg, seed = _mocked_config_inputs(monkeypatch, tmp_path, "mixed_budget")
-    domain = _domain(_ScenarioContext(cfg, shared, logging.getLogger("p19.fixture"), seed))
+    domain = _domain(ScenarioModelContext(cfg, shared, logging.getLogger("p19.fixture"), seed))
     n, p, o, k = map(len, (domain.parcel_ids, domain.pollutants,
                             domain.outlet_oids, domain.pathway_names))
     rows = {

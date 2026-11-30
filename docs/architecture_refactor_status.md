@@ -1,5 +1,10 @@
 # Staged architectural refactor: numerical-equivalence checkpoint
 
+> **Historical development record.** Earlier phases describe the architecture
+> as it existed at that point. For current guidance, see the
+> [framework architecture](framework_architecture.md) and
+> [documentation completion plan](documentation_revision_plan.md).
+
 This branch patch is **phase 1**, not the completed BMI framework. It establishes
 real package boundaries and a numerical regression gate while preserving the
 public `basin_bmp_sim.execution.monte_carlo_driver`, `basin_bmp_sim.bmp`, `basin_bmp_sim.science.plet_rusle`, `basin_bmp_sim.results.bmp_summary` and

@@ -10,7 +10,8 @@ import numpy as np
 import pytest
 
 from basin_bmp_sim.execution.bmi_coupling import AnnualBmiScenarioCoupler, validate_bmi_index_contract
-from basin_bmp_sim.execution.monte_carlo_driver import _ScenarioContext, Model
+from basin_bmp_sim.science.model_context import ScenarioModelContext
+from basin_bmp_sim.execution.monte_carlo_driver import Model
 from basin_bmp_sim.interfaces.bmi.live_scenario_generator_bmi import LiveScenarioGeneratorBmi
 from basin_bmp_sim.interfaces.bmi.watershed_model_bmi import WatershedModelBmi
 from basin_bmp_sim.interfaces.component_bootstrap import ComponentStartup
@@ -89,7 +90,7 @@ def _mocked_config_inputs(monkeypatch, tmp_path, case):
 @pytest.mark.parametrize('case', ['mixed_budget', 'statistical_multi', 'afo_recovery'])
 def test_file_initialized_coupler_matches_legacy_bmi_coupler(monkeypatch, tmp_path, case):
     manifest, shared, cfg, seed = _mocked_config_inputs(monkeypatch, tmp_path, case)
-    expected_context = _ScenarioContext(cfg, deepcopy(shared), logging.getLogger('phase9.native'), seed)
+    expected_context = ScenarioModelContext(cfg, deepcopy(shared), logging.getLogger('phase9.native'), seed)
     expected = AnnualBmiScenarioCoupler(expected_context, cfg, expected_context.logger,
                                         scenario_id=1, seed=seed)
     independent = AnnualBmiScenarioCoupler.from_manifest(manifest)

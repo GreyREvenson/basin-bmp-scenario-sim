@@ -14,14 +14,13 @@ import pytest
 from basin_bmp_sim.execution.bmi_coupling import (
     AnnualBmiScenarioCoupler, get_bmi_value, validate_bmi_index_contract,
 )
-from basin_bmp_sim.execution.monte_carlo_driver import _ScenarioContext
+from basin_bmp_sim.science.model_context import ScenarioModelContext
 from basin_bmp_sim.interfaces.bmi.array_component import BmiArrayComponent
 from basin_bmp_sim.interfaces.bmi.live_scenario_generator_bmi import LiveScenarioGeneratorBmi
 from basin_bmp_sim.interfaces.bmi.watershed_model_bmi import WatershedModelBmi
 from basin_bmp_sim.interfaces.domain_index_contract import index_contract_values, index_manifest
 from basin_bmp_sim.interfaces.exchange_variables import ExchangeVariable, EXCHANGE_SCHEMA_VERSION
 from test_phase2_scenario_generation import _case
-from basin_bmp_sim.science.model_context import ScenarioModelContext as _ScenarioModelContext
 
 
 # Required BMI 2.0 methods (not the optional get_bmi_version extension).
@@ -145,7 +144,7 @@ def test_getter_does_not_silently_write_into_copy_of_destination():
 
 def _ctx(case, tmp_path):
     shared, cfg, seed = _case(case, tmp_path)
-    ctx = _ScenarioContext(cfg, shared, logging.getLogger("phase7.index"), seed)
+    ctx = ScenarioModelContext(cfg, shared, logging.getLogger("phase7.index"), seed)
     return ctx, cfg, seed
 
 
@@ -163,7 +162,7 @@ def test_domain_manifest_is_canonical_and_exposes_index_order(tmp_path):
     assert index_manifest(ctx) == bytes(data["coupling__index_manifest_utf8"])
     # A changed index order must produce a different manifest and fingerprint.
     if len(ctx.parcel_ids) > 1:
-        copied = object.__new__(_ScenarioModelContext)
+        copied = object.__new__(ScenarioModelContext)
         copied.__dict__.update(ctx.__dict__)
         copied.parcel_ids = list(reversed(ctx.parcel_ids))
         assert not np.array_equal(data["coupling__index_fingerprint"],

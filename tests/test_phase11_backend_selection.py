@@ -13,7 +13,7 @@ from basin_bmp_sim.execution import cli as run_model
 from basin_bmp_sim.execution.backend_selection import (
     BackendSelection, build_selected_coupler, run_backend_selection,
 )
-from basin_bmp_sim.execution.monte_carlo_driver import _ScenarioContext
+from basin_bmp_sim.science.model_context import ScenarioModelContext
 from basin_bmp_sim.interfaces.backend_capabilities import (
     AnnualBackendCapabilities, ExternalBackendBundle,
 )
@@ -38,7 +38,7 @@ def _selection(tmp_path, manifest, **updates):
 
 
 def _toy_plugin(monkeypatch, shared, cfg, seed, *, features=None, cps=None, pollutant_override=None):
-    domain = _domain(_ScenarioContext(cfg, shared, logging.getLogger("phase11.toy"), seed))
+    domain = _domain(ScenarioModelContext(cfg, shared, logging.getLogger("phase11.toy"), seed))
     observed = {}
     plugin = ModuleType("phase11_toy_plugin")
 
@@ -119,7 +119,7 @@ def test_capability_rejection_precedes_baseline_initialize_and_rng_draw(monkeypa
         build_selected_coupler(BackendSelection.read(selection))
     assert observed["backend"].baseline is None
     _toy_plugin(monkeypatch, shared, cfg, seed,
-                cps=tuple(cps for cps in _domain(_ScenarioContext(
+                cps=tuple(cps for cps in _domain(ScenarioModelContext(
                     cfg, shared, logging.getLogger("phase11.cps"), seed)).bmp_cps if cps != 656))
     with pytest.raises(ValueError, match="CPS codes"):
         build_selected_coupler(BackendSelection.read(selection))

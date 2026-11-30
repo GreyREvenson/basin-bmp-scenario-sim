@@ -1,5 +1,10 @@
 # Architecture status after Phase 18
 
+> **Historical development record.** Earlier phases describe the architecture
+> as it existed at that point. For current guidance, see the
+> [framework architecture](framework_architecture.md) and
+> [documentation completion plan](documentation_revision_plan.md).
+
 The central separation-of-concerns refactor is largely achieved. Scientific
 PLET/RUSLE and statistical assemblies, BMP response processes and routing,
 scenario sampling/replay, driver/results, formulation selection and versioned

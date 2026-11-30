@@ -6,6 +6,10 @@
 
 `basin-bmp-scenario-sim` is a Monte Carlo framework for connecting uncertainty in parcel-scale pollutant generation and BMP implementation to basin-outlet pollutant outcomes. It operates on annualized pollutant loads and parcel/pathway `load_rates` rather than simulating a continuous hydrograph or water-quality time series.
 
+For the software structure, native and external execution paths, and the
+separation of input preparation, stochastic generation and scientific state,
+see the [current framework architecture](framework_architecture.md).
+
 ## Core quantities
 
 The model distinguishes several related quantities.
@@ -51,7 +55,7 @@ The resulting distribution of outlet loads or target attainment can be interpret
 
 ## Scenario sequence
 
-For each scenario, the model first establishes baseline parcel/pathway pollutant quantities for selected parcels and pollutants. It then repeatedly selects BMP placements and updates the current pathway `load_rates`. Later BMPs operate on quantities remaining after earlier BMPs.
+For each scenario, the model first establishes baseline parcel/pathway pollutant quantities for all modeled parcels and pollutants. It then repeatedly selects BMP placements and updates the current pathway `load_rates`. Later BMPs operate on quantities remaining after earlier BMPs.
 
 Conceptually, for current pathway quantity `L`, treated fraction `f`, and sampled BMP efficiency `e`:
 

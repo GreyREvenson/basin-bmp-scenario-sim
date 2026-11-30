@@ -440,10 +440,8 @@ def test_merge_accounting_includes_induced_manure_receiving_parcels():
     """Feedlot treatment and manure transfer use their own outlet memberships."""
     from collections import defaultdict
     from types import SimpleNamespace
-    from basin_bmp_sim.execution.monte_carlo_driver import (
-        _accumulate_delivered_bmp_reductions,
-        _removed_mass_by_parcel_kg,
-    )
+    from basin_bmp_sim.science.routing.outlet_delivery import _accumulate_delivered_bmp_reductions
+    from basin_bmp_sim.science.accounting.bmp_mass import _removed_mass_by_parcel_kg
 
     ratios = {
         ("P1", "O1"): dict(ndr_f_to_s=0.5, ndr_s_to_o=1.0,
@@ -475,10 +473,8 @@ def test_merge_wetland_reductions_use_upstream_parcel_delivery_factors():
     """An upstream wetland change cannot be delivered using host-only factors."""
     from collections import defaultdict
     from types import SimpleNamespace
-    from basin_bmp_sim.execution.monte_carlo_driver import (
-        _accumulate_delivered_bmp_reductions,
-        _removed_mass_by_parcel_kg,
-    )
+    from basin_bmp_sim.science.routing.outlet_delivery import _accumulate_delivered_bmp_reductions
+    from basin_bmp_sim.science.accounting.bmp_mass import _removed_mass_by_parcel_kg
 
     coeffs = {
         ("P1", "O1"): .1,

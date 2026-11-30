@@ -522,3 +522,19 @@ def test_synthetic_domain_tables_resolve_at_expected_precedence(inputs):
     rate = tables["input_pollutant_load_rate"].set_index(["pid", "pollutant"])
     assert rate.loc[(1, "TN"), "value"] == 30.0
     assert rate.loc[(2, "TN"), "mean"] == 25.0
+
+
+def test_explicit_bmp_selection_is_loaded_before_preparation(inputs):
+    cfg, paths, _, _ = inputs
+    cfg.pop("huc_parameters")
+    write_tables(paths["domain"], input_pollutant_load_rate=[
+        {"pollutant": "TN", "value": 15.0},
+    ])
+    selection = paths["domain"].parent / "bmp_selection.csv"
+    pd.DataFrame({"cps": [340], "probability": [2.0]}).to_csv(selection, index=False)
+    cfg["bmp_sel"] = str(selection)
+    data = input_config.load_and_validate_all(cfg, Logger())
+    assert data["bmp_selection_table"].to_dict("records") == [{"cps": 340, "probability": 1.0}]
+    selection.unlink()
+    prepared = Model(cfg, data, logging.getLogger("test.preloaded_selection"))
+    np.testing.assert_array_equal(prepared.bmp_selection_probs, [1.0])

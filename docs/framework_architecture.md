@@ -1,0 +1,95 @@
+# Current framework architecture
+
+[Back to README](../readme.md) | [Documentation revision plan](documentation_revision_plan.md)
+
+This is the current architecture reference as of Phase 33. The historical
+phase notes explain how the design evolved, not the current import API.
+
+## Responsibilities and execution flow
+
+```mermaid
+flowchart TD
+    C[Configuration and input files] --> L[Load, normalize, validate]
+    L --> P[Prepare deterministic parcel and BMP lookups]
+    P --> D[Monte Carlo driver / selected-backend ensemble]
+    D --> W[Annual watershed-model BMI]
+    D --> G[Stochastic generator BMI]
+    G -->|Placement, efficiencies, design| W
+    W -->|Physical domain, AFO recovery, RNG state| G
+    G -->|Realized cost and RNG state| W
+    W --> R[Results and accounting]
+    G --> S[Scenario definition for replay]
+    R --> A[Ensemble analysis of completed model-neutral results]
+```
+
+The arrows illustrate responsibilities and exchanged information, not the exact
+ordering of every BMI call. In the native path, the generator and watershed
+model are coupled through public BMI numeric arrays; the driver also accesses
+native scientific diagnostics to write its detailed outputs. A selected
+external backend instead implements the model-neutral annual contract. Both
+routes represent annual scenarios rather than a continuous time series.
+
+| Package (`src/basin_bmp_sim/`) | Responsibility |
+|---|---|
+| `config/` | File loading, normalization, scope resolution, schema and cross-table validation |
+| `domain/`, `common/` | Parcel relationships, parameter domains, shared numerical validation, distributions, units and I/O primitives |
+| `scenarios/` | Placement eligibility, design, stochastic sampling, costs, stopping policy and replay |
+| `bmp/` | BMP practice definitions, response selection and scientific response algorithms |
+| `science/` | Deterministic input preparation, annual model state, statistical and PLET/RUSLE assemblies, AFOs, routing and accounting |
+| `interfaces/` | BMI adapters, numerical exchange, startup manifests, lifecycle, model-neutral backend contracts |
+| `execution/` | CLI, Monte Carlo and BMI orchestration, ensemble execution, checkpointing and provenance |
+| `results/` | Native output collection and plotting |
+| `analysis/` | Decision support and post-processing of completed model-neutral ensembles |
+| `certification/` | Contract acceptance, portability and release evidence checks |
+
+`src/reference_backend/` is an independent reference backend for exercising
+interoperability; it is not a replacement scientific formulation or evidence
+of scientific equivalence.
+
+## Input preparation and state ownership
+
+1. `config.loading.load_and_validate_all` reads the source files, including
+   explicit `bmp_sel` weights, and resolves/validates inputs.
+2. `science.prepared_inputs.PreparedModelInputs` builds deterministic lookup
+   structures from the loaded bundle. It has no RNG or stochastic methods.
+   It preserves explicit selection row order; when no explicit selection is
+   configured it derives deterministic cost-based or equal weights.
+3. `science.model_context.ScenarioModelContext` consumes explicitly identified
+   fields from the prepared worker payload and owns a worker RNG. Input
+   tables and lookup structures are treated as read-only (not deeply frozen);
+   the annual model creates its mutable realization state at initialization.
+4. `scenarios.generator_context.GeneratorModelContext` owns a detached copy of
+   the generator inputs and its own RNG. It does not copy scientific load
+   arrays. The BMI domain and versioned RNG-state exchanges preserve the
+   established native draw order across the separate components.
+5. `science.assemblies.annual_model_realization.AnnualModelRealization` applies
+   a method plan, establishes baseline loads and processes each BMP against
+   the remaining loads. It and the scientific context currently share
+   responsibility for mutable realization arrays and AFO bookkeeping.
+
+Generic distribution validation is implemented in
+`domain.statistics_validation`; scalar and tabular input forms use the same
+numeric rules. Some AFO rows are still normalized/validated during sampling,
+and runtime physical checks remain necessary. The scientific methods do not
+need to import the driver to use these utilities.
+
+## Running and extending the framework
+
+- Native execution: `basin-bmp-sim config.yaml` (or
+  `python -m basin_bmp_sim.execution.cli config.yaml`). Native output includes
+  detailed Parquet tables and replay JSON; see [input/output reference](input_output_reference.md).
+- Selected backend execution: `basin-bmp-sim --backend-selection selection.json
+  --coupled-result results.json`. This path supports annual BMI backends and
+  model-neutral JSON results. See [backend selection](phase11_backend_selection.md)
+  and [parallel/resumable ensembles](phase13_parallel_resumable_bmi_ensembles.md).
+- Public BMI contract: see `interfaces/bmi/public_contract_v1.json` and
+  [public contract and audit](phase21_public_bmi_contract_and_audit.md). A
+  compatible interface does not establish scientific validity.
+- Scientific extensions: use the approved formulation/method registries in
+  `science/formulations/`, `science/process_method_registry.py` and
+  `bmp/response_method_registry.py`. Preserve required-input and capability
+  validation, units, indexing, signed mass accounting and reproducibility.
+
+The public CLI and versioned exchange schemas are distinct from private
+Python implementation details. Internal `_` helpers should be imported from
+canonical owners in repository tests rather than reexported by the driver.

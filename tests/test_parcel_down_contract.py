@@ -160,7 +160,8 @@ def test_manifest_geometry_hash_changes_only_with_geometry_or_ids(tmp_path):
 def test_model_reverses_downstream_links_for_wetland_traversal(tmp_path):
     """A/B both drain into C; C drains into D; wetland traverses the reverse."""
     import logging
-    from basin_bmp_sim.execution.monte_carlo_driver import Model, _ScenarioContext
+    from basin_bmp_sim.execution.monte_carlo_driver import Model
+    from basin_bmp_sim.science.model_context import ScenarioModelContext
     from model_test_cases import make_statistical_case
     cfg, data = make_statistical_case(tmp_path, n_scenarios=1)
     # P1 and P2 converge to P3. The model has exactly one downstream per PID.
@@ -168,5 +169,5 @@ def test_model_reverses_downstream_links_for_wetland_traversal(tmp_path):
     model = Model(cfg,data,logging.getLogger('parcel.down.reverse.test'))
     assert _get_parcel_up_list(model, 'P3') == ['P1','P2']
     assert model.parcel_up_idxs[model.pid_to_index['P3']] == [0,1]
-    scenario = _ScenarioContext(cfg,model._shared_payload(),logging.getLogger('parcel.down.ctx'),123)
+    scenario = ScenarioModelContext(cfg,model._shared_payload(),logging.getLogger('parcel.down.ctx'),123)
     assert _get_parcel_up_list(scenario, 'P3') == ['P1','P2']

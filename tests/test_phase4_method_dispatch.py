@@ -18,7 +18,7 @@ from basin_bmp_sim.science.process_method_registry import (
     resolve_process_method, resolve_plet_process_methods,
 )
 from basin_bmp_sim.science.assemblies.annual_model_realization import AnnualModelRealization
-from basin_bmp_sim.execution.monte_carlo_driver import _ScenarioContext
+from basin_bmp_sim.science.model_context import ScenarioModelContext
 from basin_bmp_sim.scenarios.generator import StochasticScenarioGenerator
 from test_phase2_scenario_generation import _case
 
@@ -57,7 +57,7 @@ def test_runoff_and_nutrient_registry_dispatch_actually_executed(tmp_path, monke
             PROCESS_IMPLEMENTATIONS[family], identifier,
             ProcessImplementation(family, identifier, wrapper),
         )
-    ctx = _ScenarioContext(cfg, base, logging.getLogger("phase4.process"), seed)
+    ctx = ScenarioModelContext(cfg, base, logging.getLogger("phase4.process"), seed)
     scientific = AnnualModelRealization.initialize(ctx, ctx.logger)
     assert scientific.method_plan.formulation.identifier == "plet_rusle_annual_v1"
     assert calls["runoff"] > 0
@@ -81,7 +81,7 @@ def test_bmp_response_registry_dispatch_used_by_realization(tmp_path, monkeypatc
     # Limit the choices to an in-field BMP for the injected dispatch check.
     base["bmp_cps"] = [340]
     base["bmp_selection_probs"] = [1.0]
-    ctx = _ScenarioContext(cfg, base, logging.getLogger("phase4.bmp"), seed)
+    ctx = ScenarioModelContext(cfg, base, logging.getLogger("phase4.bmp"), seed)
     scientific = AnnualModelRealization.initialize(ctx, ctx.logger)
     generator = StochasticScenarioGenerator(ctx, cfg)
     placement = generator.next_realization(ctx)

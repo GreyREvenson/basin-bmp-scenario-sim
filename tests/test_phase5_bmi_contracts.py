@@ -9,7 +9,8 @@ import numpy as np
 import pytest
 
 from basin_bmp_sim.domain.constants import DATA_N_SCENARIOS, XAXIS_COUNT, YAXIS_TOTAL
-from basin_bmp_sim.execution.monte_carlo_driver import _ScenarioContext, _run_one_scenario
+from basin_bmp_sim.science.model_context import ScenarioModelContext
+from basin_bmp_sim.execution.monte_carlo_driver import _run_one_scenario
 from basin_bmp_sim.interfaces.bmi import (
     MonteCarloDriverBmi, StochasticScenarioBmi, LiveScenarioGeneratorBmi, WatershedModelBmi,
 )
@@ -112,7 +113,7 @@ def test_scenario_file_bmi_and_csr_multi_parcel(tmp_path, monkeypatch):
 def test_watershed_bmi_uses_existing_scientific_kernels(tmp_path, case):
     shared, cfg, seed = _case(case, tmp_path)
     logger = logging.getLogger(f"phase5.model.{case}")
-    ctx = _ScenarioContext(cfg, shared, logger, seed)
+    ctx = ScenarioModelContext(cfg, shared, logger, seed)
     model = WatershedModelBmi(ctx, logger)
     model.initialize()
     assert_bmi_metadata(model)
@@ -203,7 +204,7 @@ def test_live_generator_bmi_matches_native_rng_and_scientific_response(tmp_path,
     payload, cfg, seed = _case(case, tmp_path)
     logger = logging.getLogger("p5.live." + case)
 
-    ctx_native = _ScenarioContext(cfg, payload, logger, seed)
+    ctx_native = ScenarioModelContext(cfg, payload, logger, seed)
     native_model = AnnualModelRealization.initialize(ctx_native, logger)
     native_gen = StochasticScenarioGenerator(ctx_native, cfg)
     native_plan = native_gen.next_realization(ctx_native)
@@ -213,7 +214,7 @@ def test_live_generator_bmi_matches_native_rng_and_scientific_response(tmp_path,
     )
     native_record = native_model.complete_placement(native_pending, native_done.cost_usd)
 
-    ctx_bmi = _ScenarioContext(cfg, payload, logger, seed)
+    ctx_bmi = ScenarioModelContext(cfg, payload, logger, seed)
     model_bmi = WatershedModelBmi(ctx_bmi, logger)
     model_bmi.initialize()
     gen_bmi = LiveScenarioGeneratorBmi(ctx_bmi, cfg, seed=seed)

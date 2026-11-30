@@ -13,11 +13,10 @@ from basin_bmp_sim.scenarios.costs import _estimate_costs_for_probabilities
 
 import pandas as pd
 import numpy as np
-from typing import Any, Callable, List, Optional, Union
+from typing import Any, Union
 
 
-from basin_bmp_sim.domain.constants import BMP_CPS_NAME_MAP, COL_CPS, COL_PROBABILITY, DATA_BMP_COST, DATA_CPS
-from basin_bmp_sim.config.bmp_loading import load_bmp_selection_probabilities
+from basin_bmp_sim.domain.constants import BMP_CPS_NAME_MAP, COL_CPS, COL_PROBABILITY, DATA_BMP_COST, DATA_CPS, CFG_BMP_SEL
 
 
 
@@ -59,44 +58,19 @@ def _get_bmp_name(self: Any, cps: Union[int, str]) -> str:
     return BMP_CPS_NAME_MAP[key] if key in BMP_CPS_NAME_MAP else f"CPS {key}"
 
 
-def _get_bmp_selection_probs(self: Any, bmp_sel_path: Optional[str]) -> pd.DataFrame:
-    """Build the BMP selection probability table.
+def _get_bmp_selection_probs(self: Any) -> pd.DataFrame:
+    """Use validated explicit weights, deterministic cost estimates, or equal weights.
 
-    The function first attempts to read an explicit probability CSV. If no
-    file is provided, it may estimate probabilities from cost heuristics when
-    enabled in the configuration. Otherwise, all BMP types receive equal
-    probability.
-
-    Parameters
-    ----------
-    self : Model
-        Active simulation model instance.
-    bmp_sel_path : str or None
-        Optional path to a CSV file containing BMP selection probabilities.
-
-    Returns
-    -------
-    pandas.DataFrame
-        Two-column dataframe with ``COL_CPS`` and ``COL_PROBABILITY``.
-
-    Raises
-    ------
-    ValueError
-        If the probability file is malformed, incomplete, or contains invalid
-        probability values.
+    Explicit CSVs are read by configuration loading, never by this sampler.
+    Preserve the supplied row order because it defines the RNG choice index.
     """
-    if bmp_sel_path:
-        return load_bmp_selection_probabilities(
-            bmp_sel_path,
-            self.data[DATA_CPS],
-            self.logger,
-        )
-    else:
-        est_via_costs = self.cfg["bmp_sel_prob_via_costs"]
-        if est_via_costs and self.data[DATA_BMP_COST] is not None:
-            self.logger.info("estimating BMP selection probabilities via cost heuristics")
-            df = _estimate_costs_for_probabilities(self)
-            return df[[COL_CPS, COL_PROBABILITY]]
-        else:
-            probs = np.full(len(self.data[DATA_CPS]), 1.0 / len(self.data[DATA_CPS]))
-            return pd.DataFrame({COL_CPS: self.data[DATA_CPS], COL_PROBABILITY: probs})
+    explicit = self.data.get("bmp_selection_table")
+    if explicit is not None:
+        return explicit
+    if self.cfg.get(CFG_BMP_SEL):
+        raise ValueError("Configured bmp_sel requires a validated bmp_selection_table in prepared inputs")
+    if self.cfg["bmp_sel_prob_via_costs"] and self.data[DATA_BMP_COST] is not None:
+        self.logger.info("estimating BMP selection probabilities via cost heuristics")
+        return _estimate_costs_for_probabilities(self)[[COL_CPS, COL_PROBABILITY]]
+    cps = self.data[DATA_CPS]
+    return pd.DataFrame({COL_CPS: cps, COL_PROBABILITY: np.full(len(cps), 1.0 / len(cps))})

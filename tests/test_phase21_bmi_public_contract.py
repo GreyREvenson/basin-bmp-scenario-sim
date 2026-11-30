@@ -16,7 +16,7 @@ import pytest
 
 from basin_bmp_sim.domain.constants import DATA_N_SCENARIOS
 from basin_bmp_sim.execution.bmi_coupling import AnnualBmiScenarioCoupler, get_bmi_value
-from basin_bmp_sim.execution.monte_carlo_driver import _ScenarioContext
+from basin_bmp_sim.science.model_context import ScenarioModelContext
 from basin_bmp_sim.interfaces.bmi import MonteCarloDriverBmi, StochasticScenarioBmi
 from basin_bmp_sim.interfaces.bmi import public_contract as contract_module
 from basin_bmp_sim.interfaces.bmi.public_contract import (
@@ -28,7 +28,7 @@ from test_phase2_scenario_generation import _case
 
 def _coupler(tmp_path):
     shared, cfg, seed = _case("afo_recovery", tmp_path)
-    ctx = _ScenarioContext(cfg, shared, logging.getLogger("phase21.contract"), seed)
+    ctx = ScenarioModelContext(cfg, shared, logging.getLogger("phase21.contract"), seed)
     return AnnualBmiScenarioCoupler(ctx, cfg, ctx.logger, scenario_id=1, seed=seed), shared, cfg
 
 

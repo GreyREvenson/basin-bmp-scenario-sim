@@ -1,4 +1,5 @@
 numpy
+joblib
 pandas>=2.2
 python-calamine
 xlsxwriter

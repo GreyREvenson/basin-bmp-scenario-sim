@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 from basin_bmp_sim.config import spatial_loading
-from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 
-from basin_bmp_sim.bmp.sampling.selection import _get_bmp_selection_probs
-from basin_bmp_sim.domain.constants import DATA_CPS, DATA_PARCELS
+from basin_bmp_sim.config.bmp_loading import load_bmp_selection_probabilities
+from basin_bmp_sim.domain.constants import DATA_PARCELS
 import basin_bmp_sim.config.loading as input_config
 from basin_bmp_sim.config.spatial_loading import _build_parcel_down_map
 from basin_bmp_sim.execution.monte_carlo_driver import Model
@@ -76,31 +75,19 @@ def test_downstream_integer_ids():
     assert _build_parcel_down_map(rows, ['1','2']) == {'1':'2','2':None}
 
 
-def test_get_bmp_selection_probs_rejects_invalid_probabilities(tmp_path) -> None:
+def test_load_bmp_selection_probabilities_rejects_invalid_probabilities(tmp_path) -> None:
     bmp_sel = tmp_path / "bmp_sel.csv"
     pd.DataFrame({"cps": [329, 412], "probability": [0.8, -0.2]}).to_csv(bmp_sel, index=False)
 
-    model = SimpleNamespace(
-        data={DATA_CPS: [329, 412]},
-        cfg={},
-        logger=DummyLogger(),
-    )
-
     with pytest.raises(ValueError, match="nonnegative"):
-        _get_bmp_selection_probs(model, str(bmp_sel))
+        load_bmp_selection_probabilities(bmp_sel, [329, 412], DummyLogger())
 
-def test_get_bmp_selection_probs_rejects_missing_cps_rows(tmp_path) -> None:
+def test_load_bmp_selection_probabilities_rejects_missing_cps_rows(tmp_path) -> None:
     bmp_sel = tmp_path / "bmp_sel.csv"
     pd.DataFrame({"cps": [329], "probability": [1.0]}).to_csv(bmp_sel, index=False)
 
-    model = SimpleNamespace(
-        data={DATA_CPS: [329, 412]},
-        cfg={},
-        logger=DummyLogger(),
-    )
-
     with pytest.raises(ValueError, match="missing probability rows"):
-        _get_bmp_selection_probs(model, str(bmp_sel))
+        load_bmp_selection_probabilities(bmp_sel, [329, 412], DummyLogger())
 
 def test_prepare_lookup_tables_rejects_duplicate_parcel_ids() -> None:
     model = Model.__new__(Model)

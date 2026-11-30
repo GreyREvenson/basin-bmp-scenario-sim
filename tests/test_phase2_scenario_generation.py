@@ -129,10 +129,10 @@ def test_phase2_matches_unmodified_branch_and_replays(case, tmp_path, monkeypatc
 
 def test_replay_rejects_wrong_seed_and_domain(tmp_path, monkeypatch):
     _, realization = _capture(monkeypatch, tmp_path / "generated", "mixed_budget")
-    from basin_bmp_sim.execution.monte_carlo_driver import _ScenarioContext
+    from basin_bmp_sim.science.model_context import ScenarioModelContext
     import logging
     payload, cfg, seed = _case("mixed_budget", tmp_path / "another")
-    ctx = _ScenarioContext(cfg, payload, logging.getLogger("replay_test"), seed)
+    ctx = ScenarioModelContext(cfg, payload, logging.getLogger("replay_test"), seed)
     from basin_bmp_sim.scenarios.generator import StochasticScenarioGenerator
     wrong_seed = replace(realization, seed=42)
     with pytest.raises(ValueError, match="ID/seed"):

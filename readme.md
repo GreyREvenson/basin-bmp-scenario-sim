@@ -128,6 +128,9 @@ See the docs below for complete examples and mode-specific requirements.
 
 ## Documentation
 
+- [Current framework architecture](docs/framework_architecture.md) — package responsibilities, input and state ownership, BMI coupling, execution and extension boundaries
+- [Documentation completion plan](docs/documentation_revision_plan.md) — full manual and scientific documentation reconciliation before release
+
 - [Model concepts and scientific formulation](docs/model_overview.md) — loads, pathways, Monte Carlo structure, and outlet routing
 - [Configuration reference](docs/configuration.md) — common YAML settings and complete examples for both modes
 - [Statistical load-generation mode](docs/statistical_mode.md) — direct parcel load-rate inputs, arbitrary pathways, aggregate pathway splitting, and coverage rules

@@ -81,9 +81,7 @@ def validate_named_parameter_stats(
     stats = stats_from_row({"parameter": name, **supplied})
     if not stats:
         raise ValueError(f"{label}: {name} has no supported distribution statistics")
-    validate_numeric_distribution_rows(
-        pd.DataFrame([{"parameter": name, **stats}]), label
-    )
+    _validate_numeric_stats(stats, f"{label} row 0")
     for statistic, value in stats.items():
         if statistic == "sd":
             continue
@@ -121,53 +119,58 @@ def validate_numeric_distribution_rows(df: pd.DataFrame, label: str) -> None:
         return
     for index, row in df.iterrows():
         stats = stats_from_row(row)
-        if not stats:
-            raise ValueError(f"{label} row {index} has no fixed value or distribution statistics")
-        has_value = "value" in stats
-        distribution_keys = set(stats) - {"value"}
-        if has_value and distribution_keys:
-            raise ValueError(
-                f"{label} row {index} mixes fixed value with distribution statistics; "
-                "use either value or a distribution, not both"
-            )
-        for key, value in stats.items():
-            if not np.isfinite(float(value)):
-                raise ValueError(f"{label} row {index} statistic {key!r} must be finite")
-        if has_value:
-            continue
-        has_mean = "mean" in stats
-        has_sd = "sd" in stats
-        has_min = "min" in stats
-        has_max = "max" in stats
-        percentiles = sorted((q, stats[f"p{q}"]) for q in range(1, 100) if f"p{q}" in stats)
-        if has_sd and float(stats["sd"]) < 0.0:
-            raise ValueError(f"{label} row {index} sd must be >= 0")
-        if has_min != has_max:
-            raise ValueError(f"{label} row {index} must provide both min and max when either is supplied")
-        if has_min and float(stats["min"]) > float(stats["max"]):
-            raise ValueError(f"{label} row {index} has min > max")
-        if not ((has_mean and has_sd) or (has_min and has_max)):
-            raise ValueError(
-                f"{label} row {index} needs value, mean+sd, or min+max (with optional percentiles)"
-            )
-        if percentiles and not (has_min and has_max):
-            raise ValueError(f"{label} row {index} percentile distributions require min and max endpoints")
-        if percentiles and (has_mean or has_sd):
-            raise ValueError(
-                f"{label} row {index} mixes percentile and normal-distribution statistics; "
-                "use min/max + percentile columns OR mean/sd (optionally with min/max)"
-            )
-        if has_min and has_max:
-            points = [(0, float(stats["min"]))]
-            points.extend((q, float(value)) for q, value in percentiles)
-            points.append((100, float(stats["max"])))
-            for (p0, q0), (p1, q1) in zip(points[:-1], points[1:]):
-                if q1 < q0:
-                    raise ValueError(
-                        f"{label} row {index} distribution is not monotonic: p{p0}={q0} > p{p1}={q1}"
-                    )
-            if has_mean and not (float(stats["min"]) <= float(stats["mean"]) <= float(stats["max"])):
-                raise ValueError(f"{label} row {index} mean must lie between min and max")
+        _validate_numeric_stats(stats, f"{label} row {index}")
+
+
+def _validate_numeric_stats(stats: Mapping[str, float], label: str) -> None:
+    """Check canonical statistics without building an intermediate table."""
+    if not stats:
+        raise ValueError(f"{label} has no fixed value or distribution statistics")
+    has_value = "value" in stats
+    distribution_keys = set(stats) - {"value"}
+    if has_value and distribution_keys:
+        raise ValueError(
+            f"{label} mixes fixed value with distribution statistics; "
+            "use either value or a distribution, not both"
+        )
+    for key, value in stats.items():
+        if not np.isfinite(float(value)):
+            raise ValueError(f"{label} statistic {key!r} must be finite")
+    if has_value:
+        return
+    has_mean = "mean" in stats
+    has_sd = "sd" in stats
+    has_min = "min" in stats
+    has_max = "max" in stats
+    percentiles = sorted((q, stats[f"p{q}"]) for q in range(1, 100) if f"p{q}" in stats)
+    if has_sd and float(stats["sd"]) < 0.0:
+        raise ValueError(f"{label} sd must be >= 0")
+    if has_min != has_max:
+        raise ValueError(f"{label} must provide both min and max when either is supplied")
+    if has_min and float(stats["min"]) > float(stats["max"]):
+        raise ValueError(f"{label} has min > max")
+    if not ((has_mean and has_sd) or (has_min and has_max)):
+        raise ValueError(
+            f"{label} needs value, mean+sd, or min+max (with optional percentiles)"
+        )
+    if percentiles and not (has_min and has_max):
+        raise ValueError(f"{label} percentile distributions require min and max endpoints")
+    if percentiles and (has_mean or has_sd):
+        raise ValueError(
+            f"{label} mixes percentile and normal-distribution statistics; "
+            "use min/max + percentile columns OR mean/sd (optionally with min/max)"
+        )
+    if has_min and has_max:
+        points = [(0, float(stats["min"]))]
+        points.extend((q, float(value)) for q, value in percentiles)
+        points.append((100, float(stats["max"])))
+        for (p0, q0), (p1, q1) in zip(points[:-1], points[1:]):
+            if q1 < q0:
+                raise ValueError(
+                    f"{label} distribution is not monotonic: p{p0}={q0} > p{p1}={q1}"
+                )
+        if has_mean and not (float(stats["min"]) <= float(stats["mean"]) <= float(stats["max"])):
+            raise ValueError(f"{label} mean must lie between min and max")
 
 
 def validate_distribution_bounds(

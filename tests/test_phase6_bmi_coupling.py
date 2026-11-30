@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from basin_bmp_sim.execution.bmi_coupling import AnnualBmiScenarioCoupler, get_bmi_value, transfer_bmi_value
-from basin_bmp_sim.execution.monte_carlo_driver import _ScenarioContext
+from basin_bmp_sim.science.model_context import ScenarioModelContext
 from basin_bmp_sim.interfaces.bmi.live_scenario_generator_bmi import LiveScenarioGeneratorBmi
 from basin_bmp_sim.interfaces.bmi.watershed_model_bmi import WatershedModelBmi
 from basin_bmp_sim.interfaces.placement_exchange import PLACEMENT_FIELDS, placement_arrays, placement_from_arrays
@@ -21,7 +21,7 @@ def test_complete_recorded_placements_are_lossless_in_bmi_contract(tmp_path, mon
     """All design families, replay gain values, and efficiency order roundtrip."""
     _, replay = _capture(monkeypatch, tmp_path / "capture", case)
     shared, cfg, seed = _case(case, tmp_path / "x")
-    ctx = _ScenarioContext(cfg, shared, logging.getLogger("phase6.roundtrip"), seed)
+    ctx = ScenarioModelContext(cfg, shared, logging.getLogger("phase6.roundtrip"), seed)
     for original in replay.placements:
         packed = placement_arrays(original, ctx)
         assert set(packed) == set(PLACEMENT_FIELDS)
@@ -36,7 +36,7 @@ def test_complete_recorded_placements_are_lossless_in_bmi_contract(tmp_path, mon
 
 def _fresh_coupler(case, tmp_path):
     shared, cfg, seed = _case(case, tmp_path)
-    ctx = _ScenarioContext(cfg, shared, logging.getLogger("phase6.coupler"), seed)
+    ctx = ScenarioModelContext(cfg, shared, logging.getLogger("phase6.coupler"), seed)
     coupler = AnnualBmiScenarioCoupler(ctx, cfg, ctx.logger, scenario_id=1, seed=seed)
     coupler.initialize()
     return coupler
@@ -125,7 +125,7 @@ def test_bmi_only_live_replay_is_exact(tmp_path, monkeypatch):
     """Stored BMP designs and all AFO recovery gains replay without draws."""
     _, replay = _capture(monkeypatch, tmp_path / "generated", "afo_recovery")
     shared, cfg, seed = _case("afo_recovery", tmp_path / "replay")
-    ctx = _ScenarioContext(cfg, shared, logging.getLogger("phase6.replay"), seed)
+    ctx = ScenarioModelContext(cfg, shared, logging.getLogger("phase6.replay"), seed)
     coupler = AnnualBmiScenarioCoupler(ctx, cfg, ctx.logger, scenario_id=1, seed=seed, replay=replay)
     coupler.initialize()
     try:

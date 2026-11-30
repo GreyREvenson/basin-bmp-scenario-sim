@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from basin_bmp_sim.execution.bmi_coupling import AnnualBmiScenarioCoupler, get_bmi_value
-from basin_bmp_sim.execution.monte_carlo_driver import _ScenarioContext
+from basin_bmp_sim.science.model_context import ScenarioModelContext
 from basin_bmp_sim.interfaces.coupling_lifecycle import (
     CouplerPhase, LIFECYCLE_SCHEMA_VERSION, LIFECYCLE_VARIABLE,
     REPLAY_VARIABLE, negotiate_lifecycle,
@@ -25,7 +25,7 @@ from test_phase9_independent_bmi_initialization import _mocked_config_inputs
 
 def _coupler(tmp_path, name="mixed_budget"):
     shared, cfg, seed = _case(name, tmp_path)
-    ctx = _ScenarioContext(cfg, shared, logging.getLogger("phase20"), seed)
+    ctx = ScenarioModelContext(cfg, shared, logging.getLogger("phase20"), seed)
     return AnnualBmiScenarioCoupler(ctx, cfg, ctx.logger, scenario_id=1, seed=seed)
 
 

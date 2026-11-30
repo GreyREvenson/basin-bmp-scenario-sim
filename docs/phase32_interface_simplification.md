@@ -23,6 +23,9 @@
 - Restore BMI `src` keyword argument names and avoid duplicate RNG decoding.
   The public exchange variable names, metadata and versions are unchanged.
 
+For the subsequent removal of the prepared-input sampling context and legacy
+driver reexports, see [Phase 33](phase33_input_state_simplification.md).
+
 ## Scope and verification
 
 No scientific equations, distribution algorithms, RNG draws, replay schemas or

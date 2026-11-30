@@ -45,6 +45,12 @@ the cycle.
 
 ### BMP eligibility and selection
 
+Explicit `bmp_sel` CSV weights are read and validated with the other source
+inputs, before deterministic lookup preparation or worker sampling. The file
+order is preserved for stochastic choice indexing, and explicit weights take
+precedence over cost-based or equal weights. Direct Python callers using a
+preloaded data bundle must provide `bmp_selection_table` if `bmp_sel` is set.
+
 All BMP placement modes use the same parcel/CPS eligibility rules. BMPs may
 only be placed on parcels present in the parcel-selection probability table;
 parcels outside that table still participate in hydrologic routing and load

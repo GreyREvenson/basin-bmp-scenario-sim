@@ -10,12 +10,8 @@ from basin_bmp_sim.domain.constants import (
     CFG_DETERMINISTIC_PARCEL_ORDER,
     OUTPUT_IMPACTED_PIDS,
 )
-from basin_bmp_sim.execution.monte_carlo_driver import (
-    _add_mass_metrics_to_bmp_record,
-    _baseline_mass_before_bmp_kg,
-    _bmp_impacted_parcel_indices,
-    _next_deterministic_bmp_type,
-)
+from basin_bmp_sim.science.accounting.bmp_mass import _add_mass_metrics_to_bmp_record, _baseline_mass_before_bmp_kg, _bmp_impacted_parcel_indices
+from basin_bmp_sim.scenarios.deterministic_selection import _next_deterministic_bmp_type
 from basin_bmp_sim.domain.parcel import _sample_parcel_index
 
 

@@ -16,7 +16,7 @@ from basin_bmp_sim.execution.ensemble_runner import (
     ENSEMBLE_SEED_POLICY, ensemble_worker_seeds, summarize_ensemble,
     export_ensemble_replays,
 )
-from basin_bmp_sim.execution.monte_carlo_driver import _ScenarioContext
+from basin_bmp_sim.science.model_context import ScenarioModelContext
 from basin_bmp_sim.interfaces.backend_capabilities import AnnualBackendCapabilities, ExternalBackendBundle
 from basin_bmp_sim.scenarios.generator import BMPScenario
 from test_phase9_independent_bmi_initialization import _mocked_config_inputs
@@ -55,7 +55,7 @@ class AnyScenarioBackend(IndependentToyBackend):
 
 
 def _plugin(monkeypatch, shared, cfg, seed, *, fail_at_id=None):
-    domain = _domain(_ScenarioContext(cfg, shared, logging.getLogger("phase12.backend"), seed))
+    domain = _domain(ScenarioModelContext(cfg, shared, logging.getLogger("phase12.backend"), seed))
     module = ModuleType("phase12_toy_plugin")
     calls = []
 

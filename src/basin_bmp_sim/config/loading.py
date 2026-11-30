@@ -9,6 +9,7 @@ from typing import Any, Dict, List
 import numpy as np
 from basin_bmp_sim.domain.constants import (
     CFG_BMP_EFFICIENCY,
+    CFG_BMP_SEL,
     CFG_BMP_LIMIT_N,
     CFG_BMP_LIMIT_USD,
     CFG_CPS,
@@ -178,6 +179,9 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any) -> Dict[str, Any]:
 
         pollutants = _load_pollutants(cfg)
         cps = _load_cps(cfg)
+        selection_path = ci_get(cfg, CFG_BMP_SEL)
+        bmp_selection_table = (bmp_loading.load_bmp_selection_probabilities(selection_path, cps, logger)
+                               if selection_path else None)
 
         load_generation = ci_get(cfg, CFG_LOAD_GENERATION) or {}
         if not isinstance(load_generation, dict):
@@ -414,6 +418,7 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any) -> Dict[str, Any]:
         outlet_target=outlet_target,
         outlet_mean=outlet_mean,
         bmp_eff=bmp_eff,
+        bmp_selection_table=bmp_selection_table,
         bmp_cost=bmp_cost,
         pollutant_load_rate=pollutant_load_rate,
         delivery_ratios=delivery_ratios,

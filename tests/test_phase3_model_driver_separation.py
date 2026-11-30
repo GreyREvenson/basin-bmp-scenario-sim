@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from basin_bmp_sim.execution.monte_carlo_driver import _ScenarioContext
+from basin_bmp_sim.science.model_context import ScenarioModelContext
 from basin_bmp_sim.science.assemblies.annual_model_realization import AnnualModelRealization
 from basin_bmp_sim.scenarios.generator import StochasticScenarioGenerator
 from test_phase2_scenario_generation import _case
@@ -17,7 +17,7 @@ from test_phase2_scenario_generation import _case
 def test_native_model_api_preserves_response_and_replay(case, tmp_path):
     """The driver and file output system are not required to apply a placement."""
     payload, cfg, seed = _case(case, tmp_path)
-    ctx = _ScenarioContext(cfg, payload, logging.getLogger(f"p3.{case}"), seed)
+    ctx = ScenarioModelContext(cfg, payload, logging.getLogger(f"p3.{case}"), seed)
     scientific = AnnualModelRealization.initialize(ctx, ctx.logger)
     initial = scientific.baseline_load_rates.copy()
     np.testing.assert_array_equal(scientific.load_rates, initial)
@@ -46,7 +46,7 @@ def test_native_model_api_preserves_response_and_replay(case, tmp_path):
 def test_context_exposes_sampling_not_fixed_science_services(tmp_path):
     """Only stochastic operations remain on the context; science is called directly."""
     payload, cfg, seed = _case("mixed_budget", tmp_path)
-    ctx = _ScenarioContext(cfg, payload, logging.getLogger("p3.context"), seed)
+    ctx = ScenarioModelContext(cfg, payload, logging.getLogger("p3.context"), seed)
     for name in (
         "_simulate_wetland", "_simulate_grassed",
         "_simulate_infield", "_apply_pathway_reduction", "_delivery_coeffs",
@@ -61,12 +61,12 @@ def test_context_requires_shared_domain_fields(tmp_path):
     payload, cfg, seed = _case("mixed_budget", tmp_path)
     del payload["parcel_ids"]
     with pytest.raises(ValueError, match="parcel_ids"):
-        _ScenarioContext(cfg, payload, logging.getLogger("p3.missing"), seed)
+        ScenarioModelContext(cfg, payload, logging.getLogger("p3.missing"), seed)
 
 
 def test_unsupported_scientific_model_rejected(tmp_path):
     payload, cfg, seed = _case("mixed_budget", tmp_path)
     payload["load_generation_mode"] = "not_a_model"
-    ctx = _ScenarioContext(cfg, payload, logging.getLogger("p3.invalid"), seed)
+    ctx = ScenarioModelContext(cfg, payload, logging.getLogger("p3.invalid"), seed)
     with pytest.raises(ValueError, match="Unsupported load-generation mode"):
         AnnualModelRealization.initialize(ctx, ctx.logger)
