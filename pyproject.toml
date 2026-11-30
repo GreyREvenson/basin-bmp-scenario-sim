@@ -53,3 +53,4 @@ basin_bmp_sim = ["data/afo/manure_excretion_reference.csv", "interfaces/bmi/publ
 [project.scripts]
 basin-bmp-sim = "basin_bmp_sim.execution.cli:main"
 basin-bmp-generate = "basin_bmp_sim.execution.generate_inventory:main"
+basin-bmp-evaluate = "basin_bmp_sim.execution.evaluate_inventory:main"

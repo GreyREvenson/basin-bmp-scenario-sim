@@ -143,3 +143,5 @@ The version in the wheel filename should match the version being reviewed.
 Hosted CI is not required for the local architecture review.
 
 The standalone inventory unit and integration tests run with `python -m pytest tests/test_standalone_generation.py`. They use synthetic parcel strategies rather than bundled watershed data.
+
+The independent inventory evaluation contract and CLI tests run with `python -m pytest tests/test_inventory_evaluation.py`. They verify arbitrary signed metrics, paired baseline changes, independent evaluation seeds, strict responses, and hashed input provenance using synthetic strategies and an illustrative evaluator. They do not establish empirical scientific validity.

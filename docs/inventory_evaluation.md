@@ -1,0 +1,204 @@
+# Independent scientific evaluation of BMP inventories
+
+[Documentation index](index.md) | [Standalone generation](standalone_generation.md)
+
+Generate physical BMP realizations once, then evaluate them with one or more
+independent scientific models. The evaluation interface is not a pollutant-load
+or annual watershed-model contract. Its input is a complete ordered physical BMP
+inventory; its output is a collection of explicitly declared numerical metrics.
+An evaluator may represent recharge, flood extent, habitat, carbon, pollutant
+loads, or another response that can be expressed as a scalar for a specified
+spatial and temporal support. The framework does not compute those responses,
+convert their units, infer favorable directions, or aggregate spatial values.
+The model determines how overlapping treatments, practice designs, and BMP
+performance affect its response.
+
+## Quick start
+
+First use the [standalone generator](standalone_generation.md) to generate a
+complete inventory ensemble. Save the following configuration as
+`evaluation.yaml`, using the two parcel IDs and areas from the standalone
+strategy in that guide. This example uses a **toy** evaluator, not a validated
+recharge model. All parameter values are illustrative.
+
+```yaml
+schema_version: 1
+evaluation_base_seed: 901
+factory: reference_backend.inventory_demo:create_evaluator
+parameters:
+  parcel_area_ha: {field-A: 8.2, field-B: 4.1}
+  baseline_recharge_mm: 100
+  increment_mm: 10
+  increment_sd_mm: 2
+metrics:
+  - name: recharge_volume
+    unit: m3
+    spatial_support: study_area
+    location_ids: [basin]
+    temporal_support: illustrative year
+    paired_baseline: true
+  - name: treated_area_proxy
+    unit: ha
+    spatial_support: parcel
+    location_ids: [field-A, field-B]
+    temporal_support: implementation snapshot
+```
+
+```console
+basin-bmp-evaluate evaluation.yaml output_inventory output_evaluation
+```
+
+After adding the entry point to an editable installation, run
+`python -m pip install -e .` to register the command, or use the module directly:
+
+```console
+python -m basin_bmp_sim.execution.evaluate_inventory evaluation.yaml output_inventory output_evaluation
+```
+
+The demonstration estimates baseline recharge volume as total study area times
+baseline recharge depth (1 mm over 1 ha = 10 m³), and adds an illustrative
+increment times a proxy for treated area. For each parcel it takes the maximum
+of its treatment fractions, not a sum or geometric union. This is deliberately
+not a hydrologic model or a defensible estimate of overlapping BMP treatment
+footprints. Setting `increment_sd_mm` to zero makes the demonstration deterministic;
+positive values sample a nonnegative (clamped normal) increment once per realization.
+
+## Evaluation configuration and result contract
+
+Required configuration fields are `schema_version` (1), `evaluation_base_seed`
+(uint64), `factory` (an importable `module:callable`), and a nonempty list of
+`metrics`. Optional `parameters` is a mapping passed unchanged to the factory;
+optional `input_files` maps descriptive labels to files or directories. Paths
+are resolved relative to the evaluation YAML (absolute paths also work). The
+factory receives resolved `Path` objects. Declare all model data, configuration,
+and additional model source files needed for provenance. Only use trusted
+factories: this loads and executes Python code in the current process, not a
+sandbox. The module must be installed or importable in the environment.
+
+A metric declaration has the following fields:
+
+| Field | Meaning |
+|---|---|
+| `name` | Unique response identifier (not restricted to predefined names). |
+| `unit` | Explicit unit string, including `1` as a quoted string for dimensionless quantities. |
+| `spatial_support` | Descriptive spatial support, e.g. `study_area`, `parcel`, `outlet`, `habitat_patch`. |
+| `location_ids` | Nonempty list of distinct string identifiers, identical across all realizations. |
+| `temporal_support` | Explicit description of the time support, e.g. `annual total`, `event peak`, `30-year mean`. |
+| `paired_baseline` | Optional boolean (default false); require a matched baseline as well as scenario value. |
+
+There is no required annual timestep. Each location of each metric returns one
+finite real number, potentially negative. All declared metrics and locations
+must appear exactly once and no undeclared values are allowed. Use distinct
+metric names or locations for different scalar time summaries; variable-length
+time series, rasters, and full spatial fields are not part of this contract.
+Underlying models may calculate or archive these separately. A location's
+geometry and the semantics of time/units are the evaluator and analyst's
+responsibility; the interface validates identifiers and numeric values, not
+scientific dimensional consistency.
+
+## Implement an independent evaluator
+
+The factory is called once, then the returned callable is invoked for each
+inventory in realization-ID order. An evaluator must reset mutable scientific
+state between calls and avoid order-dependent side effects. It receives a fresh
+copy of the physical inventory and a NumPy `Generator`. A deterministic model
+can ignore the RNG; a stochastic model or a deterministic model with sampled
+parameters can use it. The model may also call an external executable itself.
+The framework does not automatically adapt third-party models.
+
+For example, the following is an intentionally trivial independent evaluator
+whose declared metric is `project_count` with support `study_area`, location
+`basin`, unit `projects`, and temporal support `implementation snapshot`.
+
+```python
+def create_evaluator(parameters, input_files):
+    def evaluate(inventory, rng):
+        return {"project_count": {"basin": {"scenario": len(inventory["placements"])}}}
+    return evaluate
+```
+
+For a paired metric, return both `baseline` and `scenario` at each location.
+The framework computes `change = scenario - baseline`, without assuming that an
+increase or a decrease is favorable. For attribution to BMPs, the evaluator
+should apply the same environmental forcing and uncertain parameters in the
+baseline and scenario unless the scientific experiment explicitly defines a
+different comparison. Merely supplying two numbers does not guarantee pairing.
+No percent change is inferred (the baseline might be zero or negative).
+
+A Python caller can use the same contract without file-based orchestration:
+
+```python
+from basin_bmp_sim.interfaces.inventory_evaluation import parse_metrics, evaluate_inventory
+
+# inventory: a physical inventory dict from StandaloneStrategy.generate or JSON
+# evaluator: callable with the signature described above
+# declarations: list of metric dictionaries
+metrics = parse_metrics(declarations)
+result = evaluate_inventory(inventory, evaluator, metrics, evaluation_base_seed=901)
+```
+
+The API validates the physical inventory schema, placement IDs, treatment
+fractions, cost consistency, and JSON data before evaluation. It does not infer
+missing geometry, validate a model's spatial domain, or enforce a scientific
+model's engineering/eligibility assumptions. The evaluator must verify these.
+The existing annual BMI coupling and bundled pollutant models remain available
+for sequential, feedback-dependent BMP generation; they do not automatically
+consume standalone inventories via this interface.
+
+## Uncertainty and reproducibility
+
+The evaluation RNG is derived deterministically from the evaluation base seed
+and inventory realization ID, in a domain separate from the generator's physical
+and cost streams. It is independent of the inventory seed and evaluation order.
+Use the same physical inventories with different evaluation seeds to investigate
+scientific uncertainty while holding implementation fixed. Use the same
+inventories with a deterministic evaluator to isolate implementation (and cost)
+variation. Reuse identical inventory IDs, contents, and evaluation seeds across
+models to support paired structural comparisons; equal seed values do not
+imply equal environmental draws if models consume random numbers differently.
+
+A sampled parameter can represent epistemic uncertainty (e.g. limited knowledge
+of mean recharge response) or aleatory variation (e.g. environmental conditions),
+or a mixture. The metric's units do not determine this classification. Choice
+of model equations is structural, typically epistemic, uncertainty. Document the
+meaning, scope and dependence of each draw in the scientific model. Independent
+RNG streams help control experiments but do not establish physical independence
+or separate the variance contributions. The current run evaluates each inventory
+once per evaluation configuration; nested ensembles and formal uncertainty
+attribution are not provided here.
+
+## Output and integrity
+
+Output directories must be new or empty and not overlap known inputs. The CLI
+writes:
+
+- `evaluation.yaml`: exact configuration bytes; paths in it remain relative to
+  the original source, so retain that source and its assets.
+- `run_manifest.json`: status, input inventory-manifest digest, configuration
+  hash, metric schema, model factory, declared asset hashes, software manifest,
+  evaluation seed policy and result hashes when complete.
+- `evaluation_<id>.json`: inventory ID and content hash, inventory seed,
+  evaluation seed, BMP count, total cost (unknown is null), and response values
+  keyed by metric name and location. Paired metrics include baseline and change.
+- `summary.json`: count, mean, sample SD (null for one realization), and 5th,
+  50th and 95th empirical percentiles, independently for each metric/location/
+  quantity; also BMP counts and known/unknown cost counts. Cost statistics are
+  conditional on known costs, not estimates treating missing costs as zero.
+
+The summary is descriptive, not a prediction interval or a formal uncertainty
+decomposition. The existing pollutant-specific target, strategy-comparison,
+sensitivity and bootstrap utilities use the coupled result schema; they do not
+consume these outputs yet. The independent evaluator runs serially and retains
+scalar evaluation results for exact percentile calculation. No resume or overwrite
+is supported.
+
+The standalone generator now records SHA-256 hashes of all exported inventories.
+The evaluator requires a complete manifest with these hashes, checks the strategy
+and inventories before and after evaluation, and fingerprints the declared assets
+and discoverable factory source. For ensembles exported before hash recording
+was added, regenerate from the original strategy with the current generator;
+individual physical inventory files remain valid for the Python API. A failed
+execution leaves an incomplete manifest. Fingerprints detect persistent changes,
+not edits made and reversed between checks. External dependencies and data not
+explicitly declared are not comprehensively fingerprinted. Keep inputs and code
+immutable during execution; only use complete runs for ensemble analysis.

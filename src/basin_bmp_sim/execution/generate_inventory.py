@@ -3,21 +3,16 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 from pathlib import Path
 import sys
 
 import yaml
 
 from basin_bmp_sim.common.io import _UniqueConfigLoader
-from basin_bmp_sim.execution.input_provenance import scientific_software_manifest
+from basin_bmp_sim.common.json_io import write_json
+from basin_bmp_sim.common.paths import validate_output_paths
+from basin_bmp_sim.execution.input_provenance import _file_content_sha256, scientific_software_manifest
 from basin_bmp_sim.scenarios.standalone import StandaloneStrategy, INVENTORY_SCHEMA_VERSION, SEED_POLICY
-
-
-def _write_json(path, payload):
-    with path.open("x", encoding="utf-8") as stream:
-        json.dump(payload, stream, indent=2, allow_nan=False)
-        stream.write("\n")
 
 
 def generate_inventories(strategy_path: str | Path, output_dir: str | Path) -> Path:
@@ -27,6 +22,7 @@ def generate_inventories(strategy_path: str | Path, output_dir: str | Path) -> P
     config = yaml.load(raw.decode("utf-8-sig"), Loader=_UniqueConfigLoader)
     strategy = StandaloneStrategy(config)
     out = Path(output_dir).resolve()
+    validate_output_paths([out], [source, Path(__file__).resolve().parents[1]])
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ValueError("Standalone output directory must be new or empty")
     out.mkdir(parents=True, exist_ok=True)
@@ -38,18 +34,25 @@ def generate_inventories(strategy_path: str | Path, output_dir: str | Path) -> P
     software = scientific_software_manifest()
     record["software"] = software
     record["rng_streams"] = "seedsequence-spawn-physical-cost-v1"
-    _write_json(manifest, record)
+    write_json(manifest, record)
     # Preserve the exact self-contained strategy bytes for reproducibility.
     with (out / "strategy.yaml").open("xb") as stream:
         stream.write(raw)
+    hashes = {}
     for i, seed in enumerate(strategy.worker_seeds(), 1):
-        _write_json(out / f"inventory_{i}.json", strategy.generate(i, seed))
+        path = out / f"inventory_{i}.json"
+        write_json(path, strategy.generate(i, seed))
+        hashes[path.name] = _file_content_sha256(path)
     if scientific_software_manifest() != software:
         raise ValueError("Framework or software environment changed during inventory generation")
+    if (_file_content_sha256(out / "strategy.yaml") != record["strategy_sha256"]
+            or {p.name for p in out.glob("inventory_*.json")} != set(hashes)
+            or any(_file_content_sha256(out / name) != digest for name, digest in hashes.items())):
+        raise ValueError("Exported inventory files changed during generation")
     record.update(status="complete", completed_realizations=strategy.n_realizations,
-                  inventory_pattern="inventory_{realization_id}.json")
+                  inventory_pattern="inventory_{realization_id}.json", inventory_sha256=hashes)
     tmp = out / "run_manifest.json.tmp"
-    _write_json(tmp, record)
+    write_json(tmp, record)
     tmp.replace(manifest)
     return manifest
 

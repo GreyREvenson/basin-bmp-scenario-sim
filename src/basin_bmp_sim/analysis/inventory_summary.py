@@ -1,0 +1,43 @@
+"""Ensemble statistics for arbitrary declared scalar environmental responses."""
+from __future__ import annotations
+
+import numpy as np
+
+from basin_bmp_sim.interfaces.inventory_evaluation import finite
+
+
+def summarize_evaluations(results, metrics):
+    """Summarize independent evaluations without assuming a response direction.
+
+    Each location and metric is summarized separately; no spatial aggregation or
+    unit conversion is inferred. Sample SD is undefined for one observation.
+    """
+    if not results:
+        raise ValueError("Cannot summarize an empty ensemble")
+    ids = [r["realization_id"] for r in results]
+    if len(ids) != len(set(ids)):
+        raise ValueError("Duplicate evaluation realization IDs")
+
+    def stats(values):
+        array = np.asarray(values, dtype=float)
+        with np.errstate(over="raise", invalid="raise"):
+            try:
+                return {"n": len(array), "mean": finite(np.mean(array), "mean"),
+                        "sample_sd": finite(np.std(array, ddof=1), "sample SD") if len(array) > 1 else None,
+                        "p05": finite(np.quantile(array, .05), "p05"),
+                        "p50": finite(np.quantile(array, .50), "p50"),
+                        "p95": finite(np.quantile(array, .95), "p95")}
+            except FloatingPointError as exc:
+                raise ValueError("Nonfinite ensemble statistic") from exc
+
+    summary = {}
+    for metric in metrics:
+        quantities = ("scenario", "baseline", "change") if metric.paired_baseline else ("scenario",)
+        summary[metric.name] = {location: {quantity: stats([r["values"][metric.name][location][quantity]
+                                                            for r in results]) for quantity in quantities}
+                                for location in metric.location_ids}
+    costs = [r["total_cost_usd"] for r in results if r["total_cost_usd"] is not None]
+    return {"schema_version": 1, "kind": "bmp_inventory_evaluation_summary", "n_realizations": len(results),
+            "metrics": summary, "bmp_count": stats([r["bmp_count"] for r in results]),
+            "total_cost_usd": {"known": len(costs), "unknown": len(results) - len(costs),
+                               "known_cost_statistics": stats(costs) if costs else None}}

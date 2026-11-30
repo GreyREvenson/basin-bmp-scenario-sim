@@ -2,7 +2,7 @@
 
 [Documentation index](index.md) | [Backend/BMI guide](backend_bmi.md)
 
-These tools consume completed **selected-backend ensemble result schema 2**
+For standalone inventories evaluated independently, see the [generic metric summary workflow](inventory_evaluation.md). The tools below consume completed **selected-backend ensemble result schema 2**
 (v2/v3 selection). They do not run science or read native Parquet outputs.
 They quantify annual signed delivered mass changes (kg), implementation cost
 (USD), and threshold attainment conditional on model assumptions. A removal
