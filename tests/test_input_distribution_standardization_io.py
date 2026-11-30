@@ -141,6 +141,7 @@ def test_signed_efficiency_still_allows_negative_values():
 def test_plet_initializer_uses_configured_hydrology_table():
     ctx = Ctx(seed=5)
     ctx.parcel_selection_ids = ["P1"]
+    ctx.parcel_ids = ["P1"]
     ctx.pollutants = ["TN"]
     ctx.plet_inputs = pd.DataFrame([
         {"pid": None, "parameter": "annual_precip_in", "value": 42.0},

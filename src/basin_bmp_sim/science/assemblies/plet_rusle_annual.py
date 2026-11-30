@@ -19,8 +19,6 @@ def initialize_plet_rusle_baseline(ctx, logger, *, process_methods=None):
         afo_assignments = apply_afo_baseline(ctx, load_state)
     if afo_assignments:
         baseline_load_rates = load_state.pathway_load_rates.sum(axis=2)
-    load_rates = baseline_load_rates.copy()
-    ctx.current_untreated_groundwater_load_rates = load_state.untreated_groundwater_load_rates
     ctx.pathway_names = ["surface", "subsurface"]
     logger.info("Generated baseline_load_rates PLET/RUSLE load_rates for surface and subsurface pathways")
 

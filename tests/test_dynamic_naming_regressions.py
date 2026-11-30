@@ -28,7 +28,6 @@ def _bmp_ctx() -> SimpleNamespace:
         parcel_area_ha=np.asarray([2.0]),
         pollutants=["TN"],
         current_pathway_load_rates=np.asarray([[[6.0, 4.0]]], dtype=float),
-        current_untreated_groundwater_load_rates=np.zeros((1, 1), dtype=float),
         logger=_Logger(),
     )
     return ctx

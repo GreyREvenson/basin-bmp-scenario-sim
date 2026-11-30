@@ -1,6 +1,6 @@
 """Scientific BMP-response dispatch for approved formulation methods.
 
-Practice/CPS resolution lives in bmp_response_registry. This registry selects
+Practice/CPS resolution lives in practice_registry. This registry selects
 how a practice changes scientific model state, without embedding CPS branches
 in the watershed model or allowing arbitrary method mixing.
 """
@@ -11,9 +11,6 @@ from basin_bmp_sim.bmp.infield.response.plet_pathway_efficiency import _simulate
 
 from dataclasses import dataclass
 from typing import Callable, Mapping
-
-from basin_bmp_sim.bmp.practice_registry import response_family
-
 
 def _plet_wetland(ctx, parcel_idx, efficiencies, loads, record, mass_rates, design):
     _simulate_wetland(ctx, parcel_idx, efficiencies, loads, record, mass_rates, design=design)
@@ -60,11 +57,3 @@ def resolve_response_method(family: str, identifier: str) -> BMPResponseMethod:
             f"available: {sorted(RESPONSE_IMPLEMENTATIONS.get(family, {}))}"
         )
     return method
-
-
-def response_method_for_cps(cps: int, methods: Mapping[str, str]) -> BMPResponseMethod:
-    """Resolve the formulation-approved response for a concrete CPS code."""
-    family = response_family(cps)
-    if family not in methods:
-        raise ValueError(f"Formulation does not support BMP response family {family!r} (CPS {cps})")
-    return resolve_response_method(family, methods[family])

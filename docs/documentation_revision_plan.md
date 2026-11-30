@@ -58,3 +58,10 @@ Phase 34 updates the current architecture and both AFO scientific guides for
 prepared sampling records. The external GeoPackage/CSV schema is unchanged.
 The comprehensive user, scientific and developer documentation revision
 remains a release prerequisite after the structural and integrity patches.
+
+Phase 35 updates the framework reference and records the consolidated BMI
+transaction, explicit full-domain PLET initialization, and resolved scientific
+methods. The current patch does not replace the comprehensive documentation
+audit. Next: checkpoint/output integrity (Phase 36), then the full user,
+scientific and developer documentation revision (Phase 37), followed by release
+verification (Phase 38).

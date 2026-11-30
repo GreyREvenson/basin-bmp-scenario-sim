@@ -139,6 +139,7 @@ def test_sample_parameter_table_exact_pid_override_wins_over_wildcard_default() 
 def test_initialize_plet_rusle_state_returns_baseline_and_surface_subsurface_state() -> None:
     ctx = Ctx(seed=5)
     ctx.parcel_selection_ids = ["P1"]
+    ctx.parcel_ids = ["P1"]
     ctx.pollutants = ["TN"]
     ctx.plet_inputs = pd.DataFrame(
         [
@@ -174,6 +175,7 @@ def test_initialize_plet_rusle_state_returns_baseline_and_surface_subsurface_sta
 def test_initialize_plet_rusle_state_preserves_one_parameter_mapping_per_selected_parcel() -> None:
     ctx = Ctx(seed=9)
     ctx.parcel_selection_ids = ["P1", "P2"]
+    ctx.parcel_ids = ["P1", "P2"]
     ctx.pollutants = ["TN"]
     ctx.plet_inputs = pd.DataFrame(
         [

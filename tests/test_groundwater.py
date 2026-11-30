@@ -33,13 +33,13 @@ def test_plet_infiltration_uses_rain_corrected_precipitation() -> None:
 
 
 
-def test_infield_bmp_does_not_treat_or_reduce_protected_groundwater() -> None:
+def test_infield_bmp_preserves_subsurface_load_with_zero_efficiency() -> None:
     model = SimpleNamespace(
         logger=logging.getLogger("test-groundwater"),
         pollutants=["TN"],
         parcel_area_ha=np.array([2.0]),
-        current_pathway_load_rates=np.array([[[10.0, 0.0, 0.0]]]),
-        current_untreated_groundwater_load_rates=np.array([[4.0]]),
+        pathway_names=["surface", "subsurface"],
+        current_pathway_load_rates=np.array([[[10.0, 4.0]]]),
     )
 
     load_rates = np.array([[14.0]])
@@ -50,15 +50,13 @@ def test_infield_bmp_does_not_treat_or_reduce_protected_groundwater() -> None:
     efficiency = [
         {
             "surface": 0.5,
-            "shallow subsurface": 0.5,
-            "deep subsurface": 0.5,
+            "subsurface": 0.0,
         }
     ]
 
     _simulate_infield(model, 0, efficiency, load_rates, {}, outputs)
 
-    assert model.current_pathway_load_rates[0, 0] == pytest.approx([5.0, 0.0, 0.0])
-    assert model.current_untreated_groundwater_load_rates[0, 0] == pytest.approx(4.0)
+    assert model.current_pathway_load_rates[0, 0] == pytest.approx([5.0, 4.0])
     assert load_rates[0, 0] == pytest.approx(9.0)
-    assert outputs[OUTPUT_TREATED][0] == pytest.approx(20.0)
+    assert outputs[OUTPUT_TREATED][0] == pytest.approx(28.0)
     assert outputs[OUTPUT_REMOVED][0] == pytest.approx(10.0)

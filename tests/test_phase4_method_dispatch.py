@@ -7,7 +7,7 @@ import logging
 import pytest
 
 from basin_bmp_sim.bmp.response_method_registry import (
-    BMPResponseMethod, RESPONSE_IMPLEMENTATIONS, response_method_for_cps,
+    BMPResponseMethod, RESPONSE_IMPLEMENTATIONS, resolve_response_method,
 )
 from basin_bmp_sim.science.formulations.formulation_builder import (
     build_method_plan, validate_registered_formulation,
@@ -117,7 +117,7 @@ def test_explicit_incompatible_model_and_unknown_methods_fail():
     with pytest.raises(ValueError, match="Unsupported load-generation mode"):
         build_method_plan({}, "invented")
     with pytest.raises(ValueError, match="Unregistered BMP response method"):
-        response_method_for_cps(656, {"wetland": "first_order_areal_retention"})
+        resolve_response_method("wetland", "first_order_areal_retention")
     with pytest.raises(ValueError, match="Unregistered scientific process method"):
         resolve_plet_process_methods({
             "runoff": "invented", "infiltration": "plet_balance",

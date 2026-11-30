@@ -2,7 +2,7 @@
 
 [Back to README](../readme.md) | [Documentation revision plan](documentation_revision_plan.md)
 
-This is the current architecture reference as of Phase 33. The historical
+This is the current architecture reference as of Phase 35. The historical
 phase notes explain how the design evolved, not the current import API.
 
 ## Responsibilities and execution flow
@@ -64,8 +64,13 @@ of scientific equivalence.
    established native draw order across the separate components.
 5. `science.assemblies.annual_model_realization.AnnualModelRealization` applies
    a method plan, establishes baseline loads and processes each BMP against
-   the remaining loads. It and the scientific context currently share
-   responsibility for mutable realization arrays and AFO bookkeeping.
+   the remaining loads. It owns baseline/current totals; the native adapter
+   holds a pending scientific response until cost is supplied. The context
+   carries pathway arrays and AFO bookkeeping for scientific kernels. In PLET
+   the context and `LoadState` reference the same current pathway array; the
+   baseline snapshot is separate. Groundwater loads belong to the subsurface
+   pathway, not a separate protected-groundwater array. Initialization uses
+   the full ordered hydrologic domain rather than the BMP-eligible subset.
 
 Generic distribution validation is implemented in
 `domain.statistics_validation`; scalar and tabular input forms use the same
@@ -79,6 +84,24 @@ wide AFO input columns or revalidate their distribution definitions on each
 draw. Runtime physical checks, sampled receiving-field eligibility/capacity,
 and per-realization shared-draw caches remain necessary. The scientific
 methods do not need to import the driver to use these utilities.
+
+## Annual BMI exchange lifecycle
+
+`interfaces/bmi/annual_watershed_bmi.py` owns the common numerical transaction
+used by the native and external watershed adapters: initial exchange buffers,
+complete placement transfer, scenario ID validation, RNG state transfer,
+logical time advancement, cost validation, and completion publication. The
+adapters retain their distinct scientific initialization, placement decoding,
+response computation and snapshot publication. An external backend need not
+import the native scientific context. The native Python placement convenience
+methods remain supported; the production coupler uses the numeric exchange.
+No exchange variables, units, or lifecycle schema versions changed in Phase 35.
+
+The scientific formulation registry remains the approval boundary. The method
+plan binds the baseline and BMP response implementations at initialization;
+individual placements select a bound response by practice family instead of
+resolving the scientific registry again. The registries are retained because
+they support reviewed alternative implementations, not arbitrary YAML mixes.
 
 ## Running and extending the framework
 

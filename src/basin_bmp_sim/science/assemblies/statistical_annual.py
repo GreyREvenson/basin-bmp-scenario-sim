@@ -12,7 +12,6 @@ def initialize_statistical_baseline(ctx, n_pol, logger):
     afo_assignments = []
     manure_mass_ledger = []
     baseline_load_rates = np.zeros((len(ctx.parcel_ids), n_pol), dtype=float)
-    load_rates = np.zeros_like(baseline_load_rates)
     pathway_load_rates = np.zeros(
         (len(ctx.parcel_ids), n_pol, len(ctx.pathway_names)), dtype=float
     )
@@ -41,12 +40,10 @@ def initialize_statistical_baseline(ctx, n_pol, logger):
                         entry[path], str(_pid), ctx.pollutants[pol_idx], path
                     )
             baseline_load_rates[i, pol_idx] = float(np.sum(pathway_load_rates[i, pol_idx, :]))
-            load_rates[i, pol_idx] = baseline_load_rates[i, pol_idx]
     ctx.current_pathway_load_rates = pathway_load_rates
     if (ctx.afo_inputs or {}).get("method") == "mass_based":
         afo_assignments, manure_mass_ledger = mass_afo_realization(ctx)
         baseline_load_rates[:, :] = pathway_load_rates.sum(axis=2)
-        load_rates[:, :] = baseline_load_rates
     logger.info(
         "Generated statistical baseline_load_rates parcel load_rates across pathways: "
         + ", ".join(ctx.pathway_names)

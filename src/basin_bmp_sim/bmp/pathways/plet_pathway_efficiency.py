@@ -82,8 +82,6 @@ def _get_current_total_load_rate(
 ) -> float:
     """Return the current total across tracked pathways.
 
-        Protected groundwater load rate is included when present in the active scenario state.
-
         Parameters
         ----------
         parcel_idx : int
@@ -102,9 +100,7 @@ def _get_current_total_load_rate(
     pathway_load_rates = getattr(self, "current_pathway_load_rates", None)
     if pathway_load_rates is None:
         return float(fallback_load_rate)
-    protected = getattr(self, "current_untreated_groundwater_load_rates", None)
-    protected_value = 0.0 if protected is None else float(protected[parcel_idx, pol_idx])
-    return float(np.sum(pathway_load_rates[parcel_idx, pol_idx, :]) + protected_value)
+    return float(np.sum(pathway_load_rates[parcel_idx, pol_idx, :]))
 
 
 def _apply_pathway_reduction(

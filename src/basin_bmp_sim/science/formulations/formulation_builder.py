@@ -10,8 +10,9 @@ from typing import Any, Callable, Mapping
 
 from basin_bmp_sim.science.formulations.formulation_registry import Formulation, validate_formulation_selection
 from basin_bmp_sim.bmp.response_method_registry import (
-    BMPResponseMethod, resolve_response_method, response_method_for_cps,
+    BMPResponseMethod, resolve_response_method,
 )
+from basin_bmp_sim.bmp.practice_registry import response_family
 from basin_bmp_sim.science.process_method_registry import (
     PletProcessMethods, resolve_process_method, resolve_plet_process_methods,
 )
@@ -23,9 +24,13 @@ class ScientificMethodPlan:
     formulation: Formulation
     initialize_baseline: Callable
     process_methods: PletProcessMethods | None
+    responses: Mapping[str, BMPResponseMethod]
 
     def bmp_response(self, cps: int) -> BMPResponseMethod:
-        return response_method_for_cps(cps, self.formulation.bmp_response_methods)
+        family = response_family(cps)
+        if family not in self.responses:
+            raise ValueError(f"Formulation does not support BMP response family {family!r} (CPS {cps})")
+        return self.responses[family]
 
 
 def validate_registered_formulation(formulation: Formulation) -> None:
@@ -61,7 +66,7 @@ def build_method_plan(cfg: Mapping[str, Any], mode: str) -> ScientificMethodPlan
         raise ValueError(
             f"Formulation {form.identifier!r} does not match worker baseline mode {mode!r}"
         )
-    validate_registered_formulation(form)
+    # Selection already validates the approved formulation.
     if mode == "plet_rusle":
         from basin_bmp_sim.science.assemblies.plet_rusle_annual import initialize_plet_rusle_baseline
         methods = resolve_plet_process_methods(form.process_methods)
@@ -73,4 +78,7 @@ def build_method_plan(cfg: Mapping[str, Any], mode: str) -> ScientificMethodPlan
         initialize = resolve_process_method(
             "baseline_loads", "statistical_pathway_loads"
         ).compute
-    return ScientificMethodPlan(form, initialize, methods)
+    return ScientificMethodPlan(form, initialize, methods, {
+        family: resolve_response_method(family, identifier)
+        for family, identifier in form.bmp_response_methods.items()
+    })

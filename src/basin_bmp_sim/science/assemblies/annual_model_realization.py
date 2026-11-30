@@ -53,7 +53,7 @@ class AnnualModelRealization:
     load_state: Any
     afo_assignments: list
     manure_mass_ledger: list
-    method_plan: ScientificMethodPlan | None = None
+    method_plan: ScientificMethodPlan
     delivered_reductions: dict = field(default_factory=lambda: defaultdict(lambda: defaultdict(float)))
 
     @classmethod
@@ -112,8 +112,6 @@ class AnnualModelRealization:
 
         # Scientific BMP-response dispatch is resolved from the reviewed
         # formulation; CPS selection and sampled design remain generator-owned.
-        if self.method_plan is None:
-            raise RuntimeError("Scientific realization has no resolved method plan")
         response_method = self.method_plan.bmp_response(cps)
         response_method.apply(
             ctx, parcel_idx, eff_maps, load_rates, bmp_rec,
