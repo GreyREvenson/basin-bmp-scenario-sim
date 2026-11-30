@@ -335,6 +335,15 @@ cps,cps_name,cost_component,unit,value,mean,sd,min,p05,p50,p95,max,citations,not
 
 ## Canonical outputs
 
+The native `outputs` directory must be new or empty. Existing run files are
+never silently mixed into a subsequent run. `run_manifest.json` records the
+requested scenario count, execution status and (after output collection) the
+completed count and relative scientific output filenames. An interrupted or
+failed run may contain an `incomplete` manifest and partial results; do not
+use those results as a completed ensemble. Early finalization of the serial
+full-driver BMI can produce a `partial` manifest. The inventory excludes the
+manifest itself and CLI plots generated after scientific output collection.
+
 Below the configured `outputs` directory, the model writes:
 
 - `bmps/s{scenario}.parquet`

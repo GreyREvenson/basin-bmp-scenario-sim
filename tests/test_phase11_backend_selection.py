@@ -173,7 +173,9 @@ def test_legacy_cli_kept_and_selection_route_explicit(monkeypatch, tmp_path):
     captured = {}
     monkeypatch.setattr(run_model, "run_backend_selection", lambda selection, output: captured.update(
         selection=selection, output=output))
-    path = tmp_path / "selection.json"
+    manifest, _, _, _ = _mocked_config_inputs(monkeypatch, tmp_path, "mixed_budget")
+    path = _selection(tmp_path, manifest, backend="native", external_factory=None,
+                      backend_options={}, required_features=[])
     dest = tmp_path / "coupled.json"
     monkeypatch.setattr(sys, "argv", ["basin-bmp-sim", "--backend-selection", str(path),
                                         "--coupled-result", str(dest)])

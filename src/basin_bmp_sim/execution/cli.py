@@ -121,7 +121,8 @@ def run_from_config(
 
     validate_config(cfg)
 
-    outputs_dir = Path(cfg[CFG_OUTPUTS])
+    from basin_bmp_sim.execution.output_safety import validate_native_output
+    outputs_dir = validate_native_output(cfg, config_path=cfg_path, replay_dir=scenario_replay_dir)
     outputs_dir.mkdir(parents=True, exist_ok=True)
 
     file_verbose = bool(cfg[CFG_VERBOSE])
@@ -167,18 +168,16 @@ def main() -> None:
                 raise ValueError("--input-ledger-result requires --input-trace-result")
             if args.confirm_external_independent_draws and args.input_trace_result is None:
                 raise ValueError("--confirm-external-independent-draws requires --input-trace-result")
-            # Check output collisions before a potentially expensive ensemble
-            # run, rather than discovering one only during post-processing.
-            trace_paths = [p.expanduser().resolve() for p in
-                           (args.input_trace_result, args.input_ledger_result) if p is not None]
-            other_paths = [p.expanduser().resolve() for p in
-                           (args.coupled_result, args.backend_selection,
-                            args.analysis_config, args.analysis_result) if p is not None]
-            if len(set(trace_paths)) != len(trace_paths) or any(p in other_paths for p in trace_paths):
-                raise ValueError("BMI trace outputs must not overwrite any input or other output")
+            # Validate every destination together before simulation or post-processing.
+            from basin_bmp_sim.execution.backend_selection import BackendSelection
+            from basin_bmp_sim.execution.output_safety import validate_backend_outputs
+            selection = BackendSelection.read(args.backend_selection)
+            validate_backend_outputs(
+                selection, [args.coupled_result, args.analysis_result,
+                            args.input_trace_result, args.input_ledger_result],
+                extra_inputs=[args.analysis_config],
+            )
             if args.analysis_config is not None or args.input_trace_result is not None:
-                from basin_bmp_sim.execution.backend_selection import BackendSelection
-                selection = BackendSelection.read(args.backend_selection)
                 if selection.ensemble is None:
                     raise ValueError("Analysis or input trace requires a selected BMI ensemble")
                 if args.input_trace_result is not None and selection.backend == "external" and not args.confirm_external_independent_draws:

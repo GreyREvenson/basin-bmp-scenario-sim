@@ -172,6 +172,8 @@ def run_backend_ensemble(selection, result_file: str | Path) -> Path:
 
     if selection.ensemble is None:
         raise ValueError("Ensemble runner requires an ensemble selection")
+    from basin_bmp_sim.execution.output_safety import validate_backend_outputs
+    validate_backend_outputs(selection, [result_file])
     if selection.ensemble.checkpoint_dir is not None:
         from basin_bmp_sim.execution.ensemble_checkpoints import run_checkpointed_ensemble
         return run_checkpointed_ensemble(selection, result_file)

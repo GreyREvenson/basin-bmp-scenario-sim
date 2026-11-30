@@ -1,5 +1,10 @@
 # Phase 23 — Scientific-input provenance for resumable BMI ensembles
 
+> Historical phase record. Phase 36 supersedes the checkpoint envelope and
+> resume-safety policy described below. For current behavior, including the
+> verification marker, source/software fingerprint and output guards, see
+> [Phase 36 run integrity](phase36_run_integrity.md).
+
 ## Purpose
 
 An ensemble resumed from checkpoints must not silently mix scientific inputs

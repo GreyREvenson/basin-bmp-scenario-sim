@@ -11,6 +11,14 @@ A YAML configuration points to a small set of physical input packages and select
 
 Parcel-related inputs are consolidated in one GeoPackage and outlet-related inputs in a second GeoPackage. Within `parcels.gpkg`, every modeled user input variable has its own `input_*` table.
 
+Configuration mappings must have unique keys, including case-insensitive
+spellings, at all YAML nesting levels. YAML merge keys are allowed only when
+the resulting mapping has no duplicate keys; use one explicit value rather
+than merge-key overrides. Duplicate keys now raise an error instead of
+silently selecting the last value. The native `outputs` directory must be new
+or empty and separate from configured input data and replay sources. Choose a
+new directory (or `--outputs` override) for each run.
+
 ## Common configuration
 
 ```yaml

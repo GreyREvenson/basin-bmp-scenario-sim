@@ -11,7 +11,6 @@ from contextlib import contextmanager
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from dataclasses import replace
 from hashlib import sha256
-import filecmp
 import json
 import multiprocessing
 import os
@@ -21,9 +20,11 @@ from time import sleep
 from typing import Any
 
 from basin_bmp_sim.interfaces.component_bootstrap import ComponentStartup
-from basin_bmp_sim.execution.input_provenance import scientific_input_manifest
+from basin_bmp_sim.execution.input_provenance import (
+    scientific_input_manifest, scientific_software_manifest, _file_content_sha256,
+)
 
-CHECKPOINT_SCHEMA_VERSION = 2
+CHECKPOINT_SCHEMA_VERSION = 3
 
 
 def _canonical_bytes(value: Any) -> bytes:
@@ -52,11 +53,11 @@ def _run_one_worker(selection, model_config: str, index: int, seed: int,
 def _fingerprint_input(selection, root: ComponentStartup) -> dict[str, Any]:
     """Bind checkpoints to YAML, referenced native data and declared extras.
 
-    External plugin source, dependency versions and undeclared backend-specific
-    assets still require external provenance/immutability controls.
+    Also bind to framework source/data and selected runtime versions. Undeclared
+    external dependencies still require operator provenance controls.
     """
     return {
-        "algorithm": "phase23-scientific-inputs-v2",
+        "algorithm": "phase36-science-and-software-v3",
         "backend": selection.backend,
         "external_factory": selection.external_factory,
         "backend_options": dict(selection.backend_options or {}),
@@ -65,6 +66,7 @@ def _fingerprint_input(selection, root: ComponentStartup) -> dict[str, Any]:
         "model_config_sha256": sha256(root.model_config.read_bytes()).hexdigest(),
         "scientific_input_manifest": scientific_input_manifest(
             root.model_config, selection.ensemble.additional_input_files),
+        "software_manifest": scientific_software_manifest(selection.external_factory),
         "seed_policy": "numpy-seedsequence-spawn-uint64-v1",
         "base_seed": root.worker_seed,
         "first_scenario_id": root.scenario_id,
@@ -92,7 +94,7 @@ def _replace_with_windows_retry(source: Path, destination: Path) -> None:
 def _publish_result(source: Path, destination: Path) -> None:
     """Avoid replacing an already identical result during a completed resume."""
     try:
-        if destination.is_file() and filecmp.cmp(source, destination, shallow=False):
+        if destination.is_file() and _file_content_sha256(source) == _file_content_sha256(destination):
             return
     except OSError:
         # An exclusively opened destination may itself prevent comparison;
@@ -216,7 +218,7 @@ class _DiskRecords(Sequence[Mapping[str, Any]]):
 
 
 def _write_streamed_result(destination: str | Path, summary: dict[str, Any],
-                           records: Sequence[Mapping[str, Any]]) -> Path:
+                           records: Sequence[Mapping[str, Any]], *, before_publish=None) -> Path:
     """Publish Phase 12 JSON without collecting all scenario records in RAM.
 
     The statistics still retain compact numeric arrays across realizations to
@@ -239,6 +241,8 @@ def _write_streamed_result(destination: str | Path, summary: dict[str, Any],
             file.write("\n  ]\n}\n")
             file.flush()
             os.fsync(file.fileno())
+        if before_publish is not None:
+            before_publish()
         _publish_result(temporary, dest)
     finally:
         if temporary is not None:
@@ -312,6 +316,8 @@ def run_checkpointed_ensemble(selection, result_file: str | Path) -> Path:
     plan = selection.ensemble
     if plan is None or plan.checkpoint_dir is None:
         raise ValueError("Checkpointed ensemble requires version 3 configuration")
+    from basin_bmp_sim.execution.output_safety import validate_backend_outputs
+    validate_backend_outputs(selection, [result_file])
     root = ComponentStartup.read(selection.component_manifest)
     if root.replay_file is not None:
         raise ValueError("Ensemble startup cannot set replay_file")
@@ -342,7 +348,10 @@ def _run_locked(selection, result_file, root, seeds, directory, fingerprint, met
 
     plan = selection.ensemble
     run_file = directory / "run.json"
+    pending_verification = directory / ".unverified-run.json"
     if plan.resume:
+        if pending_verification.exists():
+            raise ValueError("Ensemble checkpoints are unverified or invalid; start a new checkpoint directory")
         if not run_file.is_file():
             raise ValueError("Resume requires an existing checkpoint run.json")
         try:
@@ -353,7 +362,7 @@ def _run_locked(selection, result_file, root, seeds, directory, fingerprint, met
             if (isinstance(existing, dict) and
                     existing.get("checkpoint_schema_version") != CHECKPOINT_SCHEMA_VERSION):
                 raise ValueError(
-                    "Ensemble checkpoint schema predates scientific-input provenance; "
+                    "Ensemble checkpoint schema predates scientific-input provenance or software provenance; "
                     "start a new checkpoint directory rather than resuming legacy records")
             raise ValueError("Ensemble checkpoint run identity/fingerprint mismatch")
     else:
@@ -376,13 +385,38 @@ def _run_locked(selection, result_file, root, seeds, directory, fingerprint, met
             _ = records[index]
         else:
             missing.append(index)
-    _parallel_missing(selection, root, seeds, missing, directory, fingerprint)
-    # Check again before publication; changed input bytes during execution
-    # must never silently result in a mixed-science final ensemble.
-    if _digest(_fingerprint_input(selection, root)) != fingerprint:
-        raise ValueError("Scientific input files changed during ensemble execution; result not published")
-    summary = summarize_ensemble(records, backend=selection.backend,
-                                 base_seed=root.worker_seed,
-                                 first_scenario_id=root.scenario_id,
-                                 include_scenarios=False)
-    return _write_streamed_result(result_file, summary, records)
+    # Persist the marker BEFORE starting workers. A hard interruption leaves it
+    # behind; an ordinary worker failure is resumable only after verification.
+    _atomic_json(pending_verification, {"fingerprint": fingerprint})
+    invalid = False
+
+    def verify_unchanged():
+        nonlocal invalid
+        try:
+            unchanged = _digest(_fingerprint_input(selection, root)) == fingerprint
+        except BaseException:
+            invalid = True
+            raise
+        if not unchanged:
+            invalid = True
+            raise ValueError("Scientific inputs or software changed during ensemble execution; "
+                             "checkpoints invalid, result not published")
+
+    try:
+        _parallel_missing(selection, root, seeds, missing, directory, fingerprint)
+        verify_unchanged()
+        summary = summarize_ensemble(records, backend=selection.backend,
+                                     base_seed=root.worker_seed,
+                                     first_scenario_id=root.scenario_id,
+                                     include_scenarios=False)
+        result = _write_streamed_result(result_file, summary, records,
+                                        before_publish=verify_unchanged)
+    except BaseException:
+        if not invalid:
+            # A failed worker may have read modified inputs. Recheck after
+            # all workers have stopped, even on the exceptional path.
+            verify_unchanged()
+            pending_verification.unlink()
+        raise
+    pending_verification.unlink()
+    return result

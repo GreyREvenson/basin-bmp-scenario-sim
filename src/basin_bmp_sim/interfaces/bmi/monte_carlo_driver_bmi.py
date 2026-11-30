@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 from numpy.random import SeedSequence
 
-from basin_bmp_sim.domain.constants import DATA_N_SCENARIOS, CFG_OUTPUTS, XAXIS_COUNT, YAXIS_TOTAL
+from basin_bmp_sim.domain.constants import DATA_N_SCENARIOS, XAXIS_COUNT, YAXIS_TOTAL
 from basin_bmp_sim.interfaces.bmi.array_component import BmiArrayComponent
 from basin_bmp_sim.interfaces.exchange_variables import DRIVER_VARIABLES
 from basin_bmp_sim.interfaces.domain_index_contract import index_contract_values
@@ -53,18 +53,20 @@ class MonteCarloDriverBmi(BmiArrayComponent):
             cfg = normalize_config(read_config(cfg_path))
             resolve_config_paths(cfg, cfg_path)
             validate_config(cfg)
-            output = Path(cfg[CFG_OUTPUTS])
+            from basin_bmp_sim.execution.output_safety import validate_native_output
+            output = validate_native_output(cfg, config_path=cfg_path, replay_dir=self._replay_dir)
             output.mkdir(parents=True, exist_ok=True)
             logger, _ = make_logger(output, verbose=bool(cfg.get("verbose", False)), console=False)
             data = load_and_validate_all(cfg, logger)
             self._model = Model(cfg, data, logger)
             self._owns_logger = True
         model = self._model
-        self._outputs_dir = Path(model.cfg[CFG_OUTPUTS])
-        self._outputs_dir.mkdir(parents=True, exist_ok=True)
         n_scenarios = int(model.data[DATA_N_SCENARIOS])
         if n_scenarios < 0:
             raise ValueError("Scenario count must be nonnegative")
+        from basin_bmp_sim.execution.output_safety import reserve_native_output
+        self._outputs_dir = reserve_native_output(model.cfg, n_scenarios=n_scenarios,
+                                                  replay_dir=self._replay_dir)
         base_seed = model.data.get("random_seed")
         children = SeedSequence(base_seed if base_seed is not None else None).spawn(n_scenarios)
         self._child_seeds = [int(child.generate_state(1)[0]) for child in children]
@@ -120,6 +122,10 @@ class MonteCarloDriverBmi(BmiArrayComponent):
                 self._results, self._outputs_dir, self._model.logger,
                 write_parquet=_write_parquet_atomic,
             )
+        if self._initialized:
+            from basin_bmp_sim.execution.output_safety import finish_native_output
+            finish_native_output(self._outputs_dir, requested=int(self._end_time),
+                                 completed=len(self._results))
         super().finalize()
         self._results = []
         self._model = None

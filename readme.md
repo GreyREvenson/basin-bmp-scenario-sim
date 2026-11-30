@@ -129,6 +129,7 @@ See the docs below for complete examples and mode-specific requirements.
 ## Documentation
 
 - [Current framework architecture](docs/framework_architecture.md) — package responsibilities, input and state ownership, BMI coupling, execution and extension boundaries
+- [Run integrity and provenance](docs/phase36_run_integrity.md) — fresh output directories, checkpoint verification and migration
 - [Documentation completion plan](docs/documentation_revision_plan.md) — full manual and scientific documentation reconciliation before release
 
 - [Model concepts and scientific formulation](docs/model_overview.md) — loads, pathways, Monte Carlo structure, and outlet routing
@@ -157,7 +158,7 @@ Load-generation-specific inputs differ substantially between the two modes. See 
 
 ## Outputs
 
-The model writes scenario-level and aggregated results to the configured `outputs` directory. Current canonical outputs include per-BMP records, per-parcel results, scenario metrics, outlet trajectories, logs, plots, and, when `plet_rusle` is used, load-generation diagnostic records.
+The model writes scenario-level and aggregated results to the configured `outputs` directory, which must be new or empty. Current canonical outputs include per-BMP records, per-parcel results, scenario metrics, outlet trajectories, logs, plots, and, when `plet_rusle` is used, load-generation diagnostic records.
 
 See [Input and output reference](docs/input_output_reference.md) for details.
 

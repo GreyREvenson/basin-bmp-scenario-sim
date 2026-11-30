@@ -1,5 +1,10 @@
 # Phase 13 — Parallel, checkpointed and resumable model-neutral BMI ensembles
 
+> Historical phase record. Phase 36 supersedes the checkpoint envelope and
+> resume-safety policy described below. For current behavior, including the
+> verification marker, source/software fingerprint and output guards, see
+> [Phase 36 run integrity](phase36_run_integrity.md).
+
 ## Scope and backward compatibility
 
 Phase 13 adds an **opt-in** schema version 3 to the Phase 11/12 selected-backend

@@ -24,6 +24,22 @@ For scientific analyses, archive:
 - logs
 - canonical output parquet files
 
+## Resumable selected-backend ensembles
+
+Version-3 backend selections use checkpoint envelope schema 3 and record
+scientific input content hashes, framework source/data hashes and selected
+runtime versions in `run.json`. They cannot resume checkpoints written under
+older envelope versions; the published result/replay formats are unchanged.
+If a worker fails, the runner checks the fingerprint before permitting a
+resume. Detected changes or an unverified hard interruption permanently mark
+the checkpoint directory as unusable for resume, even if the original files
+are restored. Start a new checkpoint directory; do not remove the verification
+marker. Changing inputs or code between verified runs also requires a new
+checkpoint directory. Use a fresh Python process and immutable inputs/code
+while workers execute. These checks cannot detect edits restored between
+checks or completely identify third-party/native-library environments.
+See [run integrity](phase36_run_integrity.md) for details.
+
 ## Parallel execution
 
 The model uses `joblib` for scenario-level parallelism.

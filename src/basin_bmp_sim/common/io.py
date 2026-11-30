@@ -34,6 +34,25 @@ def list_geopackage_tables(path: Union[str, Path]) -> List[str]:
     return [str(row[0]) for row in rows]
 
 
+class _UniqueConfigLoader(yaml.SafeLoader):
+    """Reject ambiguous mapping keys before PyYAML can overwrite values."""
+
+    def construct_mapping(self, node, deep=False):
+        self.flatten_mapping(node)
+        seen = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            canonical = key.lower() if isinstance(key, str) else key
+            try:
+                duplicate = canonical in seen
+                seen.add(canonical)
+            except TypeError as exc:
+                raise ValueError(f"Unhashable YAML configuration key at {key_node.start_mark}") from exc
+            if duplicate:
+                raise ValueError(f"Duplicate YAML configuration key {key!r} at {key_node.start_mark}")
+        return super().construct_mapping(node, deep=deep)
+
+
 def read_config(path: Union[str, Path]) -> Dict[str, Any]:
     """Deserialize a YAML configuration file without applying model semantics.
 
@@ -59,7 +78,7 @@ def read_config(path: Union[str, Path]) -> Dict[str, Any]:
     if not config_path.exists():
         raise FileNotFoundError(f"Input YAML file not found: {config_path}")
     with config_path.open("r", encoding="utf-8") as handle:
-        loaded = yaml.safe_load(handle)
+        loaded = yaml.load(handle, Loader=_UniqueConfigLoader)
     if loaded is None:
         return {}
     if not isinstance(loaded, dict):

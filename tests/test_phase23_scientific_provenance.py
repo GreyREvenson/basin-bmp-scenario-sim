@@ -80,7 +80,7 @@ def test_resume_detects_changed_scientific_input_content_not_just_mtime(monkeypa
     identity = json.loads((tmp_path / "checkpoints" / "run.json").read_text())
     inventory = identity["run_identity"]["scientific_input_manifest"]["files"]
     assert [Path(f["path"]).name for f in inventory] == ["inputs.csv"]
-    assert identity["checkpoint_schema_version"] == 2
+    assert identity["checkpoint_schema_version"] == 3
     _v3(tmp_path, manifest, n=2, resume=True)
     stat = asset.stat()
     # Equal-length in-place replacement and restored timestamps must still be caught.

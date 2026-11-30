@@ -64,6 +64,7 @@ class BackendSelection:
     backend_options: Mapping[str, Any] | None = None
     required_features: frozenset[str] = frozenset()
     ensemble: EnsemblePlan | None = None
+    source_file: Path | None = None  # retained for output-path protection
 
     @classmethod
     def read(cls, filename: str | Path) -> "BackendSelection":
@@ -139,7 +140,7 @@ class BackendSelection:
             raise ValueError("External backend requires a module.path:factory function")
         if ensemble is not None and startup.replay_file is not None:
             raise ValueError("Ensemble startup cannot set replay_file; use saved per-scenario replays")
-        return cls(backend, component_manifest, factory, options, frozenset(features), ensemble)
+        return cls(backend, component_manifest, factory, options, frozenset(features), ensemble, path)
 
 
 def _load_external_factory(qualified: str):
@@ -225,21 +226,17 @@ def run_selected_scenario(selection: BackendSelection) -> dict[str, Any]:
 
 def write_selected_result(result_file: str | Path, result: Mapping[str, Any]) -> Path:
     """Write one complete result, never a partially completed ensemble."""
+    from basin_bmp_sim.execution.ensemble_checkpoints import _atomic_json
     dest = Path(result_file).expanduser().resolve()
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    temp = dest.with_name(dest.name + ".tmp")
-    try:
-        temp.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-        temp.replace(dest)
-    finally:
-        if temp.exists():
-            temp.unlink()
+    _atomic_json(dest, result)
     return dest
 
 
 def run_backend_selection(selection_file: str | Path, result_file: str | Path) -> Path:
     """Execute the selected single realization (v1) or ensemble (v2)."""
     selection = BackendSelection.read(selection_file)
+    from basin_bmp_sim.execution.output_safety import validate_backend_outputs
+    validate_backend_outputs(selection, [result_file])
     if selection.ensemble is not None:
         from basin_bmp_sim.execution.ensemble_runner import run_backend_ensemble
         return run_backend_ensemble(selection, result_file)

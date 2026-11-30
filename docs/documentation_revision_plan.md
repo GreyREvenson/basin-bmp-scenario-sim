@@ -65,3 +65,9 @@ methods. The current patch does not replace the comprehensive documentation
 audit. Next: checkpoint/output integrity (Phase 36), then the full user,
 scientific and developer documentation revision (Phase 37), followed by release
 verification (Phase 38).
+
+Phase 36 adds output-directory ownership, checkpoint invalidation and software
+provenance, and rejects ambiguous configuration keys. The comprehensive
+documentation reconciliation is now the next planned phase (37), followed by
+final release verification (38). Phase 36 updates the affected operational
+guides but does not claim to complete the broader scientific documentation audit.

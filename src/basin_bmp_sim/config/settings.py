@@ -13,6 +13,17 @@ from basin_bmp_sim.domain.constants import (
     LOAD_GENERATION_PATH_KEYS as _LOAD_GENERATION_PATH_KEYS,
 )
 
+def _normalized_keys(mapping: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalize keys without silently choosing among equivalent spellings."""
+    result = {}
+    for key, value in mapping.items():
+        canonical = str(key).lower()
+        if canonical in result:
+            raise ValueError(f"Duplicate configuration key {key!r} (case-insensitive)")
+        result[canonical] = value
+    return result
+
+
 def _set_case_insensitive_default(mapping: Dict[str, Any], key: str, value: Any) -> None:
     """Set one input default while respecting existing case-insensitive keys.
 
@@ -101,7 +112,7 @@ def resolve_config_paths(cfg: Dict[str, Any], config_path: Union[str, Path]) -> 
 
     load_generation = ci_get(cfg, CFG_LOAD_GENERATION)
     if isinstance(load_generation, dict):
-        normalized_load_generation = {str(key).lower(): value for key, value in load_generation.items()}
+        normalized_load_generation = _normalized_keys(load_generation)
         load_generation.clear()
         load_generation.update(normalized_load_generation)
         for key in _LOAD_GENERATION_PATH_KEYS:
@@ -112,7 +123,7 @@ def resolve_config_paths(cfg: Dict[str, Any], config_path: Union[str, Path]) -> 
 
     manure_loading = ci_get(cfg, "manure_loading")
     if isinstance(manure_loading, dict):
-        normalized_manure_loading = {str(key).lower(): value for key, value in manure_loading.items()}
+        normalized_manure_loading = _normalized_keys(manure_loading)
         manure_loading.clear()
         manure_loading.update(normalized_manure_loading)
         if manure_loading.get("excretion_factors") is not None:
@@ -137,13 +148,13 @@ def normalize_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
         The same mapping object after top-level key normalization and default
         application.
     """
-    normalized = {str(key).lower(): value for key, value in cfg.items()}
+    normalized = _normalized_keys(cfg)
     cfg.clear()
     cfg.update(normalized)
     apply_config_defaults(cfg)
     parallel = ci_get(cfg, CFG_PARALLEL)
     if isinstance(parallel, dict):
-        normalized_parallel = {str(key).lower(): value for key, value in parallel.items()}
+        normalized_parallel = _normalized_keys(parallel)
         parallel.clear()
         parallel.update(normalized_parallel)
         if "n_jobs" not in parallel or parallel["n_jobs"] is None:

@@ -2,7 +2,7 @@
 
 [Back to README](../readme.md) | [Documentation revision plan](documentation_revision_plan.md)
 
-This is the current architecture reference as of Phase 35. The historical
+This is the current architecture reference as of Phase 36. The historical
 phase notes explain how the design evolved, not the current import API.
 
 ## Responsibilities and execution flow
@@ -37,7 +37,7 @@ routes represent annual scenarios rather than a continuous time series.
 | `bmp/` | BMP practice definitions, response selection and scientific response algorithms |
 | `science/` | Deterministic input preparation, annual model state, statistical and PLET/RUSLE assemblies, AFOs, routing and accounting |
 | `interfaces/` | BMI adapters, numerical exchange, startup manifests, lifecycle, model-neutral backend contracts |
-| `execution/` | CLI, Monte Carlo and BMI orchestration, ensemble execution, checkpointing and provenance |
+| `execution/` | CLI, Monte Carlo and BMI orchestration, ensemble execution, checkpointing, output safety and provenance |
 | `results/` | Native output collection and plotting |
 | `analysis/` | Decision support and post-processing of completed model-neutral ensembles |
 | `certification/` | Contract acceptance, portability and release evidence checks |
@@ -102,6 +102,27 @@ plan binds the baseline and BMP response implementations at initialization;
 individual placements select a bound response by practice family instead of
 resolving the scientific registry again. The registries are retained because
 they support reviewed alternative implementations, not arbitrary YAML mixes.
+
+## Run integrity and output ownership
+
+The native CLI and the full native driver (including `MonteCarloDriverBmi`)
+require a fresh output directory. `execution.output_safety` protects known
+input paths and reserves the native directory with `run_manifest.json`. The
+manifest inventories scientific output files and reports incomplete, partial,
+or complete execution. The CLI checks the directory before opening its log;
+programmatic driver callers may already have opened the driver log. Plots made
+by the CLI after the scientific run are not part of the scientific inventory.
+No old results are automatically deleted.
+
+Selected-backend execution validates all known input and output paths before
+launching work, including the complete checkpoint namespace. Version-3
+selection checkpoint metadata uses envelope schema 3. It binds saved records
+to scientific input contents, framework source/data hashes, and runtime
+versions. A persistent verification marker blocks reuse of checkpoints after
+a detected change, unreadable input during verification, or unverified hard
+interruption. Ordinary worker exceptions remain resumable if verification
+succeeds. See [Phase 36 run integrity](phase36_run_integrity.md) for migration,
+operational rules and limitations.
 
 ## Running and extending the framework
 

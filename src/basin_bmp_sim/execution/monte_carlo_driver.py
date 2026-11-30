@@ -30,7 +30,6 @@ from basin_bmp_sim.science.accounting.afo_accounting import (
 from basin_bmp_sim.science.diagnostics.load_parameter_records import model_parameter_records
 from basin_bmp_sim.domain.constants import (
     CFG_BMP_COST,
-    CFG_OUTPUTS,
     CFG_PARALLEL,
     CFG_VERBOSE,
     DATA_N_SCENARIOS,
@@ -58,9 +57,6 @@ class Model(PreparedModelInputs):
         dict[tuple[str, str, str, str], list[tuple[int, float, float]]]
             Plot records keyed by pollutant, outlet, x-axis, and y-axis.
         """
-        outputs_dir = Path(self.cfg[CFG_OUTPUTS])
-        outputs_dir.mkdir(parents=True, exist_ok=True)
-
         n_scenarios = int(self.data[DATA_N_SCENARIOS])
         parallel = dict(self.cfg.get(CFG_PARALLEL) or {})
         n_jobs = int(parallel["n_jobs"])
@@ -80,6 +76,8 @@ class Model(PreparedModelInputs):
                 BMPScenario.load(replay_root / f"s{sidx + 1}.json")
                 for sidx in range(n_scenarios)
             ]
+        from basin_bmp_sim.execution.output_safety import reserve_native_output, finish_native_output
+        outputs_dir = reserve_native_output(self.cfg, n_scenarios=n_scenarios, replay_dir=replay_dir)
         self.logger.info(f"Running {n_scenarios} scenario(s) with n_jobs={n_jobs}")
         func = delayed(_run_one_scenario)
         results = Parallel(n_jobs=n_jobs)(
@@ -89,9 +87,11 @@ class Model(PreparedModelInputs):
         )
 
         # Results are collected and written by the driver's output manager.
-        return collect_and_write_trajectories(
+        trajectories = collect_and_write_trajectories(
             results, outputs_dir, self.logger, write_parquet=_write_parquet_atomic
         )
+        finish_native_output(outputs_dir, requested=n_scenarios, completed=len(results))
+        return trajectories
 
 
 def _run_one_scenario(
