@@ -36,6 +36,13 @@ verification marker or edit run metadata to force resume.** This deliberately
 trades some recovery after hard crashes for scientific integrity. Ordinary
 worker exceptions with successful identity verification remain resumable.
 
+For checkpoint and certification fingerprints, SQLite/GeoPackage inputs must
+not have a nonempty `-wal` or `-journal` file: committed changes may be stored
+there rather than in the main database. Checkpoint and close database writers
+before running; do not delete the journal to bypass validation. The SQLite
+attribute-table readers open databases read-only and close connections
+explicitly.
+
 The verification is not a filesystem snapshot: mutations restored between
 checks are not detectable. Keep data and code immutable, and run from a fresh
 Python process using the intended installed environment. Declaring external
@@ -51,7 +58,7 @@ scientific reproducibility. Additional hashing adds I/O overhead.
 The selected-backend CLI checks all destinations together: coupled result,
 analysis result, trace and ledger. It protects the selection and startup
 manifests, model YAML, replay input, analysis configuration, recognized
-scientific input roots and shapefile companions, declared additional inputs,
+scientific input roots, shapefile and SQLite companions, declared additional inputs,
 framework source, the discoverable external factory file, and the entire
 checkpoint directory. The programmatic selected-backend
 entry points protect the inputs known to those entry points. Resolved paths
@@ -63,7 +70,8 @@ JSON publication use unique same-directory temporary files.
 Native runs require new or empty output directories. The CLI checks before
 opening its log, and both the direct driver and the full-driver BMI reserve
 the directory with `run_manifest.json` before scenario writes. Programmatic
-callers may have created `log.txt` first; other preexisting entries are
+callers may have created `log.txt` first; the driver logger does not create
+worker log directories until needed. Other preexisting entries are
 rejected. The manifest remains `incomplete` after a failed run, becomes
 `complete` after all scenarios and trajectory output are collected, or
 `partial` if the full-driver BMI is finalized before completing all scenarios.

@@ -45,6 +45,27 @@ def _file_content_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+_SQLITE_SUFFIXES = frozenset({".gpkg", ".sqlite", ".sqlite3", ".db"})
+
+
+def sqlite_companions(path: Path) -> tuple[Path, ...]:
+    """SQLite may store committed data outside the main database file."""
+    if path.suffix.lower() not in _SQLITE_SUFFIXES:
+        return ()
+    return tuple(path.with_name(path.name + suffix)
+                 for suffix in ("-wal", "-shm", "-journal"))
+
+
+def _require_stable_database(path: Path) -> None:
+    # A live WAL may contain committed rows not present in the hashed main file.
+    # Do not hash volatile journal contents or modify the operator's database.
+    for companion in sqlite_companions(path):
+        if (not companion.name.endswith("-shm") and companion.exists()
+                and companion.stat().st_size > 0):
+            raise ValueError(f"Scientific database has an active WAL or journal: {companion}; "
+                             "checkpoint and close database writers before running")
+
+
 def _files_for_path(path: Path) -> tuple[Path, ...]:
     """Expand GeoPackage/CSV files, shapefile datasets, and directory inputs."""
     if path.is_file():
@@ -111,6 +132,7 @@ def scientific_input_manifest(model_config: Path,
     for label, source in references:
         for data_file in _files_for_path(source):
             resolved = data_file.resolve()
+            _require_stable_database(resolved)
             labels_by_path.setdefault(resolved, set()).add(label)
     inventory = [
         {"path": str(path), "labels": sorted(labels),

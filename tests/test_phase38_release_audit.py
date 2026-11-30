@@ -1,0 +1,153 @@
+"""Release audit regressions using isolated scientific inputs."""
+from contextlib import closing
+import json
+import logging
+import sqlite3
+
+import pytest
+
+from basin_bmp_sim.common import io
+from basin_bmp_sim.common.logging import make_logger
+from basin_bmp_sim.execution import cli, ensemble_checkpoints as checkpoints
+from basin_bmp_sim.execution.backend_selection import run_backend_selection
+from basin_bmp_sim.execution.input_provenance import scientific_input_manifest
+from basin_bmp_sim.execution.output_safety import validate_native_output
+from basin_bmp_sim.interfaces.bmi import MonteCarloDriverBmi
+from model_test_cases import make_statistical_case
+from test_phase13_checkpointed_ensembles import _v3
+from test_phase9_independent_bmi_initialization import _mocked_config_inputs
+
+
+@pytest.mark.parametrize('entrypoint', ['cli', 'bmi'])
+def test_file_initialized_native_run_with_real_logger(tmp_path, monkeypatch, entrypoint):
+    from basin_bmp_sim.config import loading, settings
+    from basin_bmp_sim.config.validation import configuration
+    from basin_bmp_sim.execution import monte_carlo_driver as driver
+    output = tmp_path / 'out'
+    cfg, data = make_statistical_case(output, n_jobs=1, n_scenarios=1,
+                                      random_seed=42, bmp_limit_n=1)
+    config = tmp_path / 'model.yaml'
+    config.write_text('outputs: out\n', encoding='utf-8')
+    # Use real driver, logger, reservation, and scientific kernels;
+    # inject validated synthetic data and capture Parquet writes.
+    for module in (settings, cli):
+        monkeypatch.setattr(module, 'normalize_config', lambda _: dict(cfg))
+    for module in (configuration, cli):
+        monkeypatch.setattr(module, 'validate_config', lambda _: None)
+    for module in (loading, cli):
+        monkeypatch.setattr(module, 'load_and_validate_all', lambda *_: data)
+    def write(frame, path, *, logger):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('captured table', encoding='utf-8')
+    monkeypatch.setattr(driver, '_write_parquet_atomic', write)
+    monkeypatch.setattr(io, '_write_parquet_atomic', write)
+    try:
+        if entrypoint == 'cli':
+            assert cli.run_from_config(config, console=False, make_plots=False) == output
+        else:
+            bmi = MonteCarloDriverBmi()
+            bmi.initialize(str(config))
+            bmi.update()
+            bmi.finalize()
+        manifest = json.loads((output / 'run_manifest.json').read_text())
+        assert manifest['status'] == 'complete'
+        assert manifest['completed_scenarios'] == 1
+        assert 'log.txt' in manifest['files']
+        assert 'logs/s1.txt' in manifest['files']
+        assert 'scenario_metrics/s1.parquet' in manifest['files']
+    finally:
+        for name in ('bmp-sim', 'bmp-sim-s1'):
+            logger = logging.getLogger(name)
+            for handler in list(logger.handlers):
+                logger.removeHandler(handler)
+                handler.close()
+
+
+def test_driver_logger_does_not_create_worker_directory(tmp_path):
+    logger, path = make_logger(tmp_path / 'out', console=False)
+    try:
+        assert path.is_file()
+        assert not (path.parent / 'logs').exists()
+    finally:
+        for handler in list(logger.handlers):
+            logger.removeHandler(handler)
+            handler.close()
+
+
+def test_sqlite_readers_use_read_only_closed_connections(tmp_path, monkeypatch):
+    path = tmp_path / 'data #1.gpkg'
+    with closing(sqlite3.connect(path)) as writer:
+        writer.execute('CREATE TABLE data (pid INTEGER PRIMARY KEY, value REAL)')
+        writer.execute('INSERT INTO data VALUES (1, 2.0)')
+        writer.commit()
+    real_connect = sqlite3.connect
+    connections = []
+    def track(*args, **kwargs):
+        connection = real_connect(*args, **kwargs)
+        connections.append(connection)
+        with pytest.raises(sqlite3.OperationalError, match='readonly'):
+            connection.execute('DELETE FROM data')
+        return connection
+    monkeypatch.setattr(io.sqlite3, 'connect', track)
+    assert io.list_geopackage_tables(path) == ['data']
+    assert io.read_geopackage_table(path, 'data').value.tolist() == [2.0]
+    assert io.read_geopackage_integer_ids(path, 'data', 'pid') == [1]
+    assert len(io.read_geopackage_table_info(path, 'data')) == 2
+    with pytest.raises(io.MissingInputTableError):
+        io.read_geopackage_table(path, 'absent')
+    for conn in connections:
+        with pytest.raises(sqlite3.ProgrammingError, match='closed'):
+            conn.execute('SELECT 1')
+
+
+def test_committed_wal_rows_are_not_mistaken_for_stable_input(tmp_path):
+    path = tmp_path / 'data.gpkg'
+    config = tmp_path / 'model.yaml'
+    config.write_text('parcels: data.gpkg\n', encoding='utf-8')
+    with closing(sqlite3.connect(path)) as writer:
+        writer.execute('CREATE TABLE data (value INTEGER)')
+        writer.commit()
+        writer.execute('PRAGMA journal_mode=WAL')
+        original = scientific_input_manifest(config)
+        before = path.read_bytes()
+        writer.execute('INSERT INTO data VALUES (7)')
+        writer.commit()
+        assert path.read_bytes() == before
+        with pytest.raises(ValueError, match='active WAL or journal'):
+            scientific_input_manifest(config)
+        writer.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+        assert scientific_input_manifest(config) != original
+
+
+@pytest.mark.parametrize('suffix', ['-wal', '-shm', '-journal'])
+def test_output_preflight_protects_sqlite_companion_names(tmp_path, suffix):
+    source = tmp_path / 'data.gpkg'
+    source.touch()
+    target = source.with_name(source.name + suffix)
+    with pytest.raises(ValueError, match='must not overwrite'):
+        validate_native_output({'outputs': target, 'parcels': source})
+    assert not target.exists()
+
+
+def test_wal_created_during_worker_invalidates_checkpoints(tmp_path, monkeypatch):
+    manifest, _, _, _ = _mocked_config_inputs(monkeypatch, tmp_path, 'mixed_budget')
+    source = tmp_path / 'data.gpkg'
+    with closing(sqlite3.connect(source)) as writer:
+        writer.execute('CREATE TABLE data (value INTEGER)')
+        writer.commit()
+        writer.execute('PRAGMA journal_mode=WAL')
+        (tmp_path / 'watershed.yaml').write_text('parcels: data.gpkg\n')
+        selected = _v3(tmp_path, manifest, n=1)
+        original = checkpoints._run_one_worker
+        def worker(*args):
+            record = original(*args)
+            writer.execute('INSERT INTO data VALUES (1)')
+            writer.commit()
+            return record
+        monkeypatch.setattr(checkpoints, '_run_one_worker', worker)
+        destination = tmp_path / 'result.json'
+        destination.write_text('old result')
+        with pytest.raises(ValueError, match='active WAL or journal'):
+            run_backend_selection(selected, destination)
+        assert destination.read_text() == 'old result'
+        assert (tmp_path / 'checkpoints' / '.unverified-run.json').is_file()

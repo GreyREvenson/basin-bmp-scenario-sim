@@ -23,7 +23,7 @@ from basin_bmp_sim.interfaces.component_bootstrap import ComponentStartup
 
 IDENTITY_KEYS = (
     "selection_sha256", "startup_sha256", "model_config_sha256",
-    "public_contract_sha256", "scientific_inputs_sha256",
+    "public_contract_sha256", "framework_source_sha256", "scientific_inputs_sha256",
     "external_backend_source_sha256", "additional_scientific_input_count",
 )
 

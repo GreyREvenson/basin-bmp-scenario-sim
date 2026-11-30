@@ -31,6 +31,19 @@ def public_contract_sha256() -> str:
                   .read_bytes()).hexdigest()
 
 
+def framework_source_sha256() -> str:
+    """Hash installed framework code/data, independent of checkout path and EOL."""
+    package = Path(__file__).resolve().parents[1]
+    files = {}
+    for path in sorted(package.rglob("*")):
+        if path.is_file() and path.suffix in {".py", ".json", ".csv"}:
+            # Git may check out the same text with CRLF on Windows.
+            content = path.read_bytes().replace(b"\r\n", b"\n")
+            files[path.relative_to(package).as_posix()] = sha256(content).hexdigest()
+    return sha256(json.dumps(files, sort_keys=True, separators=(",", ":"))
+                  .encode("utf-8")).hexdigest()
+
+
 def _external_factory_source_hash(factory: str | None) -> str | None:
     """Identify the factory entrypoint file, without assuming its dependencies."""
     if factory is None:
@@ -87,6 +100,7 @@ def source_identity(selection_file: Path, manifest_file: Path, *,
         "startup_sha256": sha256_file(manifest_file),
         "model_config_sha256": sha256_file(startup.model_config),
         "public_contract_sha256": public_contract_sha256(),
+        "framework_source_sha256": framework_source_sha256(),
         "scientific_inputs_sha256": _portable_input_digest(startup.model_config, tuple(extras)),
         "external_backend_source_sha256": _external_factory_source_hash(selected.external_factory),
         "additional_scientific_input_count": len(extras),

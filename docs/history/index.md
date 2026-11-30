@@ -40,3 +40,4 @@ operating instructions are maintained in the main documentation.
 - [Phase 34: AFO input preparation](phase34_afo_input_preparation.md)
 - [Phase 35: Annual lifecycle and scientific state simplification](phase35_annual_lifecycle_and_state.md)
 - [Phase 36 — Run integrity and scientific provenance](phase36_run_integrity.md)
+- [Phase 38 — Final release audit](phase38_release_audit.md)

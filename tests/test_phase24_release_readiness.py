@@ -11,7 +11,7 @@ import sys
 import pytest
 
 from basin_bmp_sim.certification import release_gate
-from basin_bmp_sim.certification.release_evidence import public_contract_sha256, sha256_file
+from basin_bmp_sim.certification.release_evidence import public_contract_sha256, framework_source_sha256, sha256_file
 from basin_bmp_sim.certification.acceptance import accept_backend
 from test_phase19_public_interoperability import _fixture
 
@@ -22,6 +22,7 @@ def _identity():
         "startup_sha256": "b" * 64,
         "model_config_sha256": "c" * 64,
         "public_contract_sha256": public_contract_sha256(),
+        "framework_source_sha256": framework_source_sha256(),
         "scientific_inputs_sha256": "d" * 64,
         "external_backend_source_sha256": "e" * 64,
         "additional_scientific_input_count": 1,
@@ -30,7 +31,7 @@ def _identity():
 
 def _acceptance():
     return {
-        "acceptance_schema_version": 2,
+        "acceptance_schema_version": 3,
         "scope": "project_annual_bmi_black_box_not_csdms_certification",
         "backend": "external",
         "external_factory": "independent_backend.model:factory",
@@ -45,7 +46,7 @@ def _acceptance():
 
 def _portability(system):
     return {
-        "portability_schema_version": 2,
+        "portability_schema_version": 3,
         "scope": "project_annual_bmi_serial_parallel_spawn_and_resume_not_csdms_certification",
         "backend": "external",
         "external_factory": "independent_backend.model:factory",
@@ -118,6 +119,7 @@ def test_one_missing_platform_cannot_be_declared_ready(tmp_path):
     ("deterministic_repeat", False, "External-backend acceptance"),
     ("external_factory", "", "External-backend acceptance"),
     ("public_contract_sha256", "f" * 64, "different public BMI contract"),
+    ("framework_source_sha256", "f" * 64, "different framework source"),
     ("selection_sha256", "not_sha", "valid versioned source"),
     ("scientific_inputs_sha256", "not_sha", "valid versioned source"),
     ("external_backend_source_sha256", "not_sha", "valid versioned source"),
@@ -219,3 +221,25 @@ def test_scientific_data_and_backend_hashes_must_match_across_reports(tmp_path):
     paths["linux"] = _write(tmp_path, "backend.json", report)
     with pytest.raises(ValueError, match="different selection, startup"):
         release_gate.evaluate_release_gate(**paths)
+
+
+def test_prior_version_evidence_is_rejected_even_with_current_contract(tmp_path):
+    report = _acceptance()
+    report["acceptance_schema_version"] = 2
+    del report["framework_source_sha256"]
+    with pytest.raises(ValueError, match="incomplete or incompatible"):
+        release_gate.evaluate_release_gate(acceptance=_write(tmp_path, "old.json", report))
+
+
+def test_framework_identity_ignores_checkout_line_endings_but_not_code_edits(tmp_path, monkeypatch):
+    from basin_bmp_sim.certification import release_evidence
+    package = tmp_path / 'package'
+    module = package / 'certification' / 'release_evidence.py'
+    module.parent.mkdir(parents=True)
+    module.write_bytes(b'x = 1\n')
+    monkeypatch.setattr(release_evidence, '__file__', str(module))
+    first = framework_source_sha256()
+    module.write_bytes(b'x = 1\r\n')
+    assert framework_source_sha256() == first
+    module.write_bytes(b'x = 2\n')
+    assert framework_source_sha256() != first

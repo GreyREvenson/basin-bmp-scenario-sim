@@ -124,7 +124,7 @@ def accept_backend(selection_file: str | Path, *,
                        additional_files=additional_files) != identity:
         raise ValueError("Release evidence scientific inputs changed during acceptance")
     return {
-        "acceptance_schema_version": 2,
+        "acceptance_schema_version": 3,
         "scope": "project_annual_bmi_black_box_not_csdms_certification",
         "backend": selection.backend,
         "external_factory": selection.external_factory,

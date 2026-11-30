@@ -17,6 +17,9 @@ def test_source_tree_has_single_package_and_no_legacy_alias_files():
     package = source / "basin_bmp_sim"
     assert package.is_dir()
     assert (source / "reference_backend").is_dir()
+    # Ignore bytecode-only remnants, but reject actual legacy Python packages.
+    assert {p.name for p in source.iterdir() if p.is_dir()
+            and any(p.rglob("*.py"))} == {"basin_bmp_sim", "reference_backend"}
     assert {p.name for p in source.iterdir() if p.is_file() and p.suffix == ".py"} == set()
     assert not (root / "basin-bmp-sim").exists()
     assert not (package / "model.py").exists()

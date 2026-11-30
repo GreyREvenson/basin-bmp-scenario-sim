@@ -8,6 +8,7 @@ validation policy lives in :mod:`basin_bmp_sim.config.validation`.
 from __future__ import annotations
 
 from collections import defaultdict
+from contextlib import closing
 import logging
 import sqlite3
 from pathlib import Path
@@ -27,7 +28,7 @@ def list_geopackage_tables(path: Union[str, Path]) -> List[str]:
     package = Path(path)
     if not package.exists():
         raise FileNotFoundError(f"GeoPackage not found: {package}")
-    with sqlite3.connect(package) as conn:
+    with closing(sqlite3.connect(package.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         rows = conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
         ).fetchall()
@@ -164,7 +165,7 @@ def read_geopackage_table(path: Union[str, Path], table: str) -> pd.DataFrame:
     if not package.exists():
         raise FileNotFoundError(f"GeoPackage not found: {package}")
     safe_table = str(table).replace('"', '""')
-    with sqlite3.connect(package) as conn:
+    with closing(sqlite3.connect(package.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         exists = conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (str(table),)
         ).fetchone()
@@ -192,7 +193,7 @@ def read_geopackage_integer_ids(
         raise FileNotFoundError(f"GeoPackage not found: {package}")
     safe_table = str(table).replace('"', '""')
     safe_column = str(id_column).replace('"', '""')
-    with sqlite3.connect(package) as conn:
+    with closing(sqlite3.connect(package.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         info = conn.execute(f'PRAGMA table_info("{safe_table}")').fetchall()
         if not info:
             raise MissingInputTableError(
@@ -228,7 +229,7 @@ def read_geopackage_table_info(path: Union[str, Path], table: str) -> List[Dict[
     if not package.exists():
         raise FileNotFoundError(f"GeoPackage not found: {package}")
     safe_table = str(table).replace('"', '""')
-    with sqlite3.connect(package) as conn:
+    with closing(sqlite3.connect(package.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         rows = conn.execute(f'PRAGMA table_info("{safe_table}")').fetchall()
     if not rows:
         raise MissingInputTableError(f"GeoPackage table not found: {table} in {package}")

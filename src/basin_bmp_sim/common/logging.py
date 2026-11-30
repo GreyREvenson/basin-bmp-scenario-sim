@@ -271,8 +271,9 @@ def make_logger(
         The logger and the log file path.
     """
     outputs_dir = Path(outputs_dir)
+    # Do not create the worker log directory before native output reservation.
+    outputs_dir.mkdir(parents=True, exist_ok=True)
     logs_dir = outputs_dir / "logs"
-    logs_dir.mkdir(parents=True, exist_ok=True)
 
     logger = logging.getLogger("bmp-sim")
     _reset_logger(logger)
@@ -286,6 +287,7 @@ def make_logger(
 
     # File handler
     if scenario_id is not None:
+        logs_dir.mkdir(parents=True, exist_ok=True)
         log_path = logs_dir / f"s{scenario_id}.txt"
     else:
         log_path = outputs_dir / "log.txt"

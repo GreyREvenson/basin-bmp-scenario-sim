@@ -62,3 +62,17 @@ fixtures are unchanged by this documentation revision.
 - Reconcile new findings before merging. Keep the maintained guides up to date
   with any final corrections and preserve historical phase records as audit
   history rather than operational instructions.
+
+## Phase 38 audit disposition
+
+The release audit corrected native output reservation with real logging,
+read-only SQLite connection lifetime and WAL provenance, and release evidence
+binding to current framework source. The package architecture test now rejects
+legacy source-bearing directories but tolerates ignored bytecode remnants.
+The runtime wheel no longer depends on pytest; use the `dev` extra for tests.
+See the [release verification guide](release_verification.md) for commands.
+
+Full release verification remains conditional on provisioned dependency and
+platform tests, representative real watershed runs, review of the package
+license declaration, and scientific review. No empirical validation or official
+BMI certification is claimed by the release audit.

@@ -28,7 +28,7 @@ from basin_bmp_sim.certification.release_evidence import source_identity
 from basin_bmp_sim.interfaces.component_bootstrap import ComponentStartup
 
 
-PORTABILITY_REPORT_SCHEMA_VERSION = 2
+PORTABILITY_REPORT_SCHEMA_VERSION = 3
 
 
 def check_official_bmipy() -> dict[str, Any]:

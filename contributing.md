@@ -11,7 +11,7 @@ If you have any questions or want to read more, check out [EPA's Open Source Sof
 ## Model development
 
 Read the [architecture guide](docs/framework_architecture.md) before changing
-internal responsibilities. Install with `python -m pip install -e .`; import
+internal responsibilities. Install with `python -m pip install -e ".[dev]"`; import
 canonical modules from `basin_bmp_sim`, not `src` or historical driver aliases.
 Prefer explicit state ownership and scientific functions over additional
 wrappers. Keep scientific changes distinct from architecture-only changes.

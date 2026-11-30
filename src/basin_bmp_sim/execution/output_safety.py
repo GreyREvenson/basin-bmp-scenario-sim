@@ -10,7 +10,7 @@ from pathlib import Path
 
 from basin_bmp_sim.common.io import read_config
 from basin_bmp_sim.execution.input_provenance import (
-    scientific_input_references, _files_for_path, external_factory_source,
+    scientific_input_references, _files_for_path, external_factory_source, sqlite_companions,
 )
 from basin_bmp_sim.domain.constants import CFG_OUTPUTS
 from basin_bmp_sim.interfaces.component_bootstrap import ComponentStartup
@@ -40,6 +40,8 @@ def _input_paths(cfg, base, extra=()):
     paths = []
     for _, path in scientific_input_references(cfg, base, extra):
         paths.append(path)
+        # Protect SQLite companion names even if not present at preflight.
+        paths.extend(sqlite_companions(path))
         # Protect shapefile sidecars too. Directory roots already protect
         # descendants, so do not recursively scan large data directories here.
         if path.is_file() and path.suffix.lower() == ".shp":

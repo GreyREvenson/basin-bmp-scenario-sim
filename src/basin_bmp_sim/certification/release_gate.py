@@ -15,13 +15,13 @@ from pathlib import Path
 from typing import Any
 
 from basin_bmp_sim.interfaces.bmi.public_contract import verify_public_contract
-from basin_bmp_sim.certification.release_evidence import public_contract_sha256
+from basin_bmp_sim.certification.release_evidence import public_contract_sha256, framework_source_sha256
 from basin_bmp_sim.certification.portability import _atomic_report
 
-GATE_SCHEMA_VERSION = 2
+GATE_SCHEMA_VERSION = 3
 _IDENTITY_FIELDS = (
     "selection_sha256", "startup_sha256", "model_config_sha256",
-    "public_contract_sha256", "scientific_inputs_sha256",
+    "public_contract_sha256", "framework_source_sha256", "scientific_inputs_sha256",
     "external_backend_source_sha256", "additional_scientific_input_count",
 )
 _PUBLIC_REFERENCE_IMPORTS = frozenset({
@@ -81,11 +81,13 @@ def _validate_identity(data: dict[str, Any], label: str) -> tuple[str, ...]:
         raise ValueError(f"{label} lacks valid versioned source and contract hashes")
     if data["public_contract_sha256"] != public_contract_sha256():
         raise ValueError(f"{label} was generated for a different public BMI contract")
+    if data["framework_source_sha256"] != framework_source_sha256():
+        raise ValueError(f"{label} was generated for different framework source code or bundled data")
     return identity
 
 
 def _validate_acceptance(data: dict[str, Any]) -> tuple[str, ...]:
-    if (data.get("acceptance_schema_version") != 2 or
+    if (data.get("acceptance_schema_version") != 3 or
             data.get("scope") != "project_annual_bmi_black_box_not_csdms_certification" or
             data.get("backend") != "external" or
             not isinstance(data.get("external_factory"), str) or
@@ -107,7 +109,7 @@ def _validate_portability(data: dict[str, Any], operating_system: str) -> tuple[
         "ExternalWatershedModelBmi", "LiveScenarioGeneratorBmi",
         "WatershedModelBmi", "MonteCarloDriverBmi", "StochasticScenarioBmi",
     }
-    if (data.get("portability_schema_version") != 2 or
+    if (data.get("portability_schema_version") != 3 or
             data.get("scope") != "project_annual_bmi_serial_parallel_spawn_and_resume_not_csdms_certification" or
             data.get("backend") != "external" or
             not isinstance(data.get("external_factory"), str) or
@@ -170,6 +172,7 @@ def evaluate_release_gate(*, acceptance: str | Path | None = None,
         "status": "ready_for_architecture_release_review" if ready else "pending_evidence",
         "ready": ready,
         "public_contract_sha256": public_contract_sha256(),
+        "framework_source_sha256": framework_source_sha256(),
         "reference_backend_audit": audit,
         "checks": statuses,
         "evidence": evidence,
