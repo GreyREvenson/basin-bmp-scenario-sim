@@ -24,7 +24,7 @@ python -m pytest tests
 python -m pytest scripts/test_documentation.py
 ```
 
-The documentation checks intentionally depend on the example files and must not be added to the ordinary test suite. For annual BMI contract, real data, portability, certification and full-package checks, see [annual release verification](bundled_models/release_verification.md). Preserve numerical regression fixtures when modifying code without intending scientific changes.
+The documentation checks intentionally depend on the example files and must not be added to the ordinary test suite. The fixed-inventory annual evaluator tests use synthetic inputs and generated GeoPackages to exercise both bundled formulations with the same inventory. For annual BMI contract, real data, portability, certification and full-package checks, see [annual release verification](bundled_models/release_verification.md). Preserve numerical regression fixtures when modifying code without intending scientific changes.
 
 ## Scientific validation and release considerations
 

@@ -1,10 +1,10 @@
 # Basin BMP Scenario Simulation Framework
 
-A model-agnostic framework for stochastic generation, scientific evaluation and uncertainty analysis of spatially explicit best management practice (BMP) implementation scenarios.
+A model-agnostic framework for stochastic generation, scientific evaluation and uncertainty analysis of spatially explicit best management practice (BMP) implementation scenarios, developed primarily for watershed water-quality management.
 
 ## Generate, evaluate, inform
 
-Environmental management decisions are affected by uncertainty in which practices will be adopted, where they will be installed, their physical characteristics, their costs and their environmental performance. This framework represents individual BMP implementations across a landscape, generates ensembles of plausible inventories under user-defined implementation strategies, and evaluates their consequences with compatible scientific models.
+The framework was developed to support watershed water-quality planning: where and which BMPs might be implemented, how much implementation might cost, how pollutant loads (such as nitrogen, phosphorus and sediment) might respond, and how likely a strategy is to achieve water-quality objectives. It represents individual BMP implementations across a landscape and generates ensembles of plausible inventories under user-defined implementation strategies. Scientific models evaluate the environmental consequences of those inventories.
 
 The **physical BMP inventory**, rather than a particular environmental model, is the common experimental input. An inventory identifies each implementation, its host spatial unit, physical design, treated units and optional cost. Use the inventory directly for implementation studies or evaluate the same inventory with alternative models.
 
@@ -25,7 +25,7 @@ flowchart TD
 - **Evaluate:** supply a scientific evaluator that consumes an inventory and returns named environmental metrics with declared units and spatial and temporal supports. The same inventories can be reused across model structures or parameterizations.
 - **Inform:** summarize distributions of environmental outcomes, assess target attainment, and investigate variation in implementation, scientific parameters and conditional performance.
 
-Possible applications include water quality, recharge, flooding, carbon storage and habitat. The framework provides the experimental machinery; the selected scientific model must provide the appropriate environmental calculations. These applications are not claims of bundled scientific capabilities.
+Water quality is the original and primary application, but the experimental machinery is not specific to pollutants or a particular watershed model. Problems involving spatially distributed management interventions can use the same approach to evaluate groundwater recharge, flood mitigation, carbon storage, habitat or other environmental outcomes. The selected scientific model must provide the appropriate calculations; these additional applications are not claims of bundled scientific capabilities.
 
 ## Scientific uncertainty
 
@@ -41,7 +41,9 @@ Requires Python 3.10 or newer. From the repository root, install the core framew
 python -m pip install -e .
 ```
 
-Run the included small, synthetic [independent workflow tutorial](examples/independent/readme.md):
+For water-quality studies, see [independent evaluation with the bundled annual pollutant models](docs/bundled_models/independent_inventory.md) and the [East Fork watershed examples](examples/east_fork/readme.md). The bundled models require the optional `native` installation extra. You can also integrate your own water-quality model without using the bundled formulations.
+
+To learn the core workflow without native dependencies, run the included small, synthetic [independent workflow tutorial](examples/independent/readme.md):
 
 ```bash
 basin-bmp-generate examples/independent/strategy.yaml outputs/inventories
@@ -49,7 +51,7 @@ basin-bmp-evaluate examples/independent/evaluation.yaml outputs/inventories outp
 basin-bmp-evaluate examples/independent/experiment.yaml outputs/inventories outputs/experiment
 ```
 
-The generator exports a JSON file per physical inventory. The evaluator reads the same inventories for each experiment and produces individual responses, a summary and a run manifest. Use new or empty output directories and check the manifest for `complete`. The included evaluator demonstrates a simple treated-area/recharge proxy, **not a calibrated hydrologic model**.
+The generator exports a JSON file per physical inventory. The evaluator reads the same inventories for each experiment and produces individual responses, a summary and a run manifest. Use new or empty output directories and check the manifest for `complete`. The tutorial intentionally demonstrates generalizability beyond water quality with a simple treated-area/recharge proxy, **not a calibrated hydrologic model**.
 
 To connect your own model, supply a Python factory returning a callable `evaluate(inventory, rng)`. A deterministic evaluator may ignore the RNG. A stochastic evaluator can sample uncertain parameters or environmental conditions, run an external executable, and report the required numerical responses. See the [model integration guide](docs/inventory_evaluation.md).
 
@@ -64,13 +66,13 @@ To connect your own model, supply a Python factory returning a callable `evaluat
 | Analyze outcomes and compare strategies | [Ensemble interpretation](docs/ensemble_analysis.md) |
 | Reproducibility, manifests and verification | [Run integrity](docs/run_integrity.md), [developer verification](docs/release_verification.md) |
 | Software responsibilities and extension points | [Framework architecture](docs/framework_architecture.md) |
-| Optional bundled annual scientific models | [Scientific model reference](docs/bundled_models/index.md) |
+| Water-quality evaluation with bundled annual models | [Scientific model reference](docs/bundled_models/index.md), [fixed-inventory evaluation](docs/bundled_models/independent_inventory.md) |
 
 See the [complete documentation index](docs/index.md).
 
 ## Coupled scientific evaluation (optional)
 
-Some strategies require scientific feedback before selecting the next BMP. The framework also provides an annual, sequential BMI coupling path with bundled statistical and PLET/RUSLE pollutant models and an external annual backend interface. Install the optional dependencies with `python -m pip install -e ".[native]"`. These models illustrate a different execution approach; they do not define the core framework, and they do not yet directly evaluate standalone inventories. See [bundled scientific implementations](docs/bundled_models/index.md) for scientific assumptions, configurations and examples.
+Some strategies require scientific feedback before selecting the next BMP. The framework also provides an annual, sequential BMI coupling path with bundled statistical and PLET/RUSLE pollutant models and an external annual backend interface. Install the optional dependencies with `python -m pip install -e ".[native]"`. The bundled annual models also evaluate fixed standalone inventories through an optional [water-quality evaluator](docs/bundled_models/independent_inventory.md) for non-AFO configurations. The coupled path remains appropriate for feedback-dependent implementation and AFO-specific recovery; neither path defines the core framework. See [bundled scientific implementations](docs/bundled_models/index.md) for scientific assumptions, configurations and examples.
 
 ## Scope and reproducibility
 

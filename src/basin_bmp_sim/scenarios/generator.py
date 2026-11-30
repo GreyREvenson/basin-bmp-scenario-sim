@@ -132,6 +132,28 @@ def parcel_digest(ctx: Any) -> str:
     return hashlib.sha256(json.dumps(list(map(str, ctx.parcel_ids)), separators=(",", ":")).encode()).hexdigest()
 
 
+def sample_bmp_response(ctx: Any, cps: int) -> tuple[tuple[tuple[tuple[str, float], ...], ...], bool, float]:
+    """Draw efficiency and failure without selecting or designing a BMP."""
+    maps = [ctx._sample_efficiency_map(cps, pol_idx)
+            for pol_idx in range(len(ctx.pollutants))]
+    failed_flag = False
+    scale = 1.0
+    fr_cfg = ctx.cfg[CFG_BMP_FAIL_RATE]
+    fail_rate = float(fr_cfg if fr_cfg is not None else 0.0)
+    if fail_rate > 0.0:
+        failed = int(ctx.rng.choice([0, 1], p=[1.0 - fail_rate, fail_rate]))
+        if failed == 1:
+            red_cfg = ctx.cfg[CFG_BMP_FAIL_REDUCTION]
+            reduction = float(red_cfg if red_cfg is not None else DEFAULT_BMP_FAIL_REDUCTION)
+            maps = [{k: float(v) * reduction for k, v in emap.items()} for emap in maps]
+            scale = reduction
+            failed_flag = True
+            ctx.logger.verbose(
+                f"BMP failure triggered for cps={cps}; scaling efficiencies by {reduction:.2f}"
+            )
+    return tuple(tuple((k, float(v)) for k, v in row.items()) for row in maps), failed_flag, scale
+
+
 class StochasticScenarioGenerator:
     """Own BMP placement, efficiency, failure, design, and cost sampling.
 
@@ -232,27 +254,11 @@ class StochasticScenarioGenerator:
         choice = self.next_placement(ctx)
         if choice is None:
             return None
-        maps = [ctx._sample_efficiency_map(choice.cps, pol_idx)
-                for pol_idx in range(len(ctx.pollutants))]
-        failed_flag = False
-        scale = 1.0
-        fr_cfg = ctx.cfg[CFG_BMP_FAIL_RATE]
-        fail_rate = float(fr_cfg if fr_cfg is not None else 0.0)
-        if fail_rate > 0.0:
-            failed = int(ctx.rng.choice([0, 1], p=[1.0 - fail_rate, fail_rate]))
-            if failed == 1:
-                red_cfg = ctx.cfg[CFG_BMP_FAIL_REDUCTION]
-                reduction = float(red_cfg if red_cfg is not None else DEFAULT_BMP_FAIL_REDUCTION)
-                maps = [{k: float(v) * reduction for k, v in emap.items()} for emap in maps]
-                scale = reduction
-                failed_flag = True
-                ctx.logger.verbose(
-                    f"BMP failure triggered for cps={choice.cps}; scaling efficiencies by {reduction:.2f}"
-                )
+        efficiencies, failed_flag, scale = sample_bmp_response(ctx, choice.cps)
         design = sample_bmp_design(ctx, choice.parcel_index, choice.cps)
         return RealizedBMPPlacement(
             choice=choice, design=design,
-            efficiency_by_pollutant=tuple(tuple((k, float(v)) for k, v in row.items()) for row in maps),
+            efficiency_by_pollutant=efficiencies,
             failed=failed_flag, recovery_effect_scale=scale,
         )
 

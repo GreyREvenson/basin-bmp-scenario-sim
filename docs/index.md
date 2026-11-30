@@ -2,7 +2,7 @@
 
 [Project overview](../readme.md)
 
-The framework separates physical BMP implementation from scientific evaluation and decision support. Start with the [runnable independent workflow tutorial](../examples/independent/readme.md), then use the references below.
+The framework was developed for water-quality BMP implementation planning and separates physical implementation from scientific evaluation and decision support. The independent interface is generalizable to other environmental management problems. For water-quality applications, start with the [annual inventory evaluation guide](bundled_models/independent_inventory.md) or [East Fork watershed examples](../examples/east_fork/readme.md). For a minimal demonstration of the general core workflow, see the [runnable independent workflow tutorial](../examples/independent/readme.md), then use the references below.
 
 ## Core framework
 
@@ -19,4 +19,4 @@ The framework separates physical BMP implementation from scientific evaluation a
 
 ## Optional scientific implementations
 
-The [bundled annual models and BMI reference](bundled_models/index.md) documents a separate feedback-dependent execution path, its scientific equations, inputs, outputs, technical certification and real-data examples. No bundled annual model is required for the core independent workflow.
+The [bundled annual models and BMI reference](bundled_models/index.md) documents the bundled water-quality formulations, their scientific equations, inputs and outputs, [fixed-inventory evaluation](bundled_models/independent_inventory.md), feedback-dependent BMI execution and technical verification. No bundled annual model is required for the core independent workflow.

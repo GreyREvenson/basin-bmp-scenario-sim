@@ -2,7 +2,7 @@
 
 [Documentation index](index.md) | [Uncertainty experiments](uncertainty_experiments.md)
 
-The independent evaluator produces `summary.json` and individual response records. Metrics can represent any declared scalar environmental outcome. The framework validates the numeric contract, not whether a metric is scientifically defensible or whether higher values are desirable.
+The independent evaluator produces `summary.json` and individual response records. The original water-quality use case compares expected and uncertain pollutant loads and load changes across BMP implementation strategies, including the fraction of simulations achieving a load target. Metrics can represent any declared scalar environmental outcome, so the same interpretation extends to other management objectives. The framework validates the numeric contract, not whether a metric is scientifically defensible or whether higher values are desirable.
 
 ## Interpret outcomes
 

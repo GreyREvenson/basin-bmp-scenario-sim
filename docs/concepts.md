@@ -2,6 +2,12 @@
 
 [Documentation index](index.md)
 
+## Purpose and scope
+
+The original and intended application is watershed water-quality management. A planning study may ask which combinations of cover crops, nutrient management, grassed waterways and wetlands could achieve nitrogen, phosphorus or sediment load targets, given uncertain adoption, performance and cost. The framework makes individual implementations and their environmental responses explicit, so the analyst can evaluate a distribution of outcomes rather than a single assumed BMP plan.
+
+The same experiment applies to other environmental management problems when individual interventions can be described as physical inventories, and a suitable scientific evaluator can predict the outcomes of interest. For example, a model could evaluate peak discharge, recharge or habitat instead of nutrient export. Model agnosticism is a property of the independent interface, not a claim that the framework supplies every scientific process model.
+
 ## The experimental unit
 
 An **implementation strategy** defines the landscape, eligible parcel/practice pairs, their selection weights, physical design assumptions, and stopping constraints. A **BMP realization** (or physical inventory) is one ordered collection of individual implementations drawn from that strategy. It includes host IDs, practice IDs, treatment fractions, physical designs and, if specified, realized costs. A **scientific evaluator** predicts numerical environmental responses given that inventory and its own inputs. An **ensemble** collects inventories and optionally their evaluated outcomes.
@@ -18,7 +24,7 @@ The generator samples a parcel then an eligible practice within the parcel, with
 | Independent evaluation | Scientific consequences do not determine the next placement | Inventory ensemble and scientific responses |
 | Coupled evaluation | Scientific responses influence the ongoing implementation transaction | Sequential annual scientific and implementation records |
 
-The independent contract is not tied to pollutants or an annual timestep. A model may resolve much finer scales internally, then report agreed scalar metrics. The currently available coupled BMI contract is specifically annual and pollutant-based. It is not a general replacement for the independent interface. The bundled annual models do not yet accept standalone inventories directly.
+The independent contract is not tied to pollutants or an annual timestep. A model may resolve much finer scales internally, then report agreed scalar metrics. The currently available coupled BMI contract is specifically annual and pollutant-based. It is not a general replacement for the independent interface. The bundled annual models can evaluate fixed physical inventories through the [annual water-quality adapter](bundled_models/independent_inventory.md) for non-AFO configurations; the coupled BMI replay contract remains separate.
 
 ## Uncertainty is a scientific interpretation
 
@@ -38,4 +44,4 @@ See the [uncertainty guide](uncertainty_experiments.md) for a detailed taxonomy,
 
 For a deterministic model, stochastic inventories alone induce variation in outcomes. A deterministic model with perturbed parameters or forcing introduces additional variation; a stochastic model can sample responses directly. Use an identical environmental draw in paired baseline/scenario predictions when estimating the effect of implementation. Equal random seeds across different models alone do not guarantee matched forcing.
 
-Select the metric, unit, spatial location, temporal support, reference condition and desired direction before simulation. A target such as annual recharge improvement or reduction in peak flow is evaluated conditional on the supplied assumptions. Describe the relevant management trade-offs, validate the scientific model for the intended use, and assess Monte Carlo precision separately from environmental uncertainty.
+Select the metric, unit, spatial location, temporal support, reference condition and desired direction before simulation. A target such as a reduction in annual nitrogen export at a watershed outlet is evaluated conditional on the supplied assumptions. The same reasoning applies to other objectives, such as increased annual recharge or reduced peak flow. Describe the relevant management trade-offs, validate the scientific model for the intended use, and assess Monte Carlo precision separately from environmental uncertainty.

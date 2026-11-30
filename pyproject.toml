@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "basin-bmp-sim"
 version = "0.1.0"
-description = "Model-independent BMP scenario generation and environmental evaluation framework"
+description = "Model-independent BMP scenario generation and evaluation for watershed water quality and other environmental management applications"
 readme = "readme.md"
 requires-python = ">=3.10"
 authors = [

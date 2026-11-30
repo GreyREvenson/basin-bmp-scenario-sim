@@ -1,0 +1,96 @@
+# Evaluate physical BMP inventories for water quality
+
+[Water-quality model reference](index.md) | [General evaluation interface](../inventory_evaluation.md)
+
+The framework was developed to investigate the environmental and economic outcomes of water-quality BMP implementation strategies. The bundled statistical and PLET/RUSLE formulations can evaluate identical physical BMP inventories, so implementation variability can be investigated separately from uncertainty in load generation and BMP performance. This is one application of the general independent evaluation interface; users may instead supply their own scientific model.
+
+## Select compatible scientific inputs
+
+Install `python -m pip install -e ".[native]"`. Prepare and validate an ordinary non-AFO [annual model configuration](configuration.md) for each scientific formulation. Generate inventories following the [physical strategy schema](../standalone_generation.md) and use the same inventory ensemble for both evaluators. The inventory's host and treated IDs must refer to the scientific model's hydrologic parcel domain. Use the same parcel areas, perimeters, drainage connections and interpretation of the physical design families in both configurations and the strategy. The independent evaluator does not infer or verify engineering siting suitability or reconstruct the entire strategy landscape; the analyst is responsible for compatibility. It validates known IDs, configured CPS, physical family, host treatment, and applicable design geometry and upstream relationships.
+
+The inventory may cover only a subset of the model's parcels; the remaining parcels still contribute to the modeled baseline and scenario loads. The independent strategy determines which BMPs are implemented, not the native selection probabilities, budgets, ordering flags or limits. An infield BMP must cover its full host parcel. Grassed and wetland designs must contain their native metadata and consistent treatment fractions; a wetland's contributing parcels must be upstream of its host. The adapter applies the supplied treatments in inventory order without selecting or redesigning them.
+
+## Evaluation configuration
+
+This illustrative configuration assumes that `model.yaml` is a validated annual model YAML, that its referenced input files are as listed below, that its pollutants are TN, TP and TSS, and that it has outlet ID `O1`. Replace these values with the actual study files and outlet IDs. Declare **all** input assets referenced by the native model YAML (including costs, selection tables or HUC inputs if specified). You may declare a containing scientific input directory instead of listing each file, but keep outputs outside that directory. Scientific configuration paths are relative to the native YAML; evaluation asset paths are relative to the evaluation YAML.
+
+```yaml
+schema_version: 1
+evaluation_base_seed: 901
+factory: basin_bmp_sim.interfaces.annual_inventory_evaluator:create_evaluator
+input_files:
+  model_config: model.yaml
+  domain: domain.gpkg
+  parcels: parcels.gpkg
+  outlets: outlets.gpkg
+  efficiencies: bmp_efficiency.csv
+metrics:
+  - name: TN_export
+    unit: kg/yr
+    spatial_support: outlet
+    location_ids: [O1]
+    temporal_support: annual
+    paired_baseline: true
+  - name: TP_export
+    unit: kg/yr
+    spatial_support: outlet
+    location_ids: [O1]
+    temporal_support: annual
+    paired_baseline: true
+  - name: TSS_export
+    unit: kg/yr
+    spatial_support: outlet
+    location_ids: [O1]
+    temporal_support: annual
+    paired_baseline: true
+targets:
+  - name: nitrogen_reduction
+    metric: TN_export
+    location: O1
+    quantity: change
+    operator: '<='
+    threshold: -100
+```
+
+The adapter emits a metric named `<pollutant>_export` for **each** configured pollutant (using the model's normalized pollutant name), with paired baseline and scenario values at **all** configured outlet IDs. Declare exactly those names and locations; units are kg/year and temporal support is annual. The example target means a reduction of at least 100 kg/year relative to the paired modeled baseline. It is illustrative, not a recommended target.
+
+```bash
+basin-bmp-generate strategy.yaml outputs/inventories
+basin-bmp-evaluate evaluation_statistical.yaml outputs/inventories outputs/statistical
+basin-bmp-evaluate evaluation_plet.yaml outputs/inventories outputs/plet
+```
+
+Use the same metrics, evaluation seed and experiment design in both evaluation YAMLs when planning a matched structural comparison. Change the model YAML and its declared scientific assets as needed. A seed alone does not establish matched physical forcing between different formulations.
+
+## Scientific response and uncertainty
+
+Each evaluation initializes a new scientific realization using the evaluation RNG. Baseline and scenario share its sampled load-generation state. The response implementation samples the configured pathway-specific BMP efficiencies and failure events and applies the fixed physical treatments sequentially, preserving the native scientific response equations and mass-accounting rules. No cost, selection or physical design draws occur during evaluation. The original inventory cost (including unknown cost) is retained in the generic evaluation output.
+
+Outlet export is calculated by multiplying parcel areal load rates by parcel area and applying the configured parcel-to-outlet delivery coefficients. Nutrient and sediment delivery use their respective factors. Baseline export is the **modeled** delivered baseline, not the separately supplied observed outlet mean. The scenario export uses the final treated loads. Do not sum overlapping outlets as if they were disjoint. Change is scenario minus baseline; negative changes represent reduced export, and signed increases are possible.
+
+A configuration with fixed load/efficiency distributions and no stochastic failures can evaluate implementation variability alone. The optional factory `parameters` mapping can override `bmp_fail_rate` and `bmp_fail_reduction` (the multiplier applied to efficiencies when failure occurs). For an illustrative epistemic uncertainty experiment, omit `bmp_fail_rate` from fixed factory parameters and add:
+
+```yaml
+parameters:
+  bmp_fail_reduction: 0.25
+experiment:
+  parameter_sets: 5
+  replicates: 10
+  parameter_draws:
+    bmp_fail_rate:
+      classification: epistemic
+      distribution: uniform
+      low: 0.05
+      high: 0.25
+  sources:
+    - name: bmp_failure
+      classification: aleatory
+      scope: bmp
+      description: Conditional failure events for the sampled probability
+```
+
+The outer draw overrides the model YAML's failure probability, remains fixed within its parameter set and may be varied across the same inventories. The bounds and classification must be justified in real studies. Other uncertain scientific inputs are supplied through the native scientific input tables, not arbitrary YAML overrides. The evaluator uses a different RNG policy from coupled execution because it does not resample implementation, design or costs. Identical coupled/independent seeds alone do not imply numerical equivalence.
+
+## Limitations
+
+This adapter currently rejects configurations with animal feeding operations (AFOs) or feedlot-specific practices rather than silently treating them as ordinary field BMPs. Their coupled implementation and recovery remain available. The adapter returns annual outlet exports, not all native parcel, pathway, BMP, AFO or trajectory diagnostics. It relies on the existing simplified physical design families and annual scientific assumptions; the general core can instead evaluate an inventory with a continuous, dynamic or non-water-quality model through a user-defined evaluator. Independent evaluation is serial. Neither the independent nor the coupled scientific formulations are calibrated by this software integration.

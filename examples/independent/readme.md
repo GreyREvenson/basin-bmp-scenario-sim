@@ -2,7 +2,7 @@
 
 [Project overview](../../readme.md) | [Documentation](../../docs/index.md)
 
-This small synthetic landscape has two parcels with different eligibility, selection weights and areas. It demonstrates a custom practice code (`8001`) using a grassed physical design, stochastic placement/design and optional implementation costs. All inputs are illustrative. The recharge evaluator is a toy, not a validated hydrologic model.
+This tutorial illustrates generalizability beyond the original water-quality application; see [water-quality inventory evaluation](../../docs/bundled_models/independent_inventory.md) for the bundled annual models. This small synthetic landscape has two parcels with different eligibility, selection weights and areas. It demonstrates a custom practice code (`8001`) using a grassed physical design, stochastic placement/design and optional implementation costs. All inputs are illustrative. The recharge evaluator is a toy, not a validated hydrologic model.
 
 From the repository root, install with `python -m pip install -e .` and run:
 

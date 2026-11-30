@@ -7,6 +7,8 @@ The example configurations are under `examples/east_fork/inputs/config/`.
 They resolve their input paths relative to their own YAML file. Use an empty or
 new directory for every run; `--outputs` is resolved from the working directory.
 
+For independent generation and evaluation of identical water-quality BMP inventories with the statistical and PLET/RUSLE formulations, see the [fixed-inventory evaluation guide](../../docs/bundled_models/independent_inventory.md). The configurations below also support the coupled native workflow.
+
 ## Native examples
 
 ```bash

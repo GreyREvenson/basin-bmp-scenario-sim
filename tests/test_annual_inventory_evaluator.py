@@ -1,0 +1,167 @@
+"""Fixed inventories evaluated by both bundled annual scientific formulations."""
+import copy
+import logging
+
+import numpy as np
+import pytest
+
+from basin_bmp_sim.interfaces import annual_inventory_evaluator as adapter
+from basin_bmp_sim.interfaces.inventory_evaluation import MetricSpec, evaluate_inventory
+from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
+from test_phase2_scenario_generation import _case
+from test_input_scopes import inputs, write_tables, plet_domain_tables
+
+
+def _inventory(codes=(340, 412, 656)):
+    strategy = StandaloneStrategy({
+        'schema_version': 1, 'base_seed': 33, 'n_realizations': 1,
+        'max_placements': len(codes), 'deterministic_design': True,
+        'practices': [{'cps': cps, 'weight': 1} for cps in codes],
+        'parcels': [{'pid': 'P1', 'area_ha': 1., 'perim_m': 100., 'weight': 1,
+                     'eligible_cps': list(codes), 'downstream_pid': None}],
+    })
+    return strategy.generate(1, 33)
+
+
+@pytest.mark.parametrize('case', ['mixed_budget', 'statistical_multi'])
+def test_fixed_inventory_repeated_evaluation(case, tmp_path, monkeypatch):
+    shared, cfg, _ = _case(case, tmp_path)
+    inventory = _inventory()
+    original = copy.deepcopy(inventory)
+    logger = logging.getLogger('annual-inventory-test')
+    cfg.update(bmp_limit_n=0, bmp_limit_usd=0., bmp_fail_rate=0.)
+    def forbidden(*args, **kwargs):
+        raise AssertionError('Physical implementation or cost was resampled')
+    monkeypatch.setattr('basin_bmp_sim.scenarios.generator.sample_bmp_design', forbidden)
+    monkeypatch.setattr('basin_bmp_sim.scenarios.generator.StochasticScenarioGenerator.next_placement', forbidden)
+    monkeypatch.setattr('basin_bmp_sim.scenarios.sampling_context.SamplingContext._get_bmp_cost', forbidden)
+    metrics = tuple(MetricSpec(f'{p}_export', 'kg/yr', 'outlet', ('O1',), 'annual', True)
+                    for p in shared['pollutants'])
+    def evaluate(value, rng):
+        return adapter.evaluate_annual_inventory(cfg, shared, value, rng, logger)
+    result = evaluate_inventory(inventory, evaluate, metrics, 99)
+    assert result == evaluate_inventory(inventory, evaluate, metrics, 99)
+    assert result['total_cost_usd'] is None
+    assert inventory == original
+    for p in shared['pollutants']:
+        row = result['values'][f'{p}_export']['O1']
+        assert 0 <= row['scenario'] < row['baseline']
+    cfg.update(bmp_fail_rate=1., bmp_fail_reduction=0.)
+    failed = evaluate_inventory(inventory, evaluate, metrics, 99)
+    for p in shared['pollutants']:
+        row = failed['values'][f'{p}_export']['O1']
+        assert row['scenario'] == pytest.approx(row['baseline'])
+        assert row['baseline'] == result['values'][f'{p}_export']['O1']['baseline']
+
+
+def test_statistical_baseline_and_sequential_effect(tmp_path):
+    shared, cfg, _ = _case('statistical_multi', tmp_path)
+    inventory = _inventory((340,))
+    logger = logging.getLogger('annual-inventory-test')
+    result = adapter.evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(1), logger)
+    tn = result['TN_export']['O1']
+    assert tn['baseline'] == pytest.approx(12.5)
+    assert tn['scenario'] == pytest.approx(12.5 * (1 - 0.6 * 0.5))
+    shared['outlet_mean_map'] = {('O1', 'TN'): 1000.}
+    assert result == adapter.evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(1), logger)
+
+
+@pytest.mark.parametrize('problem', ['unknown_pid', 'wrong_family', 'wrong_area', 'empty_treatment', 'unknown_cps', 'afo'])
+def test_reject_incompatible_inventory(problem, tmp_path):
+    shared, cfg, _ = _case('statistical_multi', tmp_path)
+    inventory = _inventory((340,))
+    placement = inventory['placements'][0]
+    if problem == 'unknown_pid':
+        placement['pid'] = 'missing'
+    elif problem == 'wrong_family':
+        placement['design']['family'] = 'grassed'
+    elif problem == 'wrong_area':
+        placement['design']['cost_quantity_ha'] = 2.
+    elif problem == 'empty_treatment':
+        placement['design']['treated'] = []
+    elif problem == 'unknown_cps':
+        placement['cps'] = 8001
+    else:
+        shared['afo_inputs'] = {'method': 'mass_based'}
+    with pytest.raises(ValueError):
+        adapter.evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(1), logging.getLogger('annual-test'))
+
+
+def test_factory_rejects_undeclared_nested_scientific_input(tmp_path):
+    model = tmp_path / 'model.yaml'
+    model.write_text('parcels: parcels.gpkg\n', encoding='utf-8')
+    with pytest.raises(ValueError, match='Undeclared annual scientific input'):
+        adapter.create_evaluator({}, {'model_config': model})
+
+
+def test_both_annual_factories_through_ensemble_runner(inputs, tmp_path):
+    import json
+    import yaml
+    from basin_bmp_sim.execution.generate_inventory import generate_inventories
+    from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
+
+    cfg, paths, _, _ = inputs
+    cfg.pop('huc_parameters')
+    write_tables(paths['domain'], input_pollutant_load_rate=[{'pollutant': 'TN', 'value': 15.}],
+                 **plet_domain_tables())
+    logger = logging.getLogger('annual-test')
+    cfg = adapter.normalize_config(cfg)
+    prepared = adapter.PreparedModelInputs(cfg, adapter.load_and_validate_all(cfg, logger), logger)
+    shared = prepared._shared_payload()
+    pid = str(shared['parcel_ids'][0])
+    strategy = tmp_path / 'strategy.yaml'
+    strategy.write_text(yaml.safe_dump({
+        'schema_version': 1, 'base_seed': 33, 'n_realizations': 2, 'max_placements': 1,
+        'practices': [{'cps': 340, 'weight': 1}],
+        'parcels': [{'pid': pid, 'area_ha': float(shared['parcel_area_ha'][0]),
+                     'perim_m': float(shared['parcel_perim_m'][0]), 'weight': 1, 'eligible_cps': [340]}],
+    }), encoding='utf-8')
+    inventory_dir = tmp_path / 'inventories'
+    generate_inventories(strategy, inventory_dir)
+    for mode in ('statistical', 'plet_rusle'):
+        model_path = tmp_path / f'{mode}.yaml'
+        model_path.write_text(yaml.safe_dump({**cfg, 'load_generation': {'mode': mode}}), encoding='utf-8')
+        evaluation = tmp_path / f'evaluation_{mode}.yaml'
+        evaluation.write_text(yaml.safe_dump({
+            'schema_version': 1, 'evaluation_base_seed': 123,
+            'factory': 'basin_bmp_sim.interfaces.annual_inventory_evaluator:create_evaluator',
+            'input_files': {'model_config': str(model_path),
+                            **{key: cfg[key] for key in ('domain', 'parcels', 'outlets', 'bmp_efficiency')}},
+            'metrics': [{'name': 'TN_export', 'unit': 'kg/yr', 'spatial_support': 'outlet',
+                         'location_ids': ['A'], 'temporal_support': 'annual', 'paired_baseline': True}],
+        }), encoding='utf-8')
+        out = tmp_path / f'out_{mode}'
+        manifest = evaluate_ensemble(evaluation, inventory_dir, out)
+        assert json.loads(manifest.read_text())['status'] == 'complete'
+        result = json.loads((out / 'evaluation_1.json').read_text())
+        tn = result['values']['TN_export']['A']
+        assert 0 < tn['scenario'] < tn['baseline']
+        assert tn['change'] < 0
+        assert result['total_cost_usd'] is None
+    assert not (tmp_path / 'outputs').exists()
+
+
+def test_wetland_upstream_treatment_and_delivery(tmp_path):
+    shared, cfg, _ = _case('statistical_multi', tmp_path)
+    shared.update(parcel_ids=['P1', 'P2'], pid_to_index={'P1': 0, 'P2': 1},
+                  parcel_area_ha=np.array([1., 2.]), parcel_perim_m=np.array([100., 120.]),
+                  parcel_up_idxs=[[1], []], parcel_out_oids=[['O1'], ['O1']],
+                  pollutant_load_rate_stats=shared['pollutant_load_rate_stats'] * 2)
+    shared['delivery_coeffs'][('P2', 'O1')] = {
+        'sdr_f_to_s': .5, 'sdr_s_to_o': 1., 'ndr_f_to_s': .5, 'ndr_s_to_o': 1.,
+    }
+    inventory = _inventory((656,))
+    d = inventory['placements'][0]['design']
+    d.update(cost_quantity_ha=.5, metadata={'wetland_area_ha': .5,
+             'catchment_to_wetland_ratio': 3., 'impacted_pids': 'P1,P2'},
+             treated=[{'pid': 'P1', 'fraction': 1.}, {'pid': 'P2', 'fraction': .5}])
+    logger = logging.getLogger('annual-test')
+    result = adapter.evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(3), logger)
+    tn = result['TN_export']['O1']
+    # 12.5 kg/ha * (1 ha + 2 ha * 0.5 delivery); remove 30% of
+    # host loads and 15% of upstream loads, with the same delivery factors.
+    assert tn['baseline'] == pytest.approx(25.)
+    assert tn['scenario'] == pytest.approx(12.5 * .7 + 12.5 * .85)
+    shared['parcel_up_idxs'] = [[], []]
+    with pytest.raises(ValueError, match='upstream treatment'):
+        adapter.evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(3), logger)

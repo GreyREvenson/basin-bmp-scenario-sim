@@ -2,14 +2,14 @@
 
 [Documentation index](index.md) | [Standalone generation](standalone_generation.md)
 
-For a runnable example, see the [independent workflow tutorial](../examples/independent/readme.md).
+For the original water-quality application, see [evaluation with the bundled annual pollutant models](bundled_models/independent_inventory.md). For a runnable demonstration of generalizability beyond water quality, see the [independent workflow tutorial](../examples/independent/readme.md).
 
 Generate physical BMP realizations once, then evaluate them with one or more
 independent scientific models. The evaluation interface is not a pollutant-load
 or annual watershed-model contract. Its input is a complete ordered physical BMP
 inventory; its output is a collection of explicitly declared numerical metrics.
-An evaluator may represent recharge, flood extent, habitat, carbon, pollutant
-loads, or another response that can be expressed as a scalar for a specified
+An evaluator may represent pollutant loads (e.g., annual TN, TP or TSS export),
+recharge, flood extent, habitat, carbon, or another response that can be expressed as a scalar for a specified
 spatial and temporal support. The framework does not compute those responses,
 convert their units, infer favorable directions, or aggregate spatial values.
 The model determines how overlapping treatments, practice designs, and BMP

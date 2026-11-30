@@ -97,7 +97,7 @@ for realization_id, seed in enumerate(strategy.worker_seeds(), 1):
 
 Prepare a strategy from your GIS data using the Python API or by serializing the required attributes to YAML; direct GeoPackage ingestion is not part of this standalone schema. The API validates once and creates fresh stochastic state per realization. The CLI writes one realization at a time rather than keeping the whole ensemble in memory. It currently generates serially.
 
-The physical inventory format is distinct from the annual BMI coupled replay format, which carries model-specific response draws and recovery information. The existing BMI drivers do not directly consume standalone inventories yet. Independent scientific models can consume these inventories through the [independent evaluation interface and CLI](inventory_evaluation.md), which support arbitrary declared scalar environmental responses. Continue using coupled execution when subsequent implementation decisions need modeled feedback.
+The physical inventory format is distinct from the annual BMI coupled replay format, which carries model-specific response draws and recovery information. The coupled BMI drivers do not consume standalone inventories directly; use the [fixed-inventory annual water-quality adapter](bundled_models/independent_inventory.md) to evaluate compatible non-AFO inventories with the bundled scientific models. Independent scientific models can consume these inventories through the [independent evaluation interface and CLI](inventory_evaluation.md), which support arbitrary declared scalar environmental responses. Continue using coupled execution when subsequent implementation decisions need modeled feedback.
 
 ## Uncertainty interpretation
 

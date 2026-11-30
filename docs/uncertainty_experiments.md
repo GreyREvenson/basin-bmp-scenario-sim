@@ -4,8 +4,7 @@
 
 For a runnable example, see the [independent workflow tutorial](../examples/independent/readme.md).
 
-The framework separates physical BMP implementation, costs and environmental
-response. Generate inventories once and evaluate them under alternative scientific
+For water-quality planning, the framework separates uncertainty in BMP implementation and costs from uncertainty in pollutant generation, transport and BMP performance. The same separation applies to other environmental management problems. Generate inventories once and evaluate them under alternative scientific
 assumptions. A probability distribution is a representation of uncertainty, not
 an identification of its source or nature.
 
@@ -40,6 +39,8 @@ Decisions in the Face of Uncertainty* (2013), https://doi.org/10.17226/12568,
 and U.S. EPA, *Guidance on the Development, Evaluation, and Application of
 Environmental Models* (2009), EPA/100/K-09/003. The classifications here are
 scientific interpretations, not automatic properties of parameter names.
+
+For example, use fixed physical inventories with a deterministic water-quality evaluator to investigate implementation variability, then repeat the same inventories while varying BMP failure and load generation assumptions. The [bundled annual evaluation adapter](bundled_models/independent_inventory.md) permits epistemic sampling of the failure probability and failure multiplier; repeated scientific evaluations can sample conditional failures. Other parameter uncertainties can be supplied in scientific input tables or custom evaluators. A fixed probability of failure does not imply that the occurrence of failure is epistemic, nor that every repeated response is aleatory.
 
 ## Run a balanced crossed/nested experiment
 

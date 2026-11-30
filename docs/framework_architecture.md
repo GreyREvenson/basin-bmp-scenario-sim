@@ -2,7 +2,7 @@
 
 [Documentation index](index.md)
 
-The core experimental object is a validated physical inventory (`domain/inventory.py`). The producer does not import scientific models; independent evaluators consume inventory records without owning placement decisions. Both use the same schema. Models define their own response metrics and scientific calculations.
+Developed for water-quality management, the framework isolates the scientific definition of environmental responses from physical implementation. The core experimental object is a validated physical inventory (`domain/inventory.py`). The producer does not import scientific models; independent evaluators consume inventory records without owning placement decisions. Both use the same schema. Models define their own response metrics and scientific calculations.
 
 ```mermaid
 flowchart LR
@@ -29,7 +29,7 @@ flowchart LR
 | `analysis.inventory_summary`, `analysis.uncertainty_experiment` | Generic response summaries, finite-grid variance partition, targets, matched comparisons |
 | `execution.input_provenance` | Framework, software and declared asset fingerprints |
 
-`reference_backend.inventory_demo` demonstrates the evaluator factory contract without framework imports. It is an illustrative calculation, not scientific validation. Core installation requires NumPy, pandas and PyYAML. The independent execution path does not import native science, native configuration or BMI components.
+`reference_backend.inventory_demo` demonstrates the evaluator factory contract without framework imports. It is an illustrative calculation, not scientific validation. Core installation requires NumPy, pandas and PyYAML. The independent execution path does not import native science, native configuration or BMI components unless the selected evaluator needs them. `interfaces.annual_inventory_evaluator` is an optional bridge to the bundled annual water-quality science; it imports native input loaders and scientific kernels only when selected.
 
 ## State ownership and reproducibility
 
@@ -43,4 +43,4 @@ For an independent scientific model, implement a factory returning a callable as
 
 ## Optional coupled architecture
 
-The bundled annual models and external annual BMI adapters retain a sequential response/cost transaction. They use shared placement and design algorithms but have different state, startup inputs, RNG policy, and output schemas. Their `config`, `science`, `interfaces.bmi`, `results`, and `certification` components are documented in the [coupled architecture reference](bundled_models/framework_architecture.md). The annual replay format is not the physical inventory schema. Do not assume that a standalone inventory can be supplied to a coupled annual backend or that its model-specific diagnostics can be read by the generic analysis code.
+The bundled annual models and external annual BMI adapters retain a sequential response/cost transaction. They use shared placement and design algorithms but have different state, startup inputs, RNG policy, and output schemas. Their `config`, `science`, `interfaces.bmi`, `results`, and `certification` components are documented in the [coupled architecture reference](bundled_models/framework_architecture.md). The optional [fixed-inventory water-quality adapter](bundled_models/independent_inventory.md) invokes the same scientific kernels without the coupled driver or placement/cost draws. The annual replay format is not the physical inventory schema. Do not assume that a standalone inventory can be supplied to a coupled annual backend or that its model-specific diagnostics can be read by the generic analysis code.
