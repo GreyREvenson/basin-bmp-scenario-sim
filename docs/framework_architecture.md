@@ -24,6 +24,10 @@ support, optionally with paired baseline predictions. The generic evaluator
 runner and scalar summary analysis do not import native scientific models, the
 scenario generator or annual BMI components. The annual coupled interface is
 retained for sequential feedback-dependent implementation.
+The independent runner also supports [controlled uncertainty experiments](uncertainty_experiments.md)
+with a factory per epistemic parameter set, repeated evaluations, keyed scientific
+streams and generalized target summaries. Its balanced-grid analysis remains
+independent of scientific model implementations.
 
 ## Responsibilities and execution flow
 

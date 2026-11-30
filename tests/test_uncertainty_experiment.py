@@ -1,0 +1,157 @@
+"""Controlled uncertainty experiments, independent of example datasets."""
+from copy import deepcopy
+import json
+
+import numpy as np
+import pytest
+import yaml
+
+from basin_bmp_sim.analysis.uncertainty_experiment import (
+    compare_matched_evaluations, crossed_variance, parse_targets, summarize_experiment,
+)
+from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
+from basin_bmp_sim.execution.generate_inventory import generate_inventories
+from basin_bmp_sim.interfaces.inventory_evaluation import parse_metrics
+from basin_bmp_sim.interfaces.uncertainty import (
+    draw_parameter_set, experiment_evaluation_seed, parse_experiment, scoped_rng, scoped_seed,
+)
+from test_inventory_evaluation import config, strategy
+
+
+def design():
+    return {"parameter_sets": 3, "replicates": 4, "inventory_ids": [3, 1],
+            "parameter_draws": {"increment_mm": {"classification": "epistemic", "distribution": "uniform",
+                                                "low": 5, "high": 15}},
+            "sources": [{"name": "response_variation", "classification": "aleatory", "scope": "realization",
+                         "description": "Toy variation conditional on a mean increment"}]}
+
+
+def target():
+    return {"name": "positive_change", "metric": "recharge_volume", "location": "basin", "quantity": "change",
+            "operator": ">=", "threshold": 0}
+
+
+def test_seed_scope_and_order_independence():
+    spec = parse_experiment(design(), {})
+    assert spec.inventory_ids == (1, 3)
+    a = draw_parameter_set(spec, 42, 2)
+    assert 5 <= a["increment_mm"] <= 15
+    extra = design()
+    extra["parameter_draws"]["other"] = {"classification": "epistemic", "distribution": "normal", "mean": 1, "sd": 2}
+    assert draw_parameter_set(parse_experiment(extra, {}), 42, 2)["increment_mm"] == a["increment_mm"]
+    seeds = {experiment_evaluation_seed(42, o, i, r) for o in (1,2) for i in (1,2) for r in (1,2)}
+    assert len(seeds) == 8
+    assert scoped_seed(1, "parcel", "a") != scoped_seed(1, "region", "a")
+    assert scoped_seed(1, "parcel", 1) != scoped_seed(1, "parcel", "1")
+    assert scoped_rng(1, "bmp", "p", 1, "failure").random() == scoped_rng(1, "bmp", "p", 1, "failure").random()
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda d: d.update(parameter_sets=True), lambda d: d.update(replicates=0),
+    lambda d: d.update(inventory_ids=[]), lambda d: d.update(inventory_ids=[1,1]),
+    lambda d: d.update(parameter_draws={}),
+    lambda d: d["parameter_draws"]["increment_mm"].update(classification="aleatory"),
+    lambda d: d["parameter_draws"]["increment_mm"].update(high=5),
+    lambda d: d["sources"][0].update(scope="unknown"),
+    lambda d: d["sources"][0].update(classification="unknown"),
+])
+def test_bad_experiment(mutate):
+    d = design()
+    mutate(d)
+    with pytest.raises(ValueError):
+        parse_experiment(d, {})
+
+
+def test_fixed_and_sampled_conflict():
+    with pytest.raises(ValueError, match="both fixed and sampled"):
+        parse_experiment(design(), {"increment_mm": 10})
+
+
+def test_crossed_variance_exact_partition():
+    # Orthogonal effects: outer +/-2, inventory +/-3, interaction +/-4, repeat +/-5.
+    o = np.array([-1, 1])[:, None, None]
+    i = np.array([-1, 1])[None, :, None]
+    r = np.array([-1, 1])[None, None, :]
+    values = 100 + 2*o + 3*i + 4*o*i + 5*r
+    v = crossed_variance(values)
+    assert v["population_variance"] == 54
+    assert v["components"] == {"between_parameter_sets": 4, "between_inventories": 9,
+                               "parameter_inventory_interaction": 16, "within_combination": 25}
+    assert sum(v["fractions"].values()) == pytest.approx(1)
+    assert all(x is None for x in crossed_variance(np.ones((1,1,1)))["fractions"].values())
+    assert crossed_variance([[[1,3]]])["components"]["within_combination"] == 1
+
+
+def test_target_validation():
+    metrics = parse_metrics(config()["metrics"])
+    for mutation in ({"metric": "unknown"}, {"location": "unknown"}, {"operator": ">"}, {"threshold": True}):
+        with pytest.raises(ValueError):
+            parse_targets([dict(target(), **mutation)], metrics)
+    with pytest.raises(ValueError, match="quantity"):
+        parse_targets([dict(target(), metric="treated_area_proxy", location="a")], metrics)
+
+
+def test_experiment_cli_and_matched_comparison(tmp_path):
+    s, e, root = tmp_path / "strategy.yaml", tmp_path / "evaluation.yaml", tmp_path / "inventories"
+    s.write_text(yaml.safe_dump(strategy()), encoding="utf-8")
+    generate_inventories(s, root)
+    cfg = config()
+    del cfg["parameters"]["increment_mm"]
+    cfg.update(experiment=design(), targets=[target()])
+    e.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    outputs = []
+    for j in (1,2):
+        path = evaluate_ensemble(e, root, tmp_path / f"out{j}")
+        manifest = json.loads(path.read_text())
+        assert manifest["status"] == "complete"
+        assert manifest["completed_realizations"] == 2
+        assert manifest["completed_evaluations"] == 24
+        assert len(manifest["experiment"]["sampled_parameters"]) == 3
+        outputs.append(path.parent)
+    records = []
+    for path in sorted(outputs[0].glob("evaluation_*.json")):
+        assert path.read_bytes() == (outputs[1]/path.name).read_bytes()
+        records.append(json.loads(path.read_text()))
+    assert len({r["evaluation_seed"] for r in records}) == 24
+    assert len({r["inventory_sha256"] for r in records}) == 2
+    summary = json.loads((outputs[0]/"summary.json").read_text())
+    assert summary["bmp_count"]["n"] == 2 and summary["total_cost_usd"]["unknown"] == 2
+    assert summary["targets"]["positive_change"]["fraction"] == 1
+    assert summary["targets_by_parameter_set"]["1"]["positive_change"]["n"] == 8
+    response = summary["metrics"]["recharge_volume"]["basin"]["change"]
+    assert response["pooled"]["n"] == 24
+    assert sum(response["variance"]["fractions"].values()) == pytest.approx(1)
+    metrics = parse_metrics(cfg["metrics"])
+    contrast = compare_matched_evaluations(records, list(reversed(records)), metrics, metrics)
+    assert contrast["metrics"]["recharge_volume"]["basin"]["change"]["mean"] == 0
+    changed = deepcopy(records)
+    changed[0]["inventory_sha256"] = "different"
+    with pytest.raises(ValueError, match="identical inventory"):
+        compare_matched_evaluations(records, changed, metrics, metrics)
+    with pytest.raises(ValueError, match="incomplete"):
+        summarize_experiment(records[:-1], metrics, (1,3), 3, 4, [])
+
+
+def test_fixed_inventory_repetitions_and_flat_targets(tmp_path):
+    s, e = tmp_path / "strategy.yaml", tmp_path / "evaluation.yaml"
+    s.write_text(yaml.safe_dump(strategy()), encoding="utf-8")
+    root = tmp_path / "inventory"
+    generate_inventories(s, root)
+    cfg = config()
+    cfg["targets"] = [target()]
+    e.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    p = evaluate_ensemble(e, root, tmp_path / "flat")
+    assert json.loads((p.parent/"summary.json").read_text())["targets"]["positive_change"]["n"] == 3
+    cfg["experiment"] = {"parameter_sets": 1, "replicates": 4, "inventory_ids": [2]}
+    e.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    p = evaluate_ensemble(e, root, tmp_path / "fixed")
+    summary = json.loads((p.parent/"summary.json").read_text())
+    v = summary["metrics"]["recharge_volume"]["basin"]["change"]["variance"]
+    assert v["components"]["within_combination"] > 0
+    assert v["fractions"]["within_combination"] == pytest.approx(1)
+    assert summary["n_realizations"] == 1 and summary["n_evaluations"] == 4
+    cfg["experiment"]["inventory_ids"] = [4]
+    e.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    with pytest.raises(ValueError, match="does not exist"):
+        evaluate_ensemble(e, root, tmp_path / "invalid")
+    assert not (tmp_path / "invalid").exists()

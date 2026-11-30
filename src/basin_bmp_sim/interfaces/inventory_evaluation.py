@@ -149,18 +149,21 @@ def evaluation_seed(base_seed: int, realization_id: int) -> int:
 
 
 def evaluate_inventory(inventory: dict, evaluator: Callable, metrics: tuple[MetricSpec, ...],
-                       evaluation_base_seed: int) -> dict:
+                       evaluation_base_seed: int, *, seed_override: int | None = None) -> dict:
     """Evaluate a fresh copy of an inventory and enforce the declared response schema.
 
     The evaluator is responsible for using matched environmental conditions for
     paired baselines and scenarios, and for resetting any mutable scientific state.
     The framework owns the evaluation RNG; deterministic models may ignore it.
+    Experiment runners may supply an explicit seed_override to distinguish repeats.
     """
     validate_inventory(inventory)
     # Public callers can construct MetricSpec directly, so validate those too.
     from dataclasses import asdict
     metrics = parse_metrics([dict(asdict(m), location_ids=list(m.location_ids)) for m in metrics])
-    seed = evaluation_seed(evaluation_base_seed, inventory["realization_id"])
+    integer(evaluation_base_seed, "evaluation_base_seed", high=2**64-1)
+    seed = (evaluation_seed(evaluation_base_seed, inventory["realization_id"])
+            if seed_override is None else integer(seed_override, "evaluation seed", high=2**64-1))
     raw = evaluator(deepcopy(inventory), np.random.default_rng(seed))
     fields(raw, {m.name for m in metrics}, set(), "metric results")
     values = {}

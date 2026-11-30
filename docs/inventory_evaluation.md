@@ -68,7 +68,8 @@ positive values sample a nonnegative (clamped normal) increment once per realiza
 Required configuration fields are `schema_version` (1), `evaluation_base_seed`
 (uint64), `factory` (an importable `module:callable`), and a nonempty list of
 `metrics`. Optional `parameters` is a mapping passed unchanged to the factory;
-optional `input_files` maps descriptive labels to files or directories. Paths
+optional `input_files` maps descriptive labels to files or directories. Optional
+`experiment` and `targets` are documented in the [uncertainty guide](uncertainty_experiments.md). Paths
 are resolved relative to the evaluation YAML (absolute paths also work). The
 factory receives resolved `Path` objects. Declare all model data, configuration,
 and additional model source files needed for provenance. Only use trusted
@@ -98,8 +99,9 @@ scientific dimensional consistency.
 
 ## Implement an independent evaluator
 
-The factory is called once, then the returned callable is invoked for each
-inventory in realization-ID order. An evaluator must reset mutable scientific
+The factory is called once in the ordinary evaluation workflow (once per outer
+parameter set in an [uncertainty experiment](uncertainty_experiments.md)), then
+the returned callable is invoked for inventories in realization-ID order. An evaluator must reset mutable scientific
 state between calls and avoid order-dependent side effects. It receives a fresh
 copy of the physical inventory and a NumPy `Generator`. A deterministic model
 can ignore the RNG; a stochastic model or a deterministic model with sampled
@@ -163,9 +165,11 @@ or a mixture. The metric's units do not determine this classification. Choice
 of model equations is structural, typically epistemic, uncertainty. Document the
 meaning, scope and dependence of each draw in the scientific model. Independent
 RNG streams help control experiments but do not establish physical independence
-or separate the variance contributions. The current run evaluates each inventory
-once per evaluation configuration; nested ensembles and formal uncertainty
-attribution are not provided here.
+or separate the variance contributions. The ordinary run evaluates each inventory once. An optional
+[controlled uncertainty experiment](uncertainty_experiments.md) crosses selected
+inventories with sampled epistemic parameter sets and nested scientific
+repetitions. It supports descriptive finite-grid variance partitioning, not
+formal population uncertainty attribution.
 
 ## Output and integrity
 
@@ -185,8 +189,9 @@ writes:
   quantity; also BMP counts and known/unknown cost counts. Cost statistics are
   conditional on known costs, not estimates treating missing costs as zero.
 
-The summary is descriptive, not a prediction interval or a formal uncertainty
-decomposition. The existing pollutant-specific target, strategy-comparison,
+The ordinary summary is descriptive, not a prediction interval or a formal
+uncertainty decomposition. Experiment-specific filenames and summaries are
+explained in the [uncertainty guide](uncertainty_experiments.md). The existing pollutant-specific target, strategy-comparison,
 sensitivity and bootstrap utilities use the coupled result schema; they do not
 consume these outputs yet. The independent evaluator runs serially and retains
 scalar evaluation results for exact percentile calculation. No resume or overwrite
