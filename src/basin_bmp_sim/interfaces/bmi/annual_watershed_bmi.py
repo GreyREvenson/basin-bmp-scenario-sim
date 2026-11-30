@@ -52,7 +52,7 @@ class AnnualWatershedBmi(BmiArrayComponent):
             raise RuntimeError("Cannot change scenario identifier during BMP response")
         if name == "placement__cost":
             if self._pending is None:
-                raise RuntimeError("BMP cost must follow scientific response")
+                raise RuntimeError("BMP cost must be supplied after scientific model update")
             cost = self._source(src, "float64")
             if cost.size != 1 or cost[0] < 0:
                 raise ValueError("Annual BMI BMP cost must be finite and nonnegative")
