@@ -19,14 +19,14 @@ from basin_bmp_sim.domain.constants import (
 from basin_bmp_sim.domain.parcel import _sample_parcel_index
 from basin_bmp_sim.domain.parcel_graph import validate_acyclic_downstream_map
 from basin_bmp_sim.domain.statistics_validation import _validate_numeric_stats
-from basin_bmp_sim.bmp.practice_registry import response_family
-from basin_bmp_sim.scenarios.bmp_designs import sample_bmp_design
+from basin_bmp_sim.bmp.practice_registry import design_family
+from basin_bmp_sim.scenarios.bmp_designs import DESIGN_FAMILIES, sample_bmp_design
 from basin_bmp_sim.scenarios.placement_selection import PhysicalPlacementSelector
 from basin_bmp_sim.scenarios.sampling import (
     _sample_from_stats, _piecewise_quantile_sample, _trunc_normal,
 )
 
-INVENTORY_SCHEMA_VERSION = 1
+from basin_bmp_sim.domain.inventory import INVENTORY_SCHEMA_VERSION, validate_inventory
 SEED_POLICY = "numpy-seedsequence-spawn-uint64-v1"
 
 
@@ -62,14 +62,14 @@ def _rows(value, label, *, empty=False):
     return value
 
 
-def _cost_components(value, cps):
+def _cost_components(value, cps, family):
     result = []
     for row in _rows(value, "cost_components", empty=True):
         _fields(row, {"unit", "statistics"}, set(), "cost component")
         unit = row["unit"]
         if unit not in ("usd/ha", "usd/project", "usd/m"):
             raise ValueError("cost unit must be usd/ha, usd/project or usd/m")
-        if unit == "usd/m" and response_family(cps) != "grassed":
+        if unit == "usd/m" and family != "grassed":
             raise ValueError("usd/m requires a grassed practice with a realized design length")
         raw = row["statistics"]
         keys = {"value", "mean", "sd", "min", "max"} | {f"p{i}" for i in range(1, 100)}
@@ -109,21 +109,25 @@ class StandaloneStrategy:
         self._cfg = {CFG_BUFFER_DEPTH_FT: _number(config.get("buffer_depth_ft", DEFAULT_BUFFER_DEPTH_FT), "buffer_depth_ft", positive=True),
                      CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS: deterministic}
         self.logger = logger or logging.getLogger(__name__)
-        self._cps, weights, self._costs = [], [], {}
+        self._cps, weights, self._costs, self._families = [], [], {}, {}
         for row in _rows(config["practices"], "practices"):
-            _fields(row, {"cps", "weight"}, {"cost_components"}, "practice")
+            _fields(row, {"cps", "weight"}, {"cost_components", "design_family"}, "practice")
             cps = _integer(row["cps"], "cps", low=1)
             if cps in self._costs:
                 raise ValueError(f"Duplicate CPS {cps}")
+            family = row.get("design_family", design_family(cps))
+            if not isinstance(family, str) or family not in DESIGN_FAMILIES:
+                raise ValueError(f"CPS {cps}: unknown physical design_family {family!r}")
+            self._families[cps] = family
             self._cps.append(cps)
             weights.append(_number(row["weight"], "practice weight"))
-            self._costs[cps] = (_cost_components(row["cost_components"], cps) if "cost_components" in row else None)
+            self._costs[cps] = (_cost_components(row["cost_components"], cps, family) if "cost_components" in row else None)
         self._bmp_weights = np.array(weights, dtype=float)
         if not math.isfinite(sum(weights)):
             raise ValueError("Practice weight sum must be finite")
         self._ids, self._areas, self._perims, parcel_weights = [], [], [], []
         self._eligible, downstream = {}, {}
-        wetland = any(response_family(cps) == "wetland" for cps in self._cps)
+        wetland = "wetland" in self._families.values()
         for row in _rows(config["parcels"], "parcels"):
             _fields(row, {"pid", "area_ha", "perim_m", "weight", "eligible_cps"}, {"downstream_pid"}, "parcel")
             pid = _pid(row["pid"])
@@ -185,7 +189,7 @@ class StandaloneStrategy:
                 if choice is None:
                     reason = "eligibility_exhausted"
                     break
-                design = sample_bmp_design(ctx, choice.parcel_index, choice.cps)
+                design = sample_bmp_design(ctx, choice.parcel_index, choice.cps, family=self._families[choice.cps])
                 components = self._costs[choice.cps]
                 cost = None
                 if components is not None:
@@ -210,7 +214,9 @@ class StandaloneStrategy:
                                            for i, fraction in design.treated]},
                     "cost_usd": cost,
                 })
-        return {"schema_version": INVENTORY_SCHEMA_VERSION, "kind": "bmp_inventory",
+        inventory = {"schema_version": INVENTORY_SCHEMA_VERSION, "kind": "bmp_inventory",
                 "realization_id": realization_id, "seed": seed, "stop_reason": reason,
                 "bmp_count": len(placements), "total_cost_usd": total if all_costed else None,
                 "placements": placements}
+        validate_inventory(inventory)
+        return inventory

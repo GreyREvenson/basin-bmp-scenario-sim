@@ -140,3 +140,47 @@ def test_import_does_not_load_scientific_model():
     import basin_bmp_sim
     env = dict(os.environ, PYTHONPATH=str(Path(basin_bmp_sim.__file__).resolve().parents[1]))
     subprocess.run([sys.executable, "-c", code], env=env, check=True)
+
+
+def test_custom_practice_can_use_existing_physical_design_family():
+    cfg = strategy()
+    cfg['practices'] = [{'cps': 8001, 'weight': 1, 'design_family': 'grassed',
+                         'cost_components': [{'unit': 'usd/m', 'statistics': {'value': 2}}]}]
+    for row in cfg['parcels']:
+        row['eligible_cps'] = [8001] if row['pid'] == 'a' else []
+    result = StandaloneStrategy(cfg).generate(1, 42)
+    assert result['bmp_count'] == 1
+    placement = result['placements'][0]
+    assert placement['cps'] == 8001 and placement['design']['family'] == 'grassed'
+    assert placement['cost_usd'] == 200
+    assert placement['design']['treated'] == [{'pid': 'a', 'fraction': .25}]
+
+
+def test_custom_wetland_design_requires_connectivity():
+    cfg = strategy()
+    cfg['practices'][0]['design_family'] = 'wetland'
+    with pytest.raises(ValueError, match='downstream_pid'):
+        StandaloneStrategy(cfg)
+    for row in cfg['parcels']:
+        row['downstream_pid'] = None
+    cfg['parcels'][1]['downstream_pid'] = 'a'
+    cfg['deterministic_design'] = False
+    result = StandaloneStrategy(cfg).generate(1, 7)
+    assert all(p['design']['family'] == 'wetland' for p in result['placements'] if p['cps'] == 340)
+
+
+@pytest.mark.parametrize('family', ['custom', None, [], True])
+def test_invalid_explicit_design_family(family):
+    cfg = strategy()
+    cfg['practices'][0]['design_family'] = family
+    with pytest.raises(ValueError, match='design_family'):
+        StandaloneStrategy(cfg)
+
+
+def test_default_design_family_is_numerically_unchanged_when_explicit():
+    cfg = strategy()
+    cfg['deterministic_design'] = False
+    original = StandaloneStrategy(cfg).generate(1, 7)
+    cfg['practices'][0]['design_family'] = 'infield'
+    cfg['practices'][1]['design_family'] = 'grassed'
+    assert StandaloneStrategy(cfg).generate(1, 7) == original

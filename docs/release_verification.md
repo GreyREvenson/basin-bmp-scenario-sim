@@ -5,7 +5,7 @@
 ## Local regression and contract checks
 
 Install the development dependencies into the active environment with
-`python -m pip install -e ".[dev]"`. The runtime distribution does not require
+`python -m pip install -e ".[native,dev]"`. The runtime distribution does not require
 pytest.
 Use the optional BMI dependency for abstract-method checks. From the root:
 
@@ -57,7 +57,7 @@ technical evidence, not scientific calibration or official BMI certification.
 Install the optional requirements in the relevant environment:
 
 ```bash
-python -m pip install -e ".[dev,bmi]"
+python -m pip install -e ".[native,dev,bmi]"
 ```
 
 Prepare a **schema version 1**, single-scenario `selection.json` with
@@ -123,7 +123,7 @@ CSV, public contract JSON, reference backend and installed console command:
 
 ```bash
 python -m pip wheel --no-deps -w dist .
-python -m pip install dist/basin_bmp_sim-0.1.0-py3-none-any.whl
+python -m pip install "dist/basin_bmp_sim-0.1.0-py3-none-any.whl[native]"
 python -m basin_bmp_sim.interfaces.bmi.public_contract
 basin-bmp-sim --help
 ```

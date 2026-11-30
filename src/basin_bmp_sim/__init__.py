@@ -1,1 +1,1 @@
-"""Basin BMP stochastic watershed simulation."""
+"""Stochastic BMP inventory generation and model-independent evaluation."""

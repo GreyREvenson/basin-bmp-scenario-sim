@@ -7,7 +7,7 @@ import json
 
 import numpy as np
 
-from basin_bmp_sim.interfaces.inventory_evaluation import fields, finite, integer, text
+from basin_bmp_sim.common.validation import fields, finite, integer, text
 
 SCOPES = frozenset({"ensemble", "parameter_set", "realization", "region", "parcel", "bmp"})
 CLASSIFICATIONS = frozenset({"aleatory", "epistemic", "structural", "mixed"})

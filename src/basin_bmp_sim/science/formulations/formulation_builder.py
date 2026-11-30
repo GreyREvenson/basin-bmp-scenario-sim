@@ -12,7 +12,7 @@ from basin_bmp_sim.science.formulations.formulation_registry import Formulation,
 from basin_bmp_sim.bmp.response_method_registry import (
     BMPResponseMethod, resolve_response_method,
 )
-from basin_bmp_sim.bmp.practice_registry import response_family
+from basin_bmp_sim.bmp.practice_registry import design_family
 from basin_bmp_sim.science.process_method_registry import (
     PletProcessMethods, resolve_process_method, resolve_plet_process_methods,
 )
@@ -27,7 +27,7 @@ class ScientificMethodPlan:
     responses: Mapping[str, BMPResponseMethod]
 
     def bmp_response(self, cps: int) -> BMPResponseMethod:
-        family = response_family(cps)
+        family = design_family(cps)
         if family not in self.responses:
             raise ValueError(f"Formulation does not support BMP response family {family!r} (CPS {cps})")
         return self.responses[family]

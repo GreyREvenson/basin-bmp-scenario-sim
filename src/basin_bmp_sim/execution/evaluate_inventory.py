@@ -24,9 +24,11 @@ from basin_bmp_sim.execution.input_provenance import (
     _file_content_sha256, _files_for_path, _require_stable_database,
     scientific_software_manifest, external_factory_source, sqlite_companions,
 )
+from basin_bmp_sim.common.validation import fields, integer, text
+from basin_bmp_sim.domain.inventory import INVENTORY_SCHEMA_VERSION
 from basin_bmp_sim.interfaces.inventory_evaluation import (
     EVALUATION_SCHEMA_VERSION, EVALUATION_SEED_POLICY, evaluate_inventory,
-    fields, integer, parse_metrics, text,
+    parse_metrics,
 )
 
 
@@ -50,7 +52,7 @@ def _inventory_source(root):
     raw = (root / "run_manifest.json").read_bytes()
     manifest = decode_json(raw)
     if (not isinstance(manifest, dict) or manifest.get("kind") != "bmp_inventory_ensemble"
-            or type(manifest.get("schema_version")) is not int or manifest["schema_version"] != 1
+            or type(manifest.get("schema_version")) is not int or manifest["schema_version"] != INVENTORY_SCHEMA_VERSION
             or manifest.get("status") != "complete"):
         raise ValueError("Expected complete physical BMP inventory ensemble v1")
     n = integer(manifest.get("requested_realizations"), "requested_realizations", 1)

@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from basin_bmp_sim.bmp.practice_registry import response_family
+from basin_bmp_sim.bmp.practice_registry import design_family
 from basin_bmp_sim.domain.constants import (
     CFG_BUFFER_DEPTH_FT, CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS,
     FT_TO_M, OUTPUT_BUFFER_AREA, OUTPUT_CATCHMENT_RATIO,
@@ -50,13 +50,18 @@ class BMPDesign:
         )
 
 
-def sample_bmp_design(ctx: Any, parcel_idx: int, cps: int) -> BMPDesign:
+DESIGN_FAMILIES = frozenset({"infield", "grassed", "wetland"})
+
+
+def sample_bmp_design(ctx: Any, parcel_idx: int, cps: int, *, family: str | None = None) -> BMPDesign:
     """Sample one BMP's design, preserving original drawing order and rules.
 
     Coupled execution calls this after efficiency/failure draws to preserve its
     RNG sequence. Standalone generation has no scientific response draws.
     """
-    family = response_family(cps)
+    family = design_family(cps) if family is None else family
+    if family not in DESIGN_FAMILIES:
+        raise ValueError(f"Unknown physical design family: {family!r}")
     area_field_ha = float(ctx.parcel_area_ha[parcel_idx])
     deterministic = ctx.cfg.get(CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS, False)
 

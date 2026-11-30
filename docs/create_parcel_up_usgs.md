@@ -114,7 +114,7 @@ checkout**. Do not use that shortcut unless the audited reference CSV is
 supplied. The existing example packages already contain `parcel_down`;
 for a new dataset use a validated local graph or regenerate it with the
 DEM utility. Install the optional `hydrology` extra using
-`python -m pip install -e ".[hydrology]"` when using WhiteboxTools.
+`python -m pip install -e ".[native,hydrology]"` when using WhiteboxTools.
 
 The migration creates `.before_parcel_down.bak` backups, replaces the
 `parcel_down` table with a normalized acyclic graph, and deletes the obsolete

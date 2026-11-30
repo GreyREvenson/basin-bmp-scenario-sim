@@ -15,9 +15,10 @@ from basin_bmp_sim.analysis.inventory_summary import summarize_evaluations
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.interfaces.inventory_evaluation import (
-    evaluate_inventory, evaluation_seed, parse_metrics, validate_inventory,
+    evaluate_inventory, evaluation_seed, parse_metrics,
 )
 from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
+from basin_bmp_sim.domain.inventory import validate_inventory
 from reference_backend.inventory_demo import create_evaluator
 
 

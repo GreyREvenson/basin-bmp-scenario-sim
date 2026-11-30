@@ -12,7 +12,8 @@ from basin_bmp_sim.common.io import _UniqueConfigLoader
 from basin_bmp_sim.common.json_io import write_json
 from basin_bmp_sim.common.paths import validate_output_paths
 from basin_bmp_sim.execution.input_provenance import _file_content_sha256, scientific_software_manifest
-from basin_bmp_sim.scenarios.standalone import StandaloneStrategy, INVENTORY_SCHEMA_VERSION, SEED_POLICY
+from basin_bmp_sim.scenarios.standalone import StandaloneStrategy, SEED_POLICY
+from basin_bmp_sim.domain.inventory import INVENTORY_SCHEMA_VERSION
 
 
 def generate_inventories(strategy_path: str | Path, output_dir: str | Path) -> Path:
@@ -41,7 +42,8 @@ def generate_inventories(strategy_path: str | Path, output_dir: str | Path) -> P
     hashes = {}
     for i, seed in enumerate(strategy.worker_seeds(), 1):
         path = out / f"inventory_{i}.json"
-        write_json(path, strategy.generate(i, seed))
+        inventory = strategy.generate(i, seed)
+        write_json(path, inventory)
         hashes[path.name] = _file_content_sha256(path)
     if scientific_software_manifest() != software:
         raise ValueError("Framework or software environment changed during inventory generation")

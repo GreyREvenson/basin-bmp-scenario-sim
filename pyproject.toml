@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "basin-bmp-sim"
 version = "0.1.0"
-description = "Watershed BMP scenario simulation model"
+description = "Model-independent BMP scenario generation and environmental evaluation framework"
 readme = "readme.md"
 requires-python = ">=3.10"
 authors = [
@@ -14,23 +14,16 @@ authors = [
 license = { text = "Apache-2.0" }
 dependencies = [
   "numpy",
-  "joblib",
   "pandas>=2.2",
-  "python-calamine",
-  "xlsxwriter",
-  "geopandas",
-  "shapely",
-  "pyproj",
-  "matplotlib",
   "pyyaml",
-  "pyarrow",
-  "requests",
-  "rasterio",
-  "pyogrio",
-  "fiona",
 ]
 
 [project.optional-dependencies]
+# Bundled annual watershed models, native CLI, geospatial IO and result plots.
+native = [
+  "joblib", "python-calamine", "xlsxwriter", "geopandas", "shapely",
+  "pyproj", "matplotlib", "pyarrow", "requests", "rasterio", "pyogrio", "fiona",
+]
 dev = ["pytest"]
 # For the WhiteboxTools D8 parcel-connectivity builder.
 hydrology = ["whitebox>=2.3"]

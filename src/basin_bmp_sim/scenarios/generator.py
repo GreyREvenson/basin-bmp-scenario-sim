@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from basin_bmp_sim.science.afo.feedlot import feedlot_bmp_cost_quantities
-from basin_bmp_sim.bmp.practice_registry import response_family
+from basin_bmp_sim.bmp.practice_registry import design_family
 from basin_bmp_sim.scenarios.placement_selection import PlacementChoice, PhysicalPlacementSelector
 from basin_bmp_sim.domain.constants import (
     CFG_BMP_FAIL_RATE, CFG_BMP_FAIL_REDUCTION,
@@ -171,7 +171,7 @@ class StochasticScenarioGenerator:
             seen.add((c.pid, c.cps))
             if c.parcel_index < 0 or c.parcel_index >= len(ctx.parcel_ids) or str(ctx.parcel_ids[c.parcel_index]) != c.pid:
                 raise ValueError("Replay BMP host parcel index/PID mismatch")
-            if c.cps not in ctx.bmp_cps or placement.design.family != response_family(c.cps):
+            if c.cps not in ctx.bmp_cps or placement.design.family != design_family(c.cps):
                 raise ValueError("Replay BMP practice/response family is not configured")
             if len(placement.efficiency_by_pollutant) != len(ctx.pollutants):
                 raise ValueError("Replay pollutant efficiency array length mismatch")

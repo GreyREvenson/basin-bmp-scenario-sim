@@ -12,9 +12,10 @@ from contextlib import closing
 import logging
 import sqlite3
 from pathlib import Path
-from typing import Any, Dict, List, Sequence, Tuple, Union
+from typing import Any, Dict, List, Sequence, Tuple, Union, TYPE_CHECKING
 
-import geopandas as gpd
+if TYPE_CHECKING:
+    import geopandas as gpd
 import pandas as pd
 import yaml
 
@@ -146,6 +147,8 @@ def read_geodataframe(
             Deserialized geospatial dataset.
         
     """
+    import geopandas as gpd
+
     kwargs = {"fid_as_index": True} if fid_as_index else {}
     return (
         gpd.read_file(path, layer=layer, **kwargs)

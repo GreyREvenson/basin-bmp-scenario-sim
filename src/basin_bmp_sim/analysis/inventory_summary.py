@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from basin_bmp_sim.interfaces.inventory_evaluation import finite
+from basin_bmp_sim.common.validation import finite
 
 
 def statistics(values):

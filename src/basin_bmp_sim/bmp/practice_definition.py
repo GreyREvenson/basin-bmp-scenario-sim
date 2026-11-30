@@ -5,4 +5,4 @@ from dataclasses import dataclass
 class PracticeDefinition:
     cps: int
     name: str
-    response_family: str
+    design_family: str

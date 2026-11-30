@@ -12,7 +12,7 @@ from collections.abc import Mapping
 
 import numpy as np
 
-from basin_bmp_sim.bmp.practice_registry import response_family
+from basin_bmp_sim.bmp.practice_registry import design_family
 from basin_bmp_sim.domain.constants import (
     OUTPUT_BUFFER_AREA, OUTPUT_CATCHMENT_RATIO, OUTPUT_IMPACTED_PIDS,
     OUTPUT_LINEAR_LENGTH, OUTPUT_PORTION_TREATED, OUTPUT_WETLAND_AREA,
@@ -64,7 +64,7 @@ def placement_from_arrays(values: Mapping[str, np.ndarray], ctx) -> RealizedBMPP
     """
     request = AnnualBMPPlacement.from_bmi(values, ctx)
     cps, idx = request.cps, request.host_parcel_index
-    family = response_family(cps)
+    family = design_family(cps)
     treated = tuple(zip(request.affected_indices, request.affected_fractions))
     eff_rows = tuple(
         tuple((str(path), float(v)) for path, v in zip(ctx.pathway_names, row))

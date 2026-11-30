@@ -2,7 +2,7 @@
 from __future__ import annotations
 import pytest
 from basin_bmp_sim.science.formulations.formulation_registry import validate_formulation_selection
-from basin_bmp_sim.bmp.practice_registry import resolve_practice, response_family
+from basin_bmp_sim.bmp.practice_registry import resolve_practice, design_family
 
 
 @pytest.mark.parametrize("mode,identifier", [
@@ -36,7 +36,7 @@ def test_rejects_incompatible_or_unsupported_methods(simulation):
 
 
 def test_practice_registry_preserves_existing_response_classes():
-    assert response_family(656) == response_family(657) == "wetland"
-    assert response_family(412) == "grassed"
-    assert all(response_family(c) == "infield" for c in (340,329,590,999))
+    assert design_family(656) == design_family(657) == "wetland"
+    assert design_family(412) == "grassed"
+    assert all(design_family(c) == "infield" for c in (340,329,590,999))
     assert resolve_practice(656).cps == 656

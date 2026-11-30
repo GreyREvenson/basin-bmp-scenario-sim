@@ -1,8 +1,7 @@
-"""Explicit response-family mapping without hard-coded driver CPS branches.
+"""Default physical design families for conservation practice codes.
 
-An unregistered CPS continues to use the historical generic in-field
-response; strict practice-specific validation is reserved for a later
-scientific-modeling change, not silently introduced during refactoring.
+Scientific response methods are selected separately by the scientific model.
+An unlisted code defaults to a full-host (infield) physical design.
 """
 from __future__ import annotations
 from basin_bmp_sim.bmp.practice_definition import PracticeDefinition
@@ -24,5 +23,5 @@ def resolve_practice(cps: int) -> PracticeDefinition:
     return PRACTICES.get(code, PracticeDefinition(code, f"CPS {code}", "infield"))
 
 
-def response_family(cps: int) -> str:
-    return resolve_practice(cps).response_family
+def design_family(cps: int) -> str:
+    return resolve_practice(cps).design_family

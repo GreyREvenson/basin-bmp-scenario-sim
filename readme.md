@@ -79,11 +79,12 @@ Parcel-indexed inputs may use `pid IS NULL` as a default and provide parcel-spec
 
 ## Installation and CLI
 
-Install the project into the active Python environment (including a re-install
-after moving from the old package layout):
+Install the core inventory generation and independent evaluation framework with
+`python -m pip install -e .`. For the bundled annual models, coupled BMI workflows,
+geospatial inputs and native output tooling, install the optional `native` extra:
 
 ```bash
-python -m pip install -e .
+python -m pip install -e ".[native]"
 ```
 
 The importable package is `basin_bmp_sim`, with its source at

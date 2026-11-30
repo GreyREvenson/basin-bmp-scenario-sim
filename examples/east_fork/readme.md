@@ -2,7 +2,7 @@
 
 [Main README](../../readme.md) | [Configuration](../../docs/configuration.md)
 
-All commands below are run from the repository root after `python -m pip install -e .`.
+All commands below are run from the repository root after `python -m pip install -e ".[native]"`.
 The example configurations are under `examples/east_fork/inputs/config/`.
 They resolve their input paths relative to their own YAML file. Use an empty or
 new directory for every run; `--outputs` is resolved from the working directory.

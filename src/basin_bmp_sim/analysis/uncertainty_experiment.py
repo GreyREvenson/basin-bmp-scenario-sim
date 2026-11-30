@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 
 from basin_bmp_sim.analysis.inventory_summary import statistics, summarize_inventory_attributes
-from basin_bmp_sim.interfaces.inventory_evaluation import fields, finite, text
+from basin_bmp_sim.common.validation import fields, finite, text
 
 
 def parse_targets(rows, metrics):

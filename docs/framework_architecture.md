@@ -167,3 +167,7 @@ operational rules and limitations.
 The public CLI and versioned exchange schemas are distinct from private
 Python implementation details. Internal `_` helpers should be imported from
 canonical owners in repository tests rather than reexported by the driver.
+
+## Independent workflow boundary
+
+The physical inventory schema and validator live in `domain/inventory.py`. Both generation and independent evaluation use this contract; it imports neither the scenario generation algorithms nor any scientific evaluator. Shared practice metadata describes physical **design families**, not environmental response methods. Standalone strategies can select an existing physical design family explicitly for each practice identifier. Bundled annual models continue to bind their own scientific response methods. The base installation supports independent workflows without importing the native geospatial/model stack; the `native` package extra supplies the bundled annual models and coupled execution dependencies.

@@ -1,0 +1,60 @@
+"""The independent workflows run without the bundled scientific stack."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import basin_bmp_sim
+
+
+def test_generate_and_evaluate_without_native_dependencies(tmp_path):
+    code = '''
+import importlib.abc
+import json
+from pathlib import Path
+import sys
+
+blocked = {'geopandas', 'shapely', 'pyproj', 'joblib', 'matplotlib', 'pyarrow',
+           'python_calamine', 'xlsxwriter', 'requests', 'rasterio', 'pyogrio',
+           'fiona', 'bmipy'}
+# Some Python site hooks preload optional packages. Simulate absence even
+# in that environment, without affecting the parent pytest process.
+for name in list(sys.modules):
+    if name.split('.')[0] in blocked:
+        del sys.modules[name]
+for name in blocked:
+    sys.modules[name] = None
+class BlockNative(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split('.')[0] in blocked:
+            # pandas may probe optional packages and catch ImportError.
+            raise ModuleNotFoundError(fullname, name=fullname)
+        if fullname.startswith(('basin_bmp_sim.science', 'basin_bmp_sim.config',
+                                'basin_bmp_sim.interfaces.bmi')):
+            raise AssertionError('Unexpected native import: ' + fullname)
+sys.meta_path.insert(0, BlockNative())
+from basin_bmp_sim.execution.generate_inventory import generate_inventories
+from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
+from basin_bmp_sim.domain.inventory import validate_inventory
+import yaml
+root = Path(sys.argv[1])
+s = root / 'strategy.yaml'
+s.write_text(yaml.safe_dump({'schema_version': 1, 'base_seed': 9, 'n_realizations': 2,
+    'max_placements': 1, 'practices': [{'cps': 8001, 'weight': 1, 'design_family': 'infield'}],
+    'parcels': [{'pid': 'a', 'area_ha': 2, 'perim_m': 100, 'weight': 1, 'eligible_cps': [8001]}]}))
+e = root / 'evaluation.yaml'
+e.write_text(yaml.safe_dump({'schema_version': 1, 'evaluation_base_seed': 99,
+    'factory': 'reference_backend.inventory_demo:create_evaluator',
+    'parameters': {'parcel_area_ha': {'a': 2}, 'baseline_recharge_mm': 100, 'increment_mm': 10},
+    'metrics': [{'name': 'recharge_volume', 'unit': 'm3', 'spatial_support': 'study_area',
+                 'location_ids': ['basin'], 'temporal_support': 'year', 'paired_baseline': True},
+                {'name': 'treated_area_proxy', 'unit': 'ha', 'spatial_support': 'parcel',
+                 'location_ids': ['a'], 'temporal_support': 'snapshot'}]}))
+generate_inventories(s, root / 'inventories')
+validate_inventory(json.loads((root / 'inventories/inventory_1.json').read_text()))
+manifest = evaluate_ensemble(e, root / 'inventories', root / 'evaluations')
+assert json.loads(manifest.read_text())['status'] == 'complete'
+assert all(sys.modules.get(name) is None for name in blocked)
+'''
+    env = dict(os.environ, PYTHONPATH=str(Path(basin_bmp_sim.__file__).resolve().parents[1]))
+    subprocess.run([sys.executable, '-c', code, str(tmp_path)], env=env, check=True)
