@@ -279,3 +279,15 @@ modeled TSS by removing background TSS without replacing it with a feedlot
 sediment source. This does not demonstrate a sediment reduction and should not
 be used to interpret complete feedlot TSS loading. Modeling feedlot sediment
 is outside this implementation's scope.
+
+## Input preparation and stochastic realizations
+
+The GeoPackage column names, distribution forms, defaults and scientific
+methods described above are unchanged. During loading, the framework validates
+AFO inputs and converts the named stochastic parameters to canonical sampling
+records. Workers draw from those prepared records without reinterpreting the
+input columns. Fixed values and optional defaults retain their previous draw
+semantics; sampled counts, field allocations, excretion and hydrology are
+not fixed by preparation. Physical checks on realized values and receiving
+field capacity remain in the simulation. See the
+[framework architecture](framework_architecture.md) for the input/state boundary.

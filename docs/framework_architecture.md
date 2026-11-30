@@ -69,9 +69,16 @@ of scientific equivalence.
 
 Generic distribution validation is implemented in
 `domain.statistics_validation`; scalar and tabular input forms use the same
-numeric rules. Some AFO rows are still normalized/validated during sampling,
-and runtime physical checks remain necessary. The scientific methods do not
-need to import the driver to use these utilities.
+numeric rules. The AFO input loader (`science.afo.inputs.load_afo_inputs`) also
+prepares canonical sampling records before creating worker payloads. Named
+fixed values are scalars, prefixed distributions are canonical statistics
+mappings, and missing optional parameters are omitted. Excretion overrides
+and concentration increments contain normalized statistics; reference rates
+retain their optional shared-draw identifiers. Workers no longer reparse the
+wide AFO input columns or revalidate their distribution definitions on each
+draw. Runtime physical checks, sampled receiving-field eligibility/capacity,
+and per-realization shared-draw caches remain necessary. The scientific
+methods do not need to import the driver to use these utilities.
 
 ## Running and extending the framework
 

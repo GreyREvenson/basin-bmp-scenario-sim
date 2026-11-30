@@ -53,3 +53,8 @@ The documentation work is not complete merely because this plan exists. Phase
 33 adds the current architecture reference and revises the affected input/state
 ownership explanations; the full scientific and user-manual reconciliation
 remains a release prerequisite.
+
+Phase 34 updates the current architecture and both AFO scientific guides for
+prepared sampling records. The external GeoPackage/CSV schema is unchanged.
+The comprehensive user, scientific and developer documentation revision
+remains a release prerequisite after the structural and integrity patches.

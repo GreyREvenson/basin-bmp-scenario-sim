@@ -224,8 +224,7 @@ def test_animal_mass_override_scales_all_production(tmp_path):
         conn.execute("UPDATE afo_animals SET representative_mass_kg_mean=720, representative_mass_kg_sd=0")
     loaded = _load(package)
     base = dict(loaded["animals"][0])
-    base.pop("representative_mass_kg_mean")
-    base.pop("representative_mass_kg_sd")
+    base.pop("representative_mass_kg")
     factors = loaded["excretion_factors"]
     a = animal_production(_sampling_ctx(factors), [base], "A1")
     b = animal_production(_sampling_ctx(factors), loaded["animals"], "A1")

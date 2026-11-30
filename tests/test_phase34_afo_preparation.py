@@ -1,0 +1,156 @@
+"""AFO input preparation regression against the unmodified Phase 33 branch."""
+from pathlib import Path
+import json
+import sqlite3
+import numpy as np
+import pytest
+import pandas as pd
+from test_afo import _package, _parcels, _state
+from test_afo_mass import _mass_package, _load
+from test_afo_input_cost_validation import _alter
+from test_input_distribution_standardization import Ctx
+from basin_bmp_sim.science.afo.inputs import load_afo_inputs
+from basin_bmp_sim.science.afo.feedlot import apply_afo_baseline
+from basin_bmp_sim.science.afo.manure import mass_afo_realization
+from basin_bmp_sim.science.afo.recovery import apply_afo_feedlot_manure_effect
+
+def _stochastic_package(root, mode):
+    if mode == "concentration_increment":
+        path = _package(root / "afo.gpkg", allocation="sampled", selection="random")
+    else:
+        path = _mass_package(root)
+        with sqlite3.connect(path) as conn:
+            conn.execute("DELETE FROM afo_manure_fields")
+            conn.execute("UPDATE afo_operations SET allocation='sampled', selection='random'")
+        management = {
+            "collection_fraction": None,
+            "collection_fraction_mean": .7,
+            "collection_fraction_std": .1,
+            "export_fraction": None,
+            "export_fraction_min": .1,
+            "export_fraction_max": .2,
+            "n_retention_fraction": None,
+            "n_retention_fraction_min": .4,
+            "n_retention_fraction_p50": .7,
+            "n_retention_fraction_max": .9,
+            "p_retention_fraction": None,
+            "p_retention_fraction_value": .8,
+        }
+        for field, value in management.items():
+            _alter(path, "afo_manure_management", field, value)
+        with sqlite3.connect(path) as conn:
+            pd.DataFrame([dict(afo_id="A1", cps=313,
+                               additional_collection_fraction_mean=.3,
+                               additional_collection_fraction_sd=.1)]).to_sql(
+                "afo_feedlot_manure_effects", conn, index=False,
+            )
+        if mode == "statistical":
+            hydrology = {
+                "annual_runoff_mm": None,
+                "annual_runoff_mm_mean": 200,
+                "annual_runoff_mm_sd": 30,
+                "annual_precip_mm": None,
+                "annual_precip_mm_min": 900,
+                "annual_precip_mm_max": 1100,
+                "rain_days_mean": 120,
+                "rain_days_sd": 15,
+            }
+            for field, value in hydrology.items():
+                _alter(path, "afo_hydrology", field, value)
+        for field, value in {"representative_mass_kg_mean": 400,
+                             "representative_mass_kg_sd": 35,
+                             "tn_kg_1000kg_day": .4}.items():
+            _alter(path, "afo_animals", field, value)
+    for field, value in {"count": None, "count_mean": 10, "count_std": 2,
+                         "animal_days_mean": 300, "animal_days_sd": 20}.items():
+        _alter(path, "afo_animals", field, value)
+    for field, value in {"n_fields_value": None, "n_fields_mean": 1.5,
+                         "n_fields_sd": .1}.items():
+        _alter(path, "afo_operations", field, value)
+    if mode == "concentration_increment":
+        for field, value in {"value": None, "mean": 2, "sd": .3}.items():
+            _alter(path, "afo_manure_concentration_increments", field, value)
+    return path
+
+
+def _run(root, mode, monkeypatch):
+    path = _stochastic_package(root, mode)
+    ctx = Ctx(seed=543)
+    ctx.pollutants = ["TN", "TP"]
+    ctx.parcel_ids = ["1", "2", "3", "4"]
+    ctx.parcel_area_ha = np.ones(4)
+    ctx.pathway_names = ["surface", "subsurface"]
+    state = _state() if mode != "statistical" else None
+    ctx.current_pathway_load_rates = (
+        state.pathway_load_rates if state is not None else np.ones((4, 2, 2))
+    )
+    if mode == "concentration_increment":
+        ctx.afo_inputs = load_afo_inputs(path, _parcels(), ctx.pollutants)
+        _forbid_reparsing(monkeypatch)
+        assignments = apply_afo_baseline(ctx, state)
+        ledger, recovery = [], []
+    else:
+        ctx.afo_inputs = _load(path, mode=mode, feedlot_bmp_cps=[313],
+                               runoff_adjusted_export=True, reference_runoff_mm=200)
+        _forbid_reparsing(monkeypatch)
+        assignments, ledger = mass_afo_realization(ctx, state=state)
+        recovery = apply_afo_feedlot_manure_effect(
+            ctx, "1", 313, ctx.current_pathway_load_rates.sum(axis=2),
+        )
+    return dict(
+        assignments=assignments, ledger=ledger, recovery=recovery,
+        loads=ctx.current_pathway_load_rates.tolist(),
+        feedlot=ctx.current_afo_feedlot_pathway_rates.tolist(),
+        manure=ctx.current_afo_manure_pathway_rates.tolist(),
+        next_rng=ctx.rng.random(),
+    )
+
+
+def _forbid_reparsing(monkeypatch):
+    """A prepared realization must not consult raw input statistics again."""
+    from basin_bmp_sim.science.afo import shared, excretion, inputs
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Raw AFO input statistics were parsed or validated during a realization")
+
+    for module in (shared, excretion, inputs):
+        for name in ("stats_from_row", "validate_named_parameter_stats"):
+            monkeypatch.setattr(module, name, forbidden, raising=False)
+
+
+@pytest.mark.parametrize("mode", ["concentration_increment", "plet_rusle", "statistical"])
+def test_stochastic_afo_realization_matches_phase33(tmp_path, mode, monkeypatch):
+    expected = json.loads((Path(__file__).parent / "golden" / "phase34_afo_preparation.json").read_text())[mode]
+    actual = _run(tmp_path, mode, monkeypatch)
+    for key in ("assignments", "ledger", "recovery"):
+        pd.testing.assert_frame_equal(pd.DataFrame(actual[key]), pd.DataFrame(expected[key]),
+                                      check_like=True, check_exact=False, rtol=1e-12, atol=1e-12)
+    for key in ("loads", "feedlot", "manure"):
+        np.testing.assert_allclose(actual[key], expected[key], rtol=1e-12, atol=1e-12)
+    assert actual["next_rng"] == expected["next_rng"]
+
+
+def test_prepared_named_parameters_preserve_fixed_and_distribution_forms():
+    from basin_bmp_sim.science.afo.inputs import _prepare_named
+    raw = {"count": " ", "count_mean": 10, "count_std": 2, "other": "keep"}
+    record = dict(raw)
+    _prepare_named(record, raw, "count", "animals", required=True, low=0.)
+    assert record == {"count": {"mean": 10., "sd": 2.}, "other": "keep"}
+    for raw, expected in (({"count": 10}, 10.), ({"count_value": 10}, {"value": 10.})):
+        record = dict(raw)
+        _prepare_named(record, raw, "count", "animals", required=True, low=0.)
+        assert record == {"count": expected}
+    raw = {"animal_days": None, "animal_days_mean": None}
+    record = dict(raw)
+    _prepare_named(record, raw, "animal_days", "animals", low=0., high=366.)
+    assert record == {}
+
+
+def test_prepared_draw_keeps_runtime_physical_checks():
+    from basin_bmp_sim.science.afo.shared import _draw
+    ctx = Ctx(seed=6)
+    with pytest.raises(ValueError, match="n_fields"):
+        _draw(ctx, {"n_fields": 3.}, "n_fields", minimum=1., maximum=2.)
+    with pytest.raises(ValueError, match="collection_fraction"):
+        _draw(ctx, {"collection_fraction": 1.1}, "collection_fraction", fraction=True)
+    assert _draw(ctx, {}, "animal_days", default=365., maximum=366.) == 365.

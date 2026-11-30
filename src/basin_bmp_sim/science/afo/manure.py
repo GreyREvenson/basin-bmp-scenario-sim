@@ -5,7 +5,7 @@ from typing import Any, Mapping
 import numpy as np
 from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual_surface_runoff_in
 
-from .shared import _finite, _draw, _nan
+from .shared import _finite, _draw
 from .allocation import _select_manure_fields
 from .feedlot import _feedlot_runoff_kg, STAT_FEEDLOT_RAIN_DAYS, STAT_FEEDLOT_RAIN_CORRECTION, STAT_FEEDLOT_RUNOFF_DAY_FRACTION
 from .excretion import animal_production
@@ -65,9 +65,6 @@ def mass_afo_realization(
     for animal in inputs["animals"]:
         sampled = dict(animal)
         sampled["count"] = _draw(ctx, animal, "count")
-        for key in list(sampled):
-            if key.startswith("count_"):
-                del sampled[key]
         realized_animals.append(sampled)
     footprint = {pid: 0. for pid in pids}
     for op in ops:
@@ -262,20 +259,11 @@ def _hydrology(
             ctx._afo_hydro_cache = cache
         key = id(supplied)
         if key not in cache:
-            def optional_parameter_present(field):
-                return any(
-                    (column == field or column.startswith(field + "_"))
-                    and value is not None and not _nan(value)
-                    for column, value in supplied.items()
-                )
-
-            def optional_draw(field):
-                return _draw(ctx, supplied, field) if optional_parameter_present(field) else None
             cache[key] = (
-                optional_draw("annual_runoff_mm"),
-                optional_draw("annual_precip_mm"),
+                _draw(ctx, supplied, "annual_runoff_mm") if "annual_runoff_mm" in supplied else None,
+                _draw(ctx, supplied, "annual_precip_mm") if "annual_precip_mm" in supplied else None,
                 _draw(ctx, supplied, "rain_days", minimum=1., maximum=366.)
-                if optional_parameter_present("rain_days") else None,
+                if "rain_days" in supplied else None,
             )
         return cache[key]
     params = state.parameters[idx]

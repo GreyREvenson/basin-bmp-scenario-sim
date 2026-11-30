@@ -1,0 +1,507 @@
+{
+  "concentration_increment": {
+    "assignments": [
+      {
+        "afo_id": "A1",
+        "allocation": "sampled",
+        "eligible_area_ha": 0.8,
+        "host_pid": "1",
+        "manure_months": 6.0,
+        "receiving_pid": "1"
+      }
+    ],
+    "feedlot": [
+      [
+        [
+          217.3949079349448,
+          0.0
+        ],
+        [
+          43.47898158698896,
+          0.0
+        ]
+      ],
+      [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ]
+    ],
+    "ledger": [],
+    "loads": [
+      [
+        [
+          221.37694179652303,
+          1.6
+        ],
+        [
+          45.98940686417656,
+          0.4
+        ]
+      ],
+      [
+        [
+          3.0,
+          2.0
+        ],
+        [
+          1.0,
+          0.5
+        ]
+      ],
+      [
+        [
+          3.0,
+          2.0
+        ],
+        [
+          1.0,
+          0.5
+        ]
+      ],
+      [
+        [
+          3.0,
+          2.0
+        ],
+        [
+          1.0,
+          0.5
+        ]
+      ]
+    ],
+    "manure": [
+      [
+        [
+          1.582033861578218,
+          0.0
+        ],
+        [
+          1.7104252771876003,
+          0.0
+        ]
+      ],
+      [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ]
+    ],
+    "next_rng": 0.0022362632653049053,
+    "recovery": []
+  },
+  "plet_rusle": {
+    "assignments": [
+      {
+        "afo_id": "A1",
+        "allocation": "sampled",
+        "eligible_area_ha": 0.8,
+        "host_pid": "1",
+        "receiving_pid": "1"
+      }
+    ],
+    "feedlot": [
+      [
+        [
+          217.3949079349448,
+          0.0
+        ],
+        [
+          43.47898158698896,
+          0.0
+        ]
+      ],
+      [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ]
+    ],
+    "ledger": [
+      {
+        "afo_id": "A1",
+        "allocation": "sampled",
+        "animal_n_produced_kg": 400.33669336269725,
+        "animal_p_produced_kg": 93.12490540017302,
+        "eligible_area_ha": 0.8,
+        "host_pid": "1",
+        "operation_available_tn_kg": 174.22509992922951,
+        "operation_available_tp_kg": 51.347093258794246,
+        "receiving_pid": "1",
+        "reference_runoff_mm": 200.0,
+        "runoff_adjusted_export": true,
+        "runoff_mm": 217.7142857142857,
+        "tn_application_kg_ha": 217.7813749115369,
+        "tn_applied_kg": 174.22509992922951,
+        "tn_effective_export_fraction": 0.2177142857142857,
+        "tn_exported_kg": 37.93129318459225,
+        "tn_surface_export_fraction": 0.2,
+        "tp_application_kg_ha": 64.18386657349281,
+        "tp_applied_kg": 51.347093258794246,
+        "tp_effective_export_fraction": 0.04354285714285714,
+        "tp_exported_kg": 2.235799146468641,
+        "tp_surface_export_fraction": 0.04
+      }
+    ],
+    "loads": [
+      [
+        [
+          260.89300063753143,
+          1.6
+        ],
+        [
+          46.70144264411044,
+          0.4
+        ]
+      ],
+      [
+        [
+          3.0,
+          2.0
+        ],
+        [
+          1.0,
+          0.5
+        ]
+      ],
+      [
+        [
+          3.0,
+          2.0
+        ],
+        [
+          1.0,
+          0.5
+        ]
+      ],
+      [
+        [
+          3.0,
+          2.0
+        ],
+        [
+          1.0,
+          0.5
+        ]
+      ]
+    ],
+    "manure": [
+      [
+        [
+          41.09809270258662,
+          0.0
+        ],
+        [
+          2.422461057121483,
+          0.0
+        ]
+      ],
+      [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ]
+    ],
+    "next_rng": 0.4005224999196306,
+    "recovery": [
+      {
+        "added_export_kg": 3.16679951799437,
+        "afo_id": "A1",
+        "cps": 313,
+        "parcel_idx": 0,
+        "pol_idx": 0,
+        "receiving_pid": "1"
+      },
+      {
+        "added_export_kg": 0.186661910652842,
+        "afo_id": "A1",
+        "cps": 313,
+        "parcel_idx": 0,
+        "pol_idx": 1,
+        "receiving_pid": "1"
+      }
+    ]
+  },
+  "statistical": {
+    "assignments": [
+      {
+        "afo_id": "A1",
+        "allocation": "sampled",
+        "eligible_area_ha": 0.8,
+        "host_pid": "1",
+        "receiving_pid": "1"
+      }
+    ],
+    "feedlot": [
+      [
+        [
+          189.46184723937418,
+          0.0
+        ],
+        [
+          37.892369447874835,
+          0.0
+        ]
+      ],
+      [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ]
+    ],
+    "ledger": [
+      {
+        "afo_id": "A1",
+        "allocation": "sampled",
+        "animal_n_produced_kg": 374.00710132358137,
+        "animal_p_produced_kg": 111.72782166803096,
+        "eligible_area_ha": 0.8,
+        "host_pid": "1",
+        "operation_available_tn_kg": 93.0500529571485,
+        "operation_available_tp_kg": 35.802576689020576,
+        "receiving_pid": "1",
+        "reference_runoff_mm": 200.0,
+        "runoff_adjusted_export": true,
+        "runoff_mm": 203.29221611671218,
+        "tn_application_kg_ha": 116.31256619643561,
+        "tn_applied_kg": 93.0500529571485,
+        "tn_effective_export_fraction": 0.20329221611671222,
+        "tn_exported_kg": 18.916351475436148,
+        "tn_surface_export_fraction": 0.2,
+        "tp_application_kg_ha": 44.753220861275715,
+        "tp_applied_kg": 35.802576689020576,
+        "tp_effective_export_fraction": 0.04065844322334244,
+        "tp_exported_kg": 1.4556770315599066,
+        "tp_surface_export_fraction": 0.04
+      }
+    ],
+    "loads": [
+      [
+        [
+          214.76159001914982,
+          0.8
+        ],
+        [
+          40.57770726737751,
+          0.8
+        ]
+      ],
+      [
+        [
+          1.0,
+          1.0
+        ],
+        [
+          1.0,
+          1.0
+        ]
+      ],
+      [
+        [
+          1.0,
+          1.0
+        ],
+        [
+          1.0,
+          1.0
+        ]
+      ],
+      [
+        [
+          1.0,
+          1.0
+        ],
+        [
+          1.0,
+          1.0
+        ]
+      ]
+    ],
+    "manure": [
+      [
+        [
+          24.49974277977562,
+          0.0
+        ],
+        [
+          1.8853378195026764,
+          0.0
+        ]
+      ],
+      [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ]
+    ],
+    "next_rng": 0.35399012919076644,
+    "recovery": [
+      {
+        "added_export_kg": 5.583391304339472,
+        "afo_id": "A1",
+        "cps": 313,
+        "parcel_idx": 0,
+        "pol_idx": 0,
+        "receiving_pid": "1"
+      },
+      {
+        "added_export_kg": 0.42966078794276985,
+        "afo_id": "A1",
+        "cps": 313,
+        "parcel_idx": 0,
+        "pol_idx": 1,
+        "receiving_pid": "1"
+      }
+    ]
+  }
+}

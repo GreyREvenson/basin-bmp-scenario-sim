@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 import pandas as pd
 from basin_bmp_sim.common.distributions import sample_group_key, stats_from_row
-from basin_bmp_sim.domain.statistics_validation import validate_named_parameter_stats, validate_stats_rows, validate_unique_rows
+from basin_bmp_sim.domain.statistics_validation import validate_stats_rows, validate_unique_rows
 from basin_bmp_sim.common.io import read_csv_table
 from basin_bmp_sim.common.utils import normalize_columns
 
@@ -13,7 +13,7 @@ _EXCRETION_PARAMETERS = (
     "representative_mass_kg", "tn_kg_1000kg_day", "tp_kg_1000kg_day",
 )
 
-from .shared import _animal_species, _need_columns, _finite, _draw, _sample_stats
+from .shared import _animal_species, _need_columns, _finite, _draw
 
 
 def reference_excretion_factors(
@@ -53,20 +53,14 @@ def reference_excretion_factors(
     return factors
 
 
-def _excretion_override_stats(animal: Mapping[str, Any], parameter: str) -> dict[str, float]:
-    """Extract and validate an animal-row override without merging reference rates."""
-    return validate_named_parameter_stats(
-        animal, parameter, f"afo_animals[{animal.get('afo_id', '?')}/{animal.get('species', '?')}]",
-        low=0., exclusive_low=(parameter == "representative_mass_kg"),
-    )
-
-
 def animal_production(
     ctx: Any, animals: list[dict[str, Any]], op_id: str,
     *, excretion_cache: dict[tuple[str, str], float] | None = None,
 ) -> dict[str, float]:
     """Calculate as-excreted annual nutrient N/P inventories.
 
+    Animals contain prepared scalar counts/days or canonical statistics,
+    and canonical statistics for any excretion overrides.
     Availability/handling losses are applied separately; animal-days is the
     number of days each enumerated head is present in the modeled year.
     """
@@ -86,8 +80,8 @@ def animal_production(
         realized = {}
         for field in _EXCRETION_PARAMETERS:
             kind = "positive" if field == "representative_mass_kg" else "nonnegative"
-            stats = _excretion_override_stats(animal, field)
-            if stats:
+            stats = animal.get(field)
+            if stats is not None:
                 rate = float(ctx._sample_from_stats(stats, kind=kind))
             else:
                 if field not in known:
@@ -95,7 +89,10 @@ def animal_production(
                 reference = known[field]
                 key = sample_group_key(reference, pid=repr((op_id, species)), variable=field)
                 if key not in excretion_cache:
-                    excretion_cache[key] = _sample_stats(ctx, reference, kind=kind)
+                    excretion_cache[key] = float(ctx._sample_from_stats(
+                        {k: v for k, v in reference.items() if k != "sample_group"},
+                        kind=kind,
+                    ))
                 rate = excretion_cache[key]
             rate = _finite(rate, f"{op_id}/{species}.{field}")
             if field == "representative_mass_kg" and rate <= 0:

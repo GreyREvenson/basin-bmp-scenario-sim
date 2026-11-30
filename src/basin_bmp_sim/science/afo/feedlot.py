@@ -15,7 +15,7 @@ STAT_FEEDLOT_RAIN_DAYS = 120.0
 STAT_FEEDLOT_RAIN_CORRECTION = 0.90
 STAT_FEEDLOT_RUNOFF_DAY_FRACTION = 0.50
 
-from .shared import _draw, _finite, _sample_stats
+from .shared import _draw, _finite
 from .allocation import _select_manure_fields
 
 
@@ -134,7 +134,9 @@ def apply_afo_baseline(ctx: Any, state: Any) -> list[dict[str, Any]]:
             if key not in manure_increment_rows:
                 raise ValueError(f"Missing manure concentration increment for {cover}/{pol}")
             if key not in drawn_increments:
-                increment = _sample_stats(ctx, manure_increment_rows[key], kind="nonnegative")
+                increment = ctx._sample_from_stats(
+                    manure_increment_rows[key]["statistics"], kind="nonnegative"
+                )
                 drawn_increments[key] = _finite(
                     increment, f"sampled manure concentration increment {cover}/{pol}"
                 )

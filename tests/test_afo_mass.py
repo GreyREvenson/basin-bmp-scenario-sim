@@ -10,7 +10,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from basin_bmp_sim.science.afo.shared import _draw
 from basin_bmp_sim.science.afo.excretion import animal_production, reference_excretion_factors
 from basin_bmp_sim.science.afo.manure import manure_surface_export_kg, mass_afo_realization
 from basin_bmp_sim.science.afo.inputs import load_afo_inputs
@@ -70,7 +69,7 @@ def test_production_factors_and_same_animal_count_for_feeding(tmp_path):
     row=dict(afo_id='A1',species='beef_steer',count=10,animal_days=180)
     result=animal_production(ctx,[row],'A1')
     assert result['TN']==pytest.approx(10*180*.36*factors['beef']['tn_kg_1000kg_day']['mean'])
-    row['tn_kg_1000kg_day']=.5
+    row['tn_kg_1000kg_day']={'value': .5}
     assert animal_production(ctx,[row],'A1')['TN']==pytest.approx(324)
     with pytest.raises(ValueError,match='animal_days'):
         animal_production(ctx,[dict(row,animal_days=400)],'A1')

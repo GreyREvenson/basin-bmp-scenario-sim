@@ -7,7 +7,8 @@ import sqlite3
 import numpy as np
 import pandas as pd
 from basin_bmp_sim.domain.constants import AFO_FEEDLOT_MAX_CONCENTRATIONS as _FEEDLOT_MAX_CONC
-from basin_bmp_sim.common.distributions import stats_from_row, statistic_columns
+from basin_bmp_sim.common.distributions import stats_from_row
+from basin_bmp_sim.common.utils import is_nonblank
 from basin_bmp_sim.domain.statistics_validation import validate_named_parameter_stats, validate_stats_rows
 from basin_bmp_sim.science.plet_classification import normalize_plet_land_cover
 
@@ -74,6 +75,24 @@ def _require_fixed_parameter(
     return float(stats["value"])
 
 
+def _prepare_named(record: dict, row: Mapping[str, Any], name: str, label: str,
+                   *, as_statistics: bool = False, **bounds: Any) -> dict[str, float]:
+    """Validate a wide input once and replace its columns with a canonical value.
+
+    Bare fixed values stay scalar; prefixed statistics stay mappings, including
+    prefixed fixed values. Excretion overrides always use a statistics mapping.
+    Missing optional inputs are omitted, so runtime defaults remain explicit.
+    """
+    stats = validate_named_parameter_stats(row, name, label, **bounds)
+    bare = is_nonblank(row.get(name))
+    for column in list(record):
+        if column == name or column.startswith(name + "_"):
+            del record[column]
+    if stats:
+        record[name] = stats["value"] if bare and not as_statistics else stats
+    return stats
+
+
 def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequence[str],
                     *, method: str = "concentration_increment", mode: str = "plet_rusle",
                     pathways: Sequence[str] = ("surface",), surface_pathway: str = "surface",
@@ -82,7 +101,7 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
                     runoff_adjusted_export: bool = False,
                     reference_runoff_mm: float | None = None,
                     feedlot_bmp_cps: Sequence[int] = ()) -> dict[str, Any]:
-    """Load and validate AFO inputs and the optional mass-based runoff adjustment."""
+    """Load, validate and prepare AFO inputs for repeated realizations."""
     if not isinstance(runoff_adjusted_export, bool):
         raise ValueError("manure_loading.runoff_adjusted_export must be boolean")
     if method == "mass_based":
@@ -147,6 +166,7 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
     if operations["afo_id"].duplicated().any():
         raise ValueError("afo_operations.afo_id must contain distinct nonblank IDs")
     op_ids = set(operations["afo_id"])
+    prepared_recovery = []
     if not recovery.empty:
         cps_allowed = {int(c) for c in feedlot_bmp_cps}
         cps_normalized = []
@@ -159,11 +179,14 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
             if cps not in cps_allowed:
                 raise ValueError(f"afo_feedlot_manure_effects CPS {cps} must be in feedlot_bmp_cps")
             cps_normalized.append(cps)
-            validate_named_parameter_stats(
-                row, "additional_collection_fraction",
+            rec = row.to_dict()
+            rec["cps"] = cps
+            _prepare_named(
+                rec, row, "additional_collection_fraction",
                 f"afo_feedlot_manure_effects[{op_id}/{cps}]",
                 required=True, low=0., high=1.,
             )
+            prepared_recovery.append(rec)
         recovery["cps"] = cps_normalized
         if recovery.duplicated(["afo_id", "cps"]).any():
             raise ValueError("Duplicate afo_feedlot_manure_effects operation/CPS pair")
@@ -207,6 +230,7 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
             cost_dimensions_by_op_cps[key] = dims
     pid_set = set(parcels["pid"].astype(str))
     area_by_pid = dict(zip(parcels["pid"].astype(str), parcels["area_ha"].astype(float)))
+    prepared_operations = []
     for k, row in operations.iterrows():
         op_id = row["afo_id"]
         pid = _integer_pid(row["pid"], f"afo_operations[{op_id}].pid")
@@ -226,15 +250,18 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
         if allocation_mode not in {"explicit", "sampled"}:
             raise ValueError(f"Operation {op_id} allocation must be explicit or sampled")
         operations.at[k, "allocation"] = allocation_mode
+        rec = operations.loc[k].to_dict()
         if allocation_mode == "sampled":
             selection = str(row.get("selection", "nearest") or "nearest").strip().lower()
             if selection not in {"nearest", "random"}:
                 raise ValueError(f"Operation {op_id} selection must be nearest or random")
             operations.at[k, "selection"] = selection
-            validate_named_parameter_stats(
-                row, "n_fields", f"afo_operations[{op_id}]",
+            rec["selection"] = selection
+            _prepare_named(
+                rec, row, "n_fields", f"afo_operations[{op_id}]",
                 required=True, low=1.,
             )
+        prepared_operations.append(rec)
     host_area = {}
     for _, row in operations.iterrows():
         host_area[row["pid"]] = host_area.get(row["pid"], 0.) + float(row["feedlot_area_ha"])
@@ -244,18 +271,20 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
     for op_id in op_ids:
         if not animals["afo_id"].eq(op_id).any():
             raise ValueError(f"Operation {op_id} has no animal inventory")
+    prepared_animals = []
     for _, row in animals.iterrows():
+        rec = row.to_dict()
         op_id = str(row["afo_id"]).strip()
         if op_id not in op_ids:
             raise ValueError(f"afo_animals references unknown AFO {op_id}")
         if not str(row["species"]).strip():
             raise ValueError("afo_animals.species must not be blank")
-        validate_named_parameter_stats(
-            row, "count", f"afo_animals[{op_id}/{row['species']}]",
+        _prepare_named(
+            rec, row, "count", f"afo_animals[{op_id}/{row['species']}]",
             required=True, low=0.,
         )
-        validate_named_parameter_stats(
-            row, "animal_days", f"afo_animals[{op_id}/{row['species']}]",
+        _prepare_named(
+            rec, row, "animal_days", f"afo_animals[{op_id}/{row['species']}]",
             low=0., high=366.,
         )
         for pol in set(p.upper() for p in pollutants).intersection(_FEEDLOT_MAX_CONC):
@@ -263,6 +292,7 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
             if factor not in animals or pd.isna(row[factor]):
                 raise ValueError(f"afo_animals requires {factor} for {op_id}; PLET equivalent animal factor")
             _require_fixed_parameter(row, factor, f"afo_animals[{op_id}/{row['species']}]")
+        prepared_animals.append(rec)
     if fields.empty and "afo_id" not in fields:
         fields = pd.DataFrame(columns=["afo_id", "pid"])
     fields["pid"] = fields["pid"].astype(object)
@@ -299,6 +329,8 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
                     f"afo_manure_fields[{op_id}]: all explicit receiving fields "
                     "must provide a positive weight if any field has a weight"
                 )
+    prepared_increments = []
+    prepared_management = []
     if method == "concentration_increment":
         increments["land_cover"] = increments["land_cover"].map(normalize_plet_land_cover)
         increments["pollutant"] = increments["pollutant"].astype(str).str.upper().str.strip()
@@ -332,6 +364,9 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
             for name, value in stats.items():
                 if name != "sd":
                     _finite(value, f"afo_manure_concentration_increments.{name}")
+            prepared_increments.append({"land_cover": row["land_cover"],
+                                        "pollutant": row["pollutant"],
+                                        "statistics": stats})
     else:
         excretion_factors = reference_excretion_factors(excretion_factors_path)
         if management["afo_id"].astype(str).duplicated().any() or set(management["afo_id"].astype(str)) != op_ids:
@@ -343,6 +378,7 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
             "incorporated_fraction",
         )
         for _, row in management.iterrows():
+            rec = row.to_dict()
             op_id = str(row["afo_id"])
             old = [name for name in deprecated if any(
                 (column == name or column.startswith(name + "_")) and pd.notna(value)
@@ -355,17 +391,18 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
                     "(do not convert coefficients mechanically)"
                 )
             for name in ("tn_surface_export_fraction", "tp_surface_export_fraction"):
-                validate_named_parameter_stats(
-                    row, name, f"afo_manure_management[{op_id}]",
+                _prepare_named(
+                    rec, row, name, f"afo_manure_management[{op_id}]",
                     required=True, low=0., high=1.,
                 )
             for name in ("collection_fraction", "export_fraction",
                          "n_retention_fraction", "p_retention_fraction"):
-                validate_named_parameter_stats(
-                    row, name, f"afo_manure_management[{op_id}]",
+                _prepare_named(
+                    rec, row, name, f"afo_manure_management[{op_id}]",
                     low=0., high=1.,
                 )
-        for _, row in animals.iterrows():
+            prepared_management.append(rec)
+        for rec, (_, row) in zip(prepared_animals, animals.iterrows()):
             species = _animal_species(row["species"])
             unsupported = [
                 column for column in animals.columns
@@ -380,9 +417,10 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
                     f"supported parameters are {', '.join(_EXCRETION_PARAMETERS)}"
                 )
             for parameter in _EXCRETION_PARAMETERS:
-                stats = validate_named_parameter_stats(
-                    row, parameter, f"afo_animals[{row['afo_id']}/{species}]",
+                stats = _prepare_named(
+                    rec, row, parameter, f"afo_animals[{row['afo_id']}/{species}]",
                     low=0., exclusive_low=(parameter == "representative_mass_kg"),
+                    as_statistics=True,
                 )
                 if not stats and parameter not in excretion_factors.get(species, {}):
                     raise ValueError(
@@ -444,11 +482,11 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
                     raise ValueError("Duplicate default AFO hydrology row")
                 default = rec
             for name in ("annual_runoff_mm", "annual_precip_mm"):
-                validate_named_parameter_stats(
-                    row, name, f"afo_hydrology row {row.name}", low=0.,
+                _prepare_named(
+                    rec, row, name, f"afo_hydrology row {row.name}", low=0.,
                 )
-            validate_named_parameter_stats(
-                row, "rain_days", f"afo_hydrology row {row.name}", low=1., high=366.,
+            _prepare_named(
+                rec, row, "rain_days", f"afo_hydrology row {row.name}", low=1., high=366.,
             )
         for pid in pid_set:
             rec = by_pid.get(pid) or by_huc.get(mapping.get(pid, "")) or default
@@ -466,9 +504,7 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
             if pid in active_hosts:
                 required.append("annual_precip_mm")
             for name in required:
-                if not (name in row and pd.notna(row[name])) and not any(
-                    k.startswith(name + "_") and pd.notna(v) for k,v in row.items()
-                ):
+                if name not in row:
                     raise ValueError(f"Statistical AFO pid {pid} missing {name} or distribution")
         # Eligibility and feedlot footprints are fixed in statistical mode,
         # so the number of usable receiving parcels is known before sampling.
@@ -483,12 +519,12 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
                 op, "n_fields", f"afo_operations[{op['afo_id']}]",
                 required=True, low=1., high=float(available_receivers),
             )
-    return {"operations": operations.to_dict("records"), "animals": animals.to_dict("records"),
+    return {"operations": prepared_operations, "animals": prepared_animals,
             "excretion_factors": excretion_factors,
             "fields": fields.to_dict("records"),
-            "manure_concentration_increments": increments.to_dict("records") if not increments.empty else [],
-            "management": management.to_dict("records") if not management.empty else [],
-            "feedlot_manure_effects": recovery.to_dict("records") if not recovery.empty else [],
+            "manure_concentration_increments": prepared_increments,
+            "management": prepared_management,
+            "feedlot_manure_effects": prepared_recovery,
             "feedlot_cost_dimensions": cost_dimensions_by_op_cps,
             "eligible": eligible_by_pid, "hydrology": hydrology_by_pid,
             "surface_pathway": surface_pathway, "method": method, "mode": mode,

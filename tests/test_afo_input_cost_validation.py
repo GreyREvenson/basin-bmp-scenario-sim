@@ -68,7 +68,7 @@ def test_count_distribution_accepted_without_base_value(tmp_path):
     _alter(package, 'afo_animals', 'count', None)
     _alter(package, 'afo_animals', 'count_mean', 10)
     _alter(package, 'afo_animals', 'count_sd', 2)
-    assert _load(package)['animals'][0]['count_mean'] == 10
+    assert _load(package)['animals'][0]['count']['mean'] == 10
 
 
 @pytest.mark.parametrize('table,field,extra,expected', [

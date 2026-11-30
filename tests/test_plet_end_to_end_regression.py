@@ -326,8 +326,8 @@ def test_afo_integrated_scenario_keeps_feedlot_and_field_bmps_separate(
                      "factor_tn": 1., "factor_tp": 1.}],
         "fields": [{"afo_id": "TEST", "pid": "P1"}],
         "manure_concentration_increments": [
-            {"land_cover": "cropland", "pollutant": "TN", "value": 3.},
-            {"land_cover": "cropland", "pollutant": "TP", "value": 0.3},
+            {"land_cover": "cropland", "pollutant": "TN", "statistics": {"value": 3.}},
+            {"land_cover": "cropland", "pollutant": "TP", "statistics": {"value": 0.3}},
         ],
         "geometry": {"P1": box(0, 0, 100, 100)},
         "area_ha": {"P1": 1.0},

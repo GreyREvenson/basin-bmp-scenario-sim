@@ -616,3 +616,15 @@ Changing the statistical example to Option B requires new receiving-field
 runoff inputs; the committed GeoPackage is the default *Option A* example.
 If you edit values manually, keep row-specific notes and illustrative POINT
 geometries in sync with the updated fields and host parcels.
+
+## Input preparation and stochastic realizations
+
+The GeoPackage column names, distribution forms, defaults and scientific
+methods described above are unchanged. During loading, the framework validates
+AFO inputs and converts the named stochastic parameters to canonical sampling
+records. Workers draw from those prepared records without reinterpreting the
+input columns. Fixed values and optional defaults retain their previous draw
+semantics; sampled counts, field allocations, excretion and hydrology are
+not fixed by preparation. Physical checks on realized values and receiving
+field capacity remain in the simulation. See the
+[framework architecture](framework_architecture.md) for the input/state boundary.
