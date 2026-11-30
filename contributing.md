@@ -8,15 +8,18 @@ All contributions to this project will be released under the MIT dedication. By 
 
 If you have any questions or want to read more, check out [EPA's Open Source Software and Code Repositories page](https://www.epa.gov/developers/open-source-software-and-code-repositories).
 
-## Model development
+## Framework and scientific model development
 
 Read the [architecture guide](docs/framework_architecture.md) before changing
-internal responsibilities. Install with `python -m pip install -e ".[native,dev]"`; import
-canonical modules from `basin_bmp_sim`, not `src` or historical driver aliases.
-Prefer explicit state ownership and scientific functions over additional
-wrappers. Keep scientific changes distinct from architecture-only changes.
-Run the [regression and public-contract checks](docs/release_verification.md)
-and update the relevant [maintained guides](docs/index.md) with the same change.
-Document changes to units, scientific assumptions, input/output schemas, RNG
-sequence and public BMI contracts; do not regenerate numerical goldens simply
-to hide unintended differences. Keep historical phase notes as audit records.
+internal responsibilities. Install with `python -m pip install -e ".[dev]"`
+for core development, or `python -m pip install -e ".[native,dev,bmi]"`
+for bundled models and annual coupling. Keep the independent workflow free of
+native scientific dependencies. Prefer explicit state ownership and ordinary
+functions over unnecessary wrappers. Implement scientific evaluators against
+the documented [evaluation contract](docs/inventory_evaluation.md).
+
+Run the [verification checks](docs/release_verification.md) and update the
+relevant [guides](docs/index.md) with the same change. Document changes to units,
+scientific assumptions, schemas, RNG policies and public contracts. Preserve
+numerical goldens unless a scientific change explicitly justifies new values.
+Keep development history in version control rather than in user documentation.

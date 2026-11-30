@@ -2,6 +2,8 @@
 
 [Documentation index](index.md) | [Independent evaluation](inventory_evaluation.md) | [Standalone generation](standalone_generation.md)
 
+For a runnable example, see the [independent workflow tutorial](../examples/independent/readme.md).
+
 The framework separates physical BMP implementation, costs and environmental
 response. Generate inventories once and evaluate them under alternative scientific
 assumptions. A probability distribution is a representation of uncertainty, not

@@ -2,6 +2,8 @@
 
 [Documentation index](index.md) | [Standalone generation](standalone_generation.md)
 
+For a runnable example, see the [independent workflow tutorial](../examples/independent/readme.md).
+
 Generate physical BMP realizations once, then evaluate them with one or more
 independent scientific models. The evaluation interface is not a pollutant-load
 or annual watershed-model contract. Its input is a complete ordered physical BMP
@@ -48,8 +50,7 @@ metrics:
 basin-bmp-evaluate evaluation.yaml output_inventory output_evaluation
 ```
 
-After adding the entry point to an editable installation, run
-`python -m pip install -e .` to register the command, or use the module directly:
+The equivalent module invocation is:
 
 ```console
 python -m basin_bmp_sim.execution.evaluate_inventory evaluation.yaml output_inventory output_evaluation
@@ -197,13 +198,10 @@ consume these outputs yet. The independent evaluator runs serially and retains
 scalar evaluation results for exact percentile calculation. No resume or overwrite
 is supported.
 
-The standalone generator now records SHA-256 hashes of all exported inventories.
-The evaluator requires a complete manifest with these hashes, checks the strategy
-and inventories before and after evaluation, and fingerprints the declared assets
-and discoverable factory source. For ensembles exported before hash recording
-was added, regenerate from the original strategy with the current generator;
-individual physical inventory files remain valid for the Python API. A failed
-execution leaves an incomplete manifest. Fingerprints detect persistent changes,
-not edits made and reversed between checks. External dependencies and data not
-explicitly declared are not comprehensively fingerprinted. Keep inputs and code
-immutable during execution; only use complete runs for ensemble analysis.
+The generator records SHA-256 hashes of all exported inventories. The evaluator
+requires a complete manifest with these hashes, checks the strategy and inventories
+before and after evaluation, and fingerprints declared assets and discoverable
+factory source. Failed execution leaves an incomplete manifest. Fingerprints detect
+persistent changes, not edits made and reversed between checks. Undeclared external
+dependencies are not comprehensively fingerprinted. Keep inputs and code immutable;
+use only complete runs for ensemble analysis. See [run integrity](run_integrity.md).

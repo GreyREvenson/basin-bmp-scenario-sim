@@ -1,6 +1,6 @@
 # East Fork example inputs
 
-[Main README](../../readme.md) | [Configuration](../../docs/configuration.md)
+[Main README](../../readme.md) | [Configuration](../../docs/bundled_models/configuration.md)
 
 All commands below are run from the repository root after `python -m pip install -e ".[native]"`.
 The example configurations are under `examples/east_fork/inputs/config/`.
@@ -29,7 +29,7 @@ basin-bmp-sim examples/east_fork/inputs/config/east_fork_afo_mass_demo.yaml --ou
 Fixed inputs do not by themselves make placement deterministic. Inspect the
 YAML stopping conditions, stochastic flags and costs before running. AFO
 locations, animal inventories and manure coefficients are synthetic; see
-[example metadata](../../docs/afo_example_metadata.md). The example input
+[example metadata](../../docs/bundled_models/afo_example_metadata.md). The example input
 files are not a calibrated East Fork assessment.
 
 For a small native smoke run, the Python API allows overriding scenario count
@@ -45,6 +45,6 @@ run_from_config(
 ```
 
 Check `run_manifest.json` for `complete` before using the outputs. Consult the
-[input/output reference](../../docs/input_output_reference.md) for units and
+[input/output reference](../../docs/bundled_models/input_output_reference.md) for units and
 file meanings. For selected-backend JSON ensembles, point the startup manifest
-at one of these YAML files and follow the [backend guide](../../docs/backend_bmi.md).
+at one of these YAML files and follow the [backend guide](../../docs/bundled_models/backend_bmi.md).

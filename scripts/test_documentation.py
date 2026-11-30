@@ -8,9 +8,6 @@ import re
 
 import pytest
 
-from basin_bmp_sim.common.io import read_config
-from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
-from basin_bmp_sim.config.validation.configuration import validate_config
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
@@ -31,19 +28,46 @@ def test_documentation_local_links_exist():
     assert not missing, "\n".join(missing)
 
 
-def test_phase_notes_are_archived_and_labelled():
-    assert not list(DOCS.glob("phase[0-9]*.md"))
-    assert not list(DOCS.glob("architecture_refactor*.md"))
-    archive = list((DOCS / "history").glob("phase[0-9]*.md"))
-    assert archive
-    for path in archive:
-        assert "Historical development record" in path.read_text(encoding="utf-8")
-    for path in [ROOT / "readme.md", *DOCS.glob("*.md")]:
-        assert not re.search(r"\]\([^)]*history/phase\d+_", path.read_text(encoding="utf-8"))
+def test_independent_documentation_has_no_history():
+    assert not (DOCS / "history").exists()
+    assert not (DOCS / "documentation_revision_plan.md").exists()
+    assert not list(DOCS.rglob("phase[0-9]*.md"))
+    assert not list(DOCS.rglob("architecture_refactor*.md"))
+    for path in [ROOT / "readme.md", *DOCS.rglob("*.md")]:
+        assert not re.search(r"\]\([^)]*(?:history/|documentation_revision_plan\.md)",
+                             path.read_text(encoding="utf-8"))
+
+
+def test_independent_tutorial(tmp_path):
+    import json
+    from basin_bmp_sim.execution.generate_inventory import generate_inventories
+    from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
+
+    example = ROOT / "examples/independent"
+    inventories = tmp_path / "inventories"
+    manifest = generate_inventories(example / "strategy.yaml", inventories)
+    source = json.loads(manifest.read_text(encoding="utf-8"))
+    assert source["status"] == "complete"
+    assert source["completed_realizations"] == 12
+    for filename, output, count in [("evaluation.yaml", "evaluation", 12),
+                                    ("experiment.yaml", "experiment", 144)]:
+        path = evaluate_ensemble(example / filename, inventories, tmp_path / output)
+        result = json.loads(path.read_text(encoding="utf-8"))
+        assert result["status"] == "complete"
+        assert result["completed_realizations"] == 12
+        assert len(list(path.parent.glob("evaluation_*.json"))) == count
+        summary = json.loads((path.parent / "summary.json").read_text(encoding="utf-8"))
+        assert summary["bmp_count"]["n"] == 12
+        assert summary["targets"]["recharge_goal"]["n"] == count
+    assert json.loads(manifest.read_text(encoding="utf-8")) == source
 
 
 @pytest.mark.parametrize("path", sorted(EXAMPLES.glob("*.yaml")), ids=lambda p: p.stem)
 def test_example_configuration_is_documented_and_valid(path):
+    from basin_bmp_sim.common.io import read_config
+    from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
+    from basin_bmp_sim.config.validation.configuration import validate_config
+
     guide = (ROOT / "examples/east_fork/readme.md").read_text(encoding="utf-8")
     assert path.name in guide
     cfg = normalize_config(read_config(path))

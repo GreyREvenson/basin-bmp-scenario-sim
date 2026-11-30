@@ -2,6 +2,8 @@
 
 [Documentation index](index.md) | [Framework architecture](framework_architecture.md)
 
+For a runnable example, see the [independent workflow tutorial](../examples/independent/readme.md).
+
 Generate spatially explicit realizations of individual BMP implementations **without an environmental model**. The generator requires parcel identifiers, physical dimensions, practice eligibility and selection weights, not pollutant inputs, load generation modes, efficiencies, outlets, or a BMI backend.
 
 Use this workflow to study implementation uncertainty alone, generate inventories for independent scientific models, or compare outcomes for the same physical realizations under alternative model structures. A deterministic model can evaluate each inventory; a parameter-perturbed deterministic model or a stochastic model can additionally represent environmental and performance uncertainty. The standalone generator does not evaluate environmental outcomes or assign performance/failure draws.
@@ -14,7 +16,7 @@ Install the package (`python -m pip install -e .`) and run:
 basin-bmp-generate strategy.yaml output_inventory
 ```
 
-Without reinstalling an existing editable checkout, the equivalent invocation is:
+The equivalent module invocation is:
 
 ```console
 python -m basin_bmp_sim.execution.generate_inventory strategy.yaml output_inventory

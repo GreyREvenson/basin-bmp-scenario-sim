@@ -1,23 +1,22 @@
 # Documentation
 
-Start with the [README](../readme.md) and the [East Fork examples](../examples/east_fork/readme.md). These are maintained guides for the current framework; they supersede the archived development records.
+[Project overview](../readme.md)
 
-| Topic | Guide |
+The framework separates physical BMP implementation from scientific evaluation and decision support. Start with the [runnable independent workflow tutorial](../examples/independent/readme.md), then use the references below.
+
+## Core framework
+
+| Guide | Purpose |
 |---|---|
-| Generate BMP inventories without a model | [Standalone generation and export](standalone_generation.md) |
-| Evaluate physical inventories with independent models | [Independent scientific evaluation](inventory_evaluation.md) |
-| Controlled uncertainty experiments | [Uncertainty classification, sampling and analysis](uncertainty_experiments.md) |
-| Run the coupled model | [Configuration](configuration.md), [example runs](../examples/east_fork/readme.md) |
-| Scientific model | [Model overview](model_overview.md), [statistical](statistical_mode.md), [PLET/RUSLE](plet_rusle_mode.md), [BMP response and routing](bmp_simulation.md) |
-| Animal feeding operations | [Concentration increment](animal_feeding_operations.md), [mass based](afo_mass_based.md), [example schema](afo_example_geopackage_reference.md), [example provenance](afo_example_metadata.md) |
-| Input and output schemas | [Reference](input_output_reference.md), [distributions](input_distributions.md), [parcel connectivity preparation](create_parcel_up_usgs.md) |
-| Framework and extensions | [Architecture](framework_architecture.md), [annual BMI and backend operation](backend_bmi.md) |
-| Decision support | [Ensemble analysis](ensemble_analysis.md) |
-| Reproducibility and safety | [Run integrity](run_integrity.md), [scientific validation](reproducibility_validation.md) |
-| Development and release | [Contributor guidance](../contributing.md), [verification](release_verification.md), [documentation review record](documentation_revision_plan.md) |
-| Historical design and migration | [Development history](history/index.md) |
+| [Concepts and experimental design](concepts.md) | Implementation strategies, inventories, model-independent evaluation and uncertainty |
+| [BMP inventory generation](standalone_generation.md) | Strategy schema, eligibility, physical designs, costs and export |
+| [Independent scientific evaluation](inventory_evaluation.md) | Model factory, response schema, baselines, and Python API |
+| [Uncertainty and controlled experiments](uncertainty_experiments.md) | Classifications, sampling scopes, crossed and nested designs |
+| [Ensemble analysis](ensemble_analysis.md) | Summary statistics, targets, contrasts and interpretation |
+| [Run integrity](run_integrity.md) | Output safety, reproducibility and provenance |
+| [Framework architecture](framework_architecture.md) | Component boundaries and extension guidance |
+| [Developer verification](release_verification.md) | Tests, packaging and scientific validation |
 
-Model-specific equations, assumptions, and schema details remain in the topical
-references rather than being duplicated in architecture or quick-start guides.
-For a scientific analysis, retain the exact code, data, settings, seed and
-software environment; technical compatibility alone does not validate science.
+## Optional scientific implementations
+
+The [bundled annual models and BMI reference](bundled_models/index.md) documents a separate feedback-dependent execution path, its scientific equations, inputs, outputs, technical certification and real-data examples. No bundled annual model is required for the core independent workflow.
