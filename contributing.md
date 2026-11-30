@@ -7,3 +7,16 @@ We encourage you to read this project’s CONTRIBUTING policy (you are here), it
 All contributions to this project will be released under the MIT dedication. By submitting a pull request or issue, you are agreeing to comply with this waiver of copyright interest.
 
 If you have any questions or want to read more, check out [EPA's Open Source Software and Code Repositories page](https://www.epa.gov/developers/open-source-software-and-code-repositories).
+
+## Model development
+
+Read the [architecture guide](docs/framework_architecture.md) before changing
+internal responsibilities. Install with `python -m pip install -e .`; import
+canonical modules from `basin_bmp_sim`, not `src` or historical driver aliases.
+Prefer explicit state ownership and scientific functions over additional
+wrappers. Keep scientific changes distinct from architecture-only changes.
+Run the [regression and public-contract checks](docs/release_verification.md)
+and update the relevant [maintained guides](docs/index.md) with the same change.
+Document changes to units, scientific assumptions, input/output schemas, RNG
+sequence and public BMI contracts; do not regenerate numerical goldens simply
+to hide unintended differences. Keep historical phase notes as audit records.

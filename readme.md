@@ -61,7 +61,7 @@ In **`plet_rusle` mode**, pathway meanings are fixed:
 - `surface` — runoff-derived load plus sediment-associated pollutant load where applicable
 - `subsurface` — infiltration/groundwater-derived non-TSS load
 
-Earlier shallow and deep subsurface splits are **not** part of the production `plet_rusle` pathway representation. Compatibility diagnostic fields may still appear in some outputs for older callers or tests and should not be interpreted as additional production pathways.
+Earlier shallow and deep subsurface splits are **not** part of the production `plet_rusle` pathway representation. Do not interpret other diagnostic quantities as additional production pathways.
 
 ## Standardized uncertain-input format
 
@@ -91,7 +91,7 @@ The importable package is `basin_bmp_sim`, with its source at
 
 ## Quick start
 
-A model run requires common spatial and routing inputs, pollutant and BMP definitions, a BMP-efficiency table, a load-generation configuration, and at least one scenario stopping condition.
+The following YAML snippets are schematic; file names are placeholders, not the bundled East Fork example paths. A model run requires common spatial and routing inputs, pollutant and BMP definitions, a BMP-efficiency table, a load-generation configuration, and at least one scenario stopping condition.
 
 Example command:
 
@@ -128,18 +128,14 @@ See the docs below for complete examples and mode-specific requirements.
 
 ## Documentation
 
-- [Current framework architecture](docs/framework_architecture.md) — package responsibilities, input and state ownership, BMI coupling, execution and extension boundaries
-- [Run integrity and provenance](docs/phase36_run_integrity.md) — fresh output directories, checkpoint verification and migration
-- [Documentation completion plan](docs/documentation_revision_plan.md) — full manual and scientific documentation reconciliation before release
-
-- [Model concepts and scientific formulation](docs/model_overview.md) — loads, pathways, Monte Carlo structure, and outlet routing
-- [Configuration reference](docs/configuration.md) — common YAML settings and complete examples for both modes
-- [Statistical load-generation mode](docs/statistical_mode.md) — direct parcel load-rate inputs, arbitrary pathways, aggregate pathway splitting, and coverage rules
-- [PLET/RUSLE load-generation mode](docs/plet_rusle_mode.md) — required land-cover/HSG hydrology inputs, runoff, infiltration, groundwater loads, RUSLE, and two-pathway BMP treatment
-- [BMP simulation](docs/bmp_simulation.md) — BMP selection, efficiencies, treatment fractions, failure, signed effects, and serial stacking
-- [Input and output reference](docs/input_output_reference.md) — input file roles, output files, and interpretation
-- [Reproducibility, testing, and limitations](docs/reproducibility_validation.md) — seeds, parallel execution, validation expectations, assumptions, and appropriate interpretation
-- [Uncertainty-aware BMP strategy comparison (Phase 16)](docs/phase16_strategy_uncertainty.md) — independent/paired bootstrap intervals for model-neutral ensemble comparisons
+Use the [documentation index](docs/index.md) for the maintained user,
+scientific and developer guides. Start with the
+[East Fork examples](examples/east_fork/readme.md) for runnable configurations.
+For model-neutral selected-backend runs, see [BMI and backend operation](docs/backend_bmi.md)
+and [ensemble analysis](docs/ensemble_analysis.md). The [framework architecture](docs/framework_architecture.md)
+explains the current package layout and extension boundaries; the
+[run integrity guide](docs/run_integrity.md) explains output and checkpoint safety.
+Historical phase notes are retained separately under [development history](docs/history/index.md).
 
 ## Required inputs at a glance
 

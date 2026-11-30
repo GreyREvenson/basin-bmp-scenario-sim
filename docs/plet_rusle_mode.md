@@ -87,8 +87,8 @@ For the East Fork example:
 
 ```bash
 python utils/download_wbd_huc12.py \
-  examples/east_fork/inputs/parcels/parcels.gpkg \
-  examples/east_fork/inputs/hucs/huc12s_plet_deterministic.gpkg \
+  examples/east_fork/inputs/parcels/parcels_ex2dot1_plet_based_load_gen_deterministic.gpkg \
+  examples/east_fork/inputs/hucs/huc12s_ex1dot1_plet_based_load_gen_deterministic.gpkg \
   --initial-plet-export examples/east_fork/inputs/misc/EastFork_plet_inputs.xlsx
 ```
 
@@ -102,12 +102,12 @@ To create **new** GeoPackages without modifying the source parcel GeoPackage:
 
 ```bash
 python utils/create_plet_model_inputs.py \
-  examples/east_fork/inputs/parcels/parcels.gpkg \
+  examples/east_fork/inputs/parcels/parcels_ex2dot1_plet_based_load_gen_deterministic.gpkg \
   parcels \
   examples/east_fork/inputs/misc/EastFork_plet_inputs.xlsx
 ```
 
-This creates `parcels_plet.gpkg` (a copy preserving existing tables and parcel overrides) and `parcels_plet_huc12.gpkg` alongside the source. It refuses to overwrite either output. Set `parcels:` to the first output and `huc_parameters:` to the second in the model configuration. The parcel layer name is the second positional argument. If that layer is not named `parcels`, the utility uses GDAL (`ogrinfo`) to rename **only the output copy's** spatial layer to the model's canonical `parcels`, preserving feature IDs, GeoPackage metadata, spatial indexes and relationships. The selected layer must use schema-v3 `pid INTEGER PRIMARY KEY`; a different existing `parcels` table is a hard error. Add `--sssurgo_hsg_true` to download SSURGO polygons and assign each parcel its dominant HSG; the HUC12 package then retains an empty registered `input_hsg` table and does not import workbook SHG. Otherwise the workbook's `SHG` column provides HUC12 HSG and the copied parcel's old `input_hsg` table is removed. Existing `input_curve_number` and `input_infiltration_fraction` rows take precedence over workbook values for the same `land_cover × hsg`, including existing uncertainty distributions.
+This creates `<source-stem>_plet.gpkg` (a copy preserving existing tables and parcel overrides) and `<source-stem>_plet_huc12.gpkg` alongside the source. It refuses to overwrite either output. Set `parcels:` to the first output and `huc_parameters:` to the second in the model configuration. The parcel layer name is the second positional argument. If that layer is not named `parcels`, the utility uses GDAL (`ogrinfo`) to rename **only the output copy's** spatial layer to the model's canonical `parcels`, preserving feature IDs, GeoPackage metadata, spatial indexes and relationships. The selected layer must use schema-v3 `pid INTEGER PRIMARY KEY`; a different existing `parcels` table is a hard error. Add `--sssurgo_hsg_true` to download SSURGO polygons and assign each parcel its dominant HSG; the HUC12 package then retains an empty registered `input_hsg` table and does not import workbook SHG. Otherwise the workbook's `SHG` column provides HUC12 HSG and the copied parcel's old `input_hsg` table is removed. Existing `input_curve_number` and `input_infiltration_fraction` rows take precedence over workbook values for the same `land_cover × hsg`, including existing uncertainty distributions.
 
 The utility downloads USGS WBD HUC12 polygons and queries the public [annual NLCD ImageServer](https://di-nlcd.img.arcgis.com/arcgis/rest/services/USA_NLCD_Annual_LandCover/ImageServer) for its latest available `Year` (2024 at the time of writing), exporting that year's 30 m land-cover raster. It does **not** silently fall back to 2021. The source URL and year are logged and stored in each classification's notes. It classifies parcels by actual area intersected by each raster cell, not by pixel-center counts: parcels smaller than one NLCD cell are supported. No valid intersected raster area is an error; partial nodata coverage is warned and percentages use valid covered area. The CLI writes a diagnostic log next to the input, `<parcel-stem>_plet.log`; `--log-path PATH` selects another location, and `--verbose` includes each parcel's area-weighted NLCD code/category percentages, intersected-pixel count, valid-coverage percentage, dominant code and resulting PLET class. Summary class percentages and the rainfall consistency check are always logged. NLCD developed, forest, grass/pasture and cultivated-crop classes map to PLET `urban`, `forest`, `pastureland`, and `cropland`. **By user-specified assumptions, dominant NLCD barren class 31 maps to PLET `pastureland` and woody wetlands class 90 maps to PLET `forest`; neither is an NLCD equivalence.** The CLI warns on the console and in the diagnostic log with the affected parcel counts and example IDs, and marks each affected `input_land_cover.notes` row `ASSUMPTION` for review. Water, other wetlands, shrub and other unmapped dominant classes still cause an explicit error rather than an invented PLET classification. Review classifications before modeling. Exported watershed land-use acreage is *not* used to classify parcels.
 
@@ -181,6 +181,48 @@ Surface concentrations are required for TN and TP and for TSS when complete RUSL
 ## BMP pathways
 
 PLET/RUSLE production pathways are fixed to `surface` and `subsurface`. Surface BMP efficiencies are required. Missing correctly labeled subsurface efficiencies are completed with zero and logged.
+
+## Annual equations and units
+
+The approved `plet_rusle_annual_v1` formulation uses the following kernels
+under `basin_bmp_sim.science` (depths in inches; rates in kg/ha/year).
+
+Let `d = rain_days * runoff_day_fraction`. Event rainfall `P` is `avg_rain_in`
+when supplied; otherwise `P = annual_precip_in * rain_correction_fraction / d`
+when `d > 0`. The curve-number retention depth is `S = 1000 / CN - 10`,
+initial abstraction is `Ia = ia_ratio * S`, and event runoff is zero if
+`P <= Ia`, otherwise `Q = (P - Ia)^2 / (P - Ia + S)` (zero if denominator
+is zero). Annual storm runoff is `Q * d`, then multiplied by
+`runoff_multiplier`. With zero corrected runoff days, annual runoff is zero.
+
+Annual infiltration is corrected annual precipitation times the user-defined
+`infiltration_fraction` times `groundwater_multiplier`. Corrected annual
+precipitation is `P * d` for direct AVG_RAIN or `annual_precip_in *
+rain_correction_fraction` for derived forcing. Infiltration is **not**
+precipitation minus computed runoff; these empirical estimates are not a
+closed water-budget solver. One inch over a hectare equals 254,000 L; a
+concentration in mg/L times annual volume in L/ha divided by 1,000,000 gives
+kg/ha/year.
+
+When all five RUSLE factors are present, gross soil loss is `R*K*LS*C*P`
+(US tons/acre/year in the implementation); convert to kg/ha/year and multiply
+by sediment delivery ratio (default 1), `sediment_multiplier` and
+`sediment_delivery_multiplier`. Surface TSS uses that sediment estimate
+instead of runoff concentration. Without complete RUSLE factors, TSS uses
+runoff concentration. Surface TN and TP add sediment load times their
+respective sediment nutrient percentage divided by 100 and enrichment ratio.
+Other surface pollutants use runoff concentration only. Non-TSS subsurface
+loads use infiltration volume times subsurface concentration; subsurface TSS
+is zero. The pollutant-specific load multiplier scales both pathways.
+
+Science-owned optional defaults in `science/plet_defaults.py` are `ia_ratio=0`,
+unit runoff, groundwater, sediment, sediment-delivery and pollutant-load
+multipliers, enrichment ratio 2, and sediment TN/TP percentages 0. Required
+hydrology and concentration data are not synthesized. These equations describe
+implementation, not calibrated behavior for a given basin. The later
+parcel-to-outlet delivery coefficients are separate from the sediment-generation
+SDR. See `science/hydrology/`, `science/sediment/` and `science/nutrients/`
+for canonical equation owners.
 
 ## Optional mass-based manure loading
 

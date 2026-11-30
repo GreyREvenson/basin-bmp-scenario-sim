@@ -38,9 +38,9 @@ The natural key is parcel × pollutant, optionally extended by pathway.
 Example aggregate rows:
 
 ```text
-pid | pollutant | value / distribution statistics | units
-NULL| TN        | yield_tn        | kg/ha/year
-NULL| TP        | yield_tp        | kg/ha/year
+pid | pollutant | value           | units
+NULL| TN        | 8.0             | kg/ha/year
+NULL| TP        | 1.0             | kg/ha/year
 ```
 
 Example pathway-aware rows:

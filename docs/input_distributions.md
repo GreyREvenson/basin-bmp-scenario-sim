@@ -65,3 +65,12 @@ Without an explicit `sample_group`, the default distribution is sampled independ
 The same distribution columns apply in HUC and domain `input_*` tables. Resolution is **parcel-specific row > assigned-HUC row > domain row > NULL-pid parcel default**, for each variable and natural key. The selected row supplies the entire distribution; statistics are never combined across scopes. Omit a row to fall back rather than supplying a row with no value/statistics.
 
 An inherited HUC or domain row automatically receives a stable sample group. All parcels inheriting it share its draw in that scenario, but draws are resampled in each scenario. Different source rows remain independent unless an explicit `sample_group` requests sharing for the same variable. This applies to both statistical load rates and PLET/RUSLE inputs, including hydrology lookups. Classification and selection/delivery-weight tables remain fixed-value-only. Serial and parallel runs use the same scenario-level grouping.
+
+## Preparation and realized values
+
+`domain.statistics_validation` owns shared numerical validation. The AFO
+loader converts wide-format fixed and distributed inputs to prepared scalars
+or canonical statistics mappings once before workers run. This does not
+change the file schema or make stochastic values fixed across realizations.
+The scenario-specific RNG still samples values, with physical bounds and
+shared-draw rules applied at the appropriate boundary.

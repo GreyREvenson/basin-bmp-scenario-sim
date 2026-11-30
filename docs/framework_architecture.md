@@ -1,8 +1,8 @@
 # Current framework architecture
 
-[Back to README](../readme.md) | [Documentation revision plan](documentation_revision_plan.md)
+[Back to README](../readme.md) | [Documentation index](index.md)
 
-This is the current architecture reference as of Phase 36. The historical
+This is the current architecture reference for the current package layout. The historical
 phase notes explain how the design evolved, not the current import API.
 
 ## Responsibilities and execution flow
@@ -121,7 +121,7 @@ to scientific input contents, framework source/data hashes, and runtime
 versions. A persistent verification marker blocks reuse of checkpoints after
 a detected change, unreadable input during verification, or unverified hard
 interruption. Ordinary worker exceptions remain resumable if verification
-succeeds. See [Phase 36 run integrity](phase36_run_integrity.md) for migration,
+succeeds. See [run integrity](run_integrity.md) for migration,
 operational rules and limitations.
 
 ## Running and extending the framework
@@ -131,10 +131,9 @@ operational rules and limitations.
   detailed Parquet tables and replay JSON; see [input/output reference](input_output_reference.md).
 - Selected backend execution: `basin-bmp-sim --backend-selection selection.json
   --coupled-result results.json`. This path supports annual BMI backends and
-  model-neutral JSON results. See [backend selection](phase11_backend_selection.md)
-  and [parallel/resumable ensembles](phase13_parallel_resumable_bmi_ensembles.md).
+  model-neutral JSON results. See [backend/BMI guide](backend_bmi.md).
 - Public BMI contract: see `interfaces/bmi/public_contract_v1.json` and
-  [public contract and audit](phase21_public_bmi_contract_and_audit.md). A
+  [backend/BMI guide](backend_bmi.md). A
   compatible interface does not establish scientific validity.
 - Scientific extensions: use the approved formulation/method registries in
   `science/formulations/`, `science/process_method_registry.py` and

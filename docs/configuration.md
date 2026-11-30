@@ -21,6 +21,8 @@ new directory (or `--outputs` override) for each run.
 
 ## Common configuration
 
+The paths in the illustrative YAML snippets below are placeholders. For bundled files see the [East Fork examples](../examples/east_fork/readme.md).
+
 ```yaml
 domain: ../domain/domain.gpkg
 parcels: ../parcels/parcels.gpkg
@@ -64,8 +66,7 @@ only be placed on parcels present in the parcel-selection probability table;
 parcels outside that table still participate in hydrologic routing and load
 accounting. A CPS can be applied at most once per parcel. Feedlot-specific CPS
 codes may be placed only on AFO host parcels, while other configured practices
-are not restricted by AFO host status. These are the existing placement rules;
-this change introduces no additional land-use or physical suitability filters.
+are not restricted by AFO host status. These rules do not impose additional land-use or physical suitability filters.
 
 For stochastic selection, first choose a parcel using its configured selection
 weight **renormalized over parcels with at least one remaining selectable BMP**.
@@ -115,6 +116,16 @@ load_generation:
 ```
 
 PLET/RUSLE inputs, including curve number and infiltration fraction, use dedicated `input_*` tables. They can be supplied at parcel, HUC, or domain scale.
+
+## Approved formulation selection
+
+`simulation.formulation` is optional: statistical mode defaults to
+`statistical_annual_v1`, PLET/RUSLE to `plet_rusle_annual_v1`. An explicit
+selection must agree with `load_generation.mode`. `simulation.bmp_methods`
+can name the approved `plet_pathway_efficiency` method for the `wetland`,
+`grassed` and `infield` families. Unknown formulations or incompatible methods
+are rejected; this is not an arbitrary mix-and-match process configuration.
+For independent science, see [backend/BMI operation](backend_bmi.md).
 
 ## HUC and domain parameter inheritance
 
@@ -191,7 +202,7 @@ The AFO examples use mode-specific GeoPackages: legacy
 statistical mass-based `afo_mass_statistical_example.gpkg`. See the
 [GeoPackage reference](afo_example_geopackage_reference.md) for table/column inventories.
 
-### Replaying sampled BMP realizations (Phase 2)
+### Replaying sampled BMP realizations
 
 After an ordinary run, each Monte Carlo scenario has a versioned realization
 in `outputs/scenario_definitions/s<scenario-id>.json` with BMP host parcels,
@@ -203,4 +214,4 @@ Use `--scenario-replay-dir` to reuse these definitions on another run with the
 same input data, seed, scenario count and approved model formulation. Replay
 still regenerates baseline model stochastic inputs using the original scenario
 seed; it does **not** transfer arbitrary baseline state between formulations.
-Modified or cross-model scenario definitions are unsupported in this phase.
+Modified or cross-model scenario definitions are unsupported.

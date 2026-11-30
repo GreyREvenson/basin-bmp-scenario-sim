@@ -38,11 +38,13 @@ marker. Changing inputs or code between verified runs also requires a new
 checkpoint directory. Use a fresh Python process and immutable inputs/code
 while workers execute. These checks cannot detect edits restored between
 checks or completely identify third-party/native-library environments.
-See [run integrity](phase36_run_integrity.md) for details.
+See [run integrity](run_integrity.md) for details.
 
 ## Parallel execution
 
-The model uses `joblib` for scenario-level parallelism.
+The native model uses `joblib` for scenario-level parallelism. Selected-backend
+v3 uses a separate spawned-process pool and checkpoint runner; see
+[backend/BMI](backend_bmi.md) for the distinct seed policy and options.
 
     parallel:
       n_jobs: -1

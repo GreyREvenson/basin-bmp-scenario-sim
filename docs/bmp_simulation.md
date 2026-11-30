@@ -128,10 +128,9 @@ and transport from the wetland to its outlet. The representative `parcel_down`
 network controls which parcels are eligible for wetland treatment; it does not
 replace the user-supplied parcel-to-outlet delivery coefficients.
 
-The existing deterministic-design assumption is intentionally unchanged:
+The deterministic-design assumption is:
 `deterministic_bmp_design_parameters: true` treats only the wetland-host parcel.
-No wetland efficiency, delivery, cost, or cumulative-cost stopping assumptions
-are changed by the graph-traversal fix.
+
 
 ## Cost and stopping conditions
 

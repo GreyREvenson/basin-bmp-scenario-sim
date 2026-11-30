@@ -85,7 +85,7 @@ explicit mass routing calculation through a wetland structure. The network
 identifies eligible upstream parcels, while delivery factors remain specified
 by each parcel/outlet relationship.
 
-The load-generation mode determines how baseline parcel loads are established. It does not change the overall parcel-selection, BMP-selection, routing, and outlet-evaluation framework.
+The load-generation mode determines how baseline parcel loads are established. The approved statistical and PLET/RUSLE formulations share placement and delivery accounting, but differ in baseline generation and available AFO methods. See [statistical mode](statistical_mode.md), [PLET/RUSLE](plet_rusle_mode.md), and [AFO methods](afo_mass_based.md).
 
 ## What the model does not represent directly
 

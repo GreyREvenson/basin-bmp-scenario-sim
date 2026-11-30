@@ -108,13 +108,13 @@ python utils/migrate_parcel_down.py parcels.gpkg --reference-csv parcel_down.csv
 python utils/migrate_parcel_down.py parcels.gpkg --reference-csv parcel_down.csv
 ```
 
-For the East Fork reference inputs, use the previously audited Whitebox
-connectivity CSV bundled in `utils/data`:
-
-```sh
-python utils/migrate_parcel_down.py --east-fork --dry-run
-python utils/migrate_parcel_down.py --east-fork
-```
+The `--east-fork` convenience option expects
+`utils/data/east_fork_whitebox_parcel_down.csv`, which is **not included in this
+checkout**. Do not use that shortcut unless the audited reference CSV is
+supplied. The existing example packages already contain `parcel_down`;
+for a new dataset use a validated local graph or regenerate it with the
+DEM utility. Install the optional `hydrology` extra using
+`python -m pip install -e ".[hydrology]"` when using WhiteboxTools.
 
 The migration creates `.before_parcel_down.bak` backups, replaces the
 `parcel_down` table with a normalized acyclic graph, and deletes the obsolete

@@ -378,7 +378,7 @@ scenario RNG unless the input table/source provides a deliberate grouping.
 
 ### Starting animal excretion distributions
 
-The default [manure excretion CSV](../basin_bmp_sim/data/afo/manure_excretion_reference.csv)
+The default [manure excretion CSV](../src/basin_bmp_sim/data/afo/manure_excretion_reference.csv)
 uses the same [inline distribution schema](input_distributions.md) as other
 numeric model inputs: **one row per species and parameter**, not separate
 parameter-specific mean/SD columns. Its required identifiers are `species`
@@ -414,7 +414,7 @@ and is not used by `concentration_increment` mode.
 #### D384.1 source and conversion assumptions
 
 Means and SDs come from **ASAE D384.1 FEB03, Table 1, pp. 683-684** in
-[ASAE_D384.1.pdf](../basin_bmp_sim/data/afo/ASAE_D384.1.pdf), not the separate D384.2
+[ASAE_D384.1.pdf](../src/basin_bmp_sim/data/afo/ASAE_D384.1.pdf), not the separate D384.2
 document. The source reports total Kjeldahl N (TKN) and elemental P excreted
 in fresh whole manure (feces and urine combined) per 1,000 kg live animal mass
 per day. The CSV retains these native nutrient mean/SD values. The simulation draws the rates
@@ -549,7 +549,7 @@ This is a **breaking change** for `method: mass_based` (the legacy
 5. To retain a runoff-responsive *empirical* loss calculation, explicitly
    opt into Option B and provide a positive `reference_runoff_mm`.
 
-The example GeoPackage shipped with this patch is updated to the new schema;
+The bundled example GeoPackage uses the current schema;
 its 5% TN and 2% TP fractions are illustrative, **not** scientifically
 calibrated defaults.
 
@@ -558,7 +558,7 @@ calibrated defaults.
 From the repository root:
 
 ```bash
-basin-bmp-sim examples/east_fork/inputs/config/east_fork_afo_mass_demo.yaml
+basin-bmp-sim examples/east_fork/inputs/config/east_fork_afo_mass_demo.yaml --outputs outputs/afo_mass_example
 ```
 
 The supplied PLET-specific `afo_mass_example_generated.gpkg` contains
@@ -572,8 +572,8 @@ The [statistical-mode example](../examples/east_fork/inputs/config/east_fork_afo
 uses the synthetic statistical parcel package and a **separate**
 `afo_mass_statistical_example.gpkg`. This adds only `afo_field_eligibility`
 and `afo_hydrology` to the four mass-based tables. Its single domain-default
-hydrology row includes annual precipitation and feedlot runoff for direct
-feedlot loading. It intentionally omits `annual_runoff_mm`, because the
+hydrology row includes annual precipitation; feedlot runoff is derived
+internally for direct feedlot loading. It intentionally omits `annual_runoff_mm`, because the
 default Option A does not use runoff to calculate manure-field export. To
 use Option B with this statistical example, supply receiving-field annual
 runoff inputs and configure the positive reference runoff depth.
@@ -581,7 +581,7 @@ runoff inputs and configure the positive reference runoff depth.
 Run the default statistical (Option A) example with:
 
 ```bash
-basin-bmp-sim examples/east_fork/inputs/config/east_fork_afo_mass_statistical_demo.yaml
+basin-bmp-sim examples/east_fork/inputs/config/east_fork_afo_mass_statistical_demo.yaml --outputs outputs/afo_statistical_example
 ```
 
 It explicitly sets `manure_loading.surface_pathway: surface` and partitions

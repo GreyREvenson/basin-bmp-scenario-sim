@@ -1,0 +1,50 @@
+# East Fork example inputs
+
+[Main README](../../readme.md) | [Configuration](../../docs/configuration.md)
+
+All commands below are run from the repository root after `python -m pip install -e .`.
+The example configurations are under `examples/east_fork/inputs/config/`.
+They resolve their input paths relative to their own YAML file. Use an empty or
+new directory for every run; `--outputs` is resolved from the working directory.
+
+## Native examples
+
+```bash
+basin-bmp-sim examples/east_fork/inputs/config/east_fork_ex1dot1_lit_based_load_gen_lit_based_bmp_eff.yaml --outputs outputs/east_fork_statistical
+basin-bmp-sim examples/east_fork/inputs/config/east_fork_ex2dot1_plet_based_load_gen_plet_based_bmp_eff.yaml --outputs outputs/east_fork_plet
+basin-bmp-sim examples/east_fork/inputs/config/east_fork_afo_mass_demo.yaml --outputs outputs/east_fork_afo_mass
+```
+
+| Configuration (filename in `inputs/config/`) | Purpose |
+|---|---|
+| `east_fork_ex1dot1_lit_based_load_gen_lit_based_bmp_eff.yaml` | Statistical, deterministic input values |
+| `east_fork_ex1dot2_lit_based_load_gen_lit_based_bmp_eff.yaml` | Statistical, stochastic input values |
+| `east_fork_ex2dot1_plet_based_load_gen_plet_based_bmp_eff.yaml` | PLET/RUSLE, deterministic inputs |
+| `east_fork_ex2dot2_plet_based_load_gen_plet_based_bmp_eff.yaml` | PLET/RUSLE, semi-stochastic |
+| `east_fork_ex2dot3_plet_based_load_gen_plet_based_bmp_eff.yaml` | PLET/RUSLE, stochastic |
+| `east_fork_afo_demo.yaml` | PLET concentration-increment AFO |
+| `east_fork_afo_mass_demo.yaml` | PLET mass-based AFO |
+| `east_fork_afo_mass_statistical_demo.yaml` | Statistical mass-based AFO |
+
+Fixed inputs do not by themselves make placement deterministic. Inspect the
+YAML stopping conditions, stochastic flags and costs before running. AFO
+locations, animal inventories and manure coefficients are synthetic; see
+[example metadata](../../docs/afo_example_metadata.md). The example input
+files are not a calibrated East Fork assessment.
+
+For a small native smoke run, the Python API allows overriding scenario count
+and BMP count without editing the distributed configuration:
+
+```python
+from basin_bmp_sim.execution.cli import run_from_config
+run_from_config(
+    "examples/east_fork/inputs/config/east_fork_afo_mass_demo.yaml",
+    outputs="outputs/east_fork_smoke", n_scenarios=1, bmp_limit_n=1,
+    n_jobs=1, make_plots=False,
+)
+```
+
+Check `run_manifest.json` for `complete` before using the outputs. Consult the
+[input/output reference](../../docs/input_output_reference.md) for units and
+file meanings. For selected-backend JSON ensembles, point the startup manifest
+at one of these YAML files and follow the [backend guide](../../docs/backend_bmi.md).

@@ -351,7 +351,14 @@ Below the configured `outputs` directory, the model writes:
 - `load_parameters/s{scenario}.parquet` for PLET/RUSLE diagnostics
 - `scenario_metrics/s{scenario}.parquet`
 - `outlet_trajectories/all_scenarios.parquet`
+- `scenario_definitions/s{scenario}.json` (versioned replay)
+- `afo_manure_assignments/s{scenario}.parquet` and `afo_load_components/s{scenario}.parquet` when assignments exist
+- `afo_mass_ledger/s{scenario}.parquet` and `afo_operation_budgets/s{scenario}.parquet` when mass-ledger records exist
+- `afo_manure_bmp_effects/s{scenario}.parquet` when mass-based BMP effect records exist
 - logs and summary plots
+
+The model-neutral selected-backend JSON is a distinct output format; see
+[backend/BMI guide](backend_bmi.md).
 
 ### Distinction between BMP removal and outlet trajectories
 
