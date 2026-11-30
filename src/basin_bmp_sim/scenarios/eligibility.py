@@ -8,7 +8,7 @@ rules in ``eligible_indices`` so both selection modes use the same rules.
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Iterable, Sequence
+from typing import Iterable, Mapping, Sequence
 
 import numpy as np
 
@@ -45,6 +45,7 @@ class BMPEligibilityPool:
         *,
         deterministic_parcels: bool = False,
         deterministic_bmps: bool = False,
+        eligible_cps_by_pid: Mapping[str, Iterable[int]] | None = None,
     ) -> None:
         self.selection_pids = tuple(str(pid) for pid in selection_pids)
         self.bmp_cps = tuple(int(cps) for cps in bmp_cps)
@@ -56,6 +57,8 @@ class BMPEligibilityPool:
             raise ValueError("Parcel IDs and selection probabilities must align")
         self.feedlot_bmp_cps = {int(cps) for cps in feedlot_bmp_cps}
         self.afo_host_pids = {str(pid) for pid in afo_host_pids}
+        self.eligible_cps_by_pid = (None if eligible_cps_by_pid is None else
+                                    {str(pid): frozenset(codes) for pid, codes in eligible_cps_by_pid.items()})
         self.deterministic_parcels = bool(deterministic_parcels)
         self.deterministic_bmps = bool(deterministic_bmps)
         self._deterministic_cps_order = tuple(sorted(set(self.bmp_cps)))
@@ -83,6 +86,7 @@ class BMPEligibilityPool:
         return [
             idx for idx, cps in enumerate(self.bmp_cps)
             if cps not in applied
+            and (self.eligible_cps_by_pid is None or cps in self.eligible_cps_by_pid.get(pid, ()))
             and (cps not in self.feedlot_bmp_cps or pid in self.afo_host_pids)
         ]
 

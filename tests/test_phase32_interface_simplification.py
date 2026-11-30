@@ -15,7 +15,8 @@ from basin_bmp_sim.interfaces.bmi.watershed_model_bmi import WatershedModelBmi
 from basin_bmp_sim.interfaces.exchange_variables import PLACEMENT_OUTPUT_VARIABLES
 from basin_bmp_sim.interfaces.placement_exchange import placement_arrays, placement_from_arrays
 from basin_bmp_sim.scenarios.bmp_designs import BMPDesign
-from basin_bmp_sim.scenarios.generator import PlacementChoice, RealizedBMPPlacement
+from basin_bmp_sim.scenarios.generator import RealizedBMPPlacement
+from basin_bmp_sim.scenarios.placement_selection import PlacementChoice
 
 
 def _packet():

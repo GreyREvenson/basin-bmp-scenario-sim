@@ -1,0 +1,216 @@
+"""Generate physical BMP inventories without any environmental response model.
+
+The strategy is validated once. Each realization owns its RNG and eligibility
+state. The exported inventory is deliberately distinct from a coupled replay.
+"""
+from __future__ import annotations
+
+import logging
+import math
+from types import SimpleNamespace
+
+import numpy as np
+
+from basin_bmp_sim.common.logging import log_scope  # installs Logger.verbose
+from basin_bmp_sim.domain.constants import (
+    CFG_BUFFER_DEPTH_FT, CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS,
+    DEFAULT_BUFFER_DEPTH_FT, OUTPUT_LINEAR_LENGTH,
+)
+from basin_bmp_sim.domain.parcel import _sample_parcel_index
+from basin_bmp_sim.domain.parcel_graph import validate_acyclic_downstream_map
+from basin_bmp_sim.domain.statistics_validation import _validate_numeric_stats
+from basin_bmp_sim.bmp.practice_registry import response_family
+from basin_bmp_sim.scenarios.bmp_designs import sample_bmp_design
+from basin_bmp_sim.scenarios.placement_selection import PhysicalPlacementSelector
+from basin_bmp_sim.scenarios.sampling import (
+    _sample_from_stats, _piecewise_quantile_sample, _trunc_normal,
+)
+
+INVENTORY_SCHEMA_VERSION = 1
+SEED_POLICY = "numpy-seedsequence-spawn-uint64-v1"
+
+
+def _fields(value, required, optional, label):
+    if not isinstance(value, dict) or set(required) - value.keys() or value.keys() - set(required) - set(optional):
+        raise ValueError(f"{label}: missing or unknown fields; required={sorted(required)}, optional={sorted(optional)}")
+    return value
+
+
+def _integer(value, label, low=0, high=None):
+    if type(value) is not int or value < low or (high is not None and value > high):
+        raise ValueError(f"{label}: invalid integer")
+    return value
+
+
+def _number(value, label, *, positive=False):
+    if type(value) not in (int, float) or not math.isfinite(value) or value < 0 or (positive and value == 0):
+        raise ValueError(f"{label}: expected a finite {'positive' if positive else 'nonnegative'} number")
+    return float(value)
+
+
+def _pid(value):
+    if type(value) is int:
+        return str(value)
+    if not isinstance(value, str) or not value.strip() or value != value.strip():
+        raise ValueError("pid must be an integer or nonempty string without surrounding whitespace")
+    return value
+
+
+def _rows(value, label, *, empty=False):
+    if not isinstance(value, list) or (not empty and not value):
+        raise ValueError(f"{label}: expected {'a' if empty else 'a nonempty'} list")
+    return value
+
+
+def _cost_components(value, cps):
+    result = []
+    for row in _rows(value, "cost_components", empty=True):
+        _fields(row, {"unit", "statistics"}, set(), "cost component")
+        unit = row["unit"]
+        if unit not in ("usd/ha", "usd/project", "usd/m"):
+            raise ValueError("cost unit must be usd/ha, usd/project or usd/m")
+        if unit == "usd/m" and response_family(cps) != "grassed":
+            raise ValueError("usd/m requires a grassed practice with a realized design length")
+        raw = row["statistics"]
+        keys = {"value", "mean", "sd", "min", "max"} | {f"p{i}" for i in range(1, 100)}
+        _fields(raw, set(), keys, "cost statistics")
+        stats = {key: _number(val, f"cost {key}") for key, val in raw.items()}
+        _validate_numeric_stats(stats, f"CPS {cps} cost")
+        result.append((unit, stats))
+    return tuple(result)
+
+
+class _PlacementState(SimpleNamespace):
+    _sample_parcel_index = _sample_parcel_index
+    _sample_from_stats = _sample_from_stats
+    _piecewise_quantile_sample = _piecewise_quantile_sample
+    _trunc_normal = _trunc_normal
+
+
+class StandaloneStrategy:
+    """Validated parcel/practice strategy; no pollutant or model inputs required.
+
+    Input schema is documented in docs/standalone_generation.md. A strategy can
+    generate multiple inventories without changing its prepared domain.
+    """
+
+    def __init__(self, config: dict, logger=None):
+        _fields(config, {"schema_version", "base_seed", "n_realizations", "max_placements", "parcels", "practices"},
+                {"budget_usd", "buffer_depth_ft", "deterministic_design"}, "standalone strategy")
+        if _integer(config["schema_version"], "schema_version") != INVENTORY_SCHEMA_VERSION:
+            raise ValueError("Unsupported standalone strategy schema version")
+        self.base_seed = _integer(config["base_seed"], "base_seed", high=2**64-1)
+        self.n_realizations = _integer(config["n_realizations"], "n_realizations", low=1)
+        self.max_placements = _integer(config["max_placements"], "max_placements")
+        self.budget = (_number(config["budget_usd"], "budget_usd") if "budget_usd" in config else None)
+        deterministic = config.get("deterministic_design", False)
+        if type(deterministic) is not bool:
+            raise ValueError("deterministic_design must be boolean")
+        self._cfg = {CFG_BUFFER_DEPTH_FT: _number(config.get("buffer_depth_ft", DEFAULT_BUFFER_DEPTH_FT), "buffer_depth_ft", positive=True),
+                     CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS: deterministic}
+        self.logger = logger or logging.getLogger(__name__)
+        self._cps, weights, self._costs = [], [], {}
+        for row in _rows(config["practices"], "practices"):
+            _fields(row, {"cps", "weight"}, {"cost_components"}, "practice")
+            cps = _integer(row["cps"], "cps", low=1)
+            if cps in self._costs:
+                raise ValueError(f"Duplicate CPS {cps}")
+            self._cps.append(cps)
+            weights.append(_number(row["weight"], "practice weight"))
+            self._costs[cps] = (_cost_components(row["cost_components"], cps) if "cost_components" in row else None)
+        self._bmp_weights = np.array(weights, dtype=float)
+        if not math.isfinite(sum(weights)):
+            raise ValueError("Practice weight sum must be finite")
+        self._ids, self._areas, self._perims, parcel_weights = [], [], [], []
+        self._eligible, downstream = {}, {}
+        wetland = any(response_family(cps) == "wetland" for cps in self._cps)
+        for row in _rows(config["parcels"], "parcels"):
+            _fields(row, {"pid", "area_ha", "perim_m", "weight", "eligible_cps"}, {"downstream_pid"}, "parcel")
+            pid = _pid(row["pid"])
+            if pid in downstream:
+                raise ValueError(f"Duplicate parcel ID {pid}")
+            if wetland and "downstream_pid" not in row:
+                raise ValueError("Wetland designs require explicit downstream_pid for every parcel (null for terminal parcels)")
+            downstream[pid] = None if row.get("downstream_pid") is None else _pid(row["downstream_pid"])
+            self._ids.append(pid)
+            self._areas.append(_number(row["area_ha"], "area_ha", positive=True))
+            self._perims.append(_number(row["perim_m"], "perim_m", positive=True))
+            parcel_weights.append(_number(row["weight"], "parcel weight"))
+            eligible = [_integer(v, "eligible_cps", low=1) for v in _rows(row["eligible_cps"], "eligible_cps", empty=True)]
+            if len(set(eligible)) != len(eligible) or set(eligible) - self._costs.keys():
+                raise ValueError(f"Parcel {pid}: duplicate or unknown eligible CPS")
+            self._eligible[pid] = frozenset(eligible)
+        validate_acyclic_downstream_map(downstream)
+        index = {pid: i for i, pid in enumerate(self._ids)}
+        self._up = [[] for _ in self._ids]
+        for pid, target in downstream.items():
+            if target is not None:
+                self._up[index[target]].append(index[pid])
+        self._parcel_weights = np.array(parcel_weights, dtype=float)
+        if not math.isfinite(sum(parcel_weights)):
+            raise ValueError("Parcel weight sum must be finite")
+        if self.budget is not None:
+            positive_codes = {cps for cps, weight in zip(self._cps, weights) if weight > 0}
+            selectable = {cps for pid, weight in zip(self._ids, parcel_weights) if weight > 0
+                          for cps in self._eligible[pid] if cps in positive_codes}
+            if any(self._costs[cps] is None for cps in selectable):
+                raise ValueError("Budget requires cost_components for every selectable practice")
+
+    def worker_seeds(self):
+        """Stable independent child seeds, in realization order."""
+        return (int(child.generate_state(1, dtype=np.uint64)[0])
+                for child in np.random.SeedSequence(self.base_seed).spawn(self.n_realizations))
+
+    def generate(self, realization_id: int, seed: int) -> dict:
+        """Generate one inventory, with no model response or RNG exchange."""
+        _integer(realization_id, "realization_id", low=1)
+        _integer(seed, "seed", high=2**64-1)
+        physical_seed, cost_seed = np.random.SeedSequence(seed).spawn(2)
+        cost_state = _PlacementState(rng=np.random.default_rng(cost_seed))
+        ctx = _PlacementState(
+            cfg=self._cfg, logger=self.logger, rng=np.random.default_rng(physical_seed),
+            parcel_ids=self._ids, parcel_area_ha=self._areas, parcel_perim_m=self._perims,
+            parcel_up_idxs=self._up, parcel_selection_ids=self._ids,
+            parcel_selection_probs=self._parcel_weights, selection_source_idxs=range(len(self._ids)),
+            bmp_cps=self._cps, bmp_selection_probs=self._bmp_weights,
+        )
+        selector = PhysicalPlacementSelector(ctx, ctx.cfg, eligible_cps_by_pid=self._eligible)
+        placements = []
+        total = 0.0
+        all_costed = True
+        reason = "placement_limit"
+        with log_scope("standalone_inventory", self.logger):
+            for _ in range(self.max_placements):
+                choice = selector.next_placement(ctx)
+                if choice is None:
+                    reason = "eligibility_exhausted"
+                    break
+                design = sample_bmp_design(ctx, choice.parcel_index, choice.cps)
+                components = self._costs[choice.cps]
+                cost = None
+                if components is not None:
+                    quantities = {"usd/ha": design.cost_quantity_ha, "usd/project": 1.0,
+                                  "usd/m": design.record_fields().get(OUTPUT_LINEAR_LENGTH)}
+                    cost = sum((cost_state._sample_from_stats(stats, kind="nonnegative") * quantities[unit]
+                               for unit, stats in components), 0.0)
+                    if not math.isfinite(cost) or not math.isfinite(total + cost):
+                        raise ValueError("Nonfinite realized BMP cost")
+                    if self.budget is not None and total + cost > self.budget:
+                        reason = "budget_limit"
+                        break
+                    total += cost
+                else:
+                    all_costed = False
+                selector.mark_applied(choice)
+                placements.append({
+                    "placement_id": len(placements) + 1, "pid": choice.pid, "cps": choice.cps,
+                    "design": {"family": design.family, "metadata": design.record_fields(),
+                               "cost_quantity_ha": design.cost_quantity_ha,
+                               "treated": [{"pid": self._ids[i], "fraction": fraction}
+                                           for i, fraction in design.treated]},
+                    "cost_usd": cost,
+                })
+        return {"schema_version": INVENTORY_SCHEMA_VERSION, "kind": "bmp_inventory",
+                "realization_id": realization_id, "seed": seed, "stop_reason": reason,
+                "bmp_count": len(placements), "total_cost_usd": total if all_costed else None,
+                "placements": placements}

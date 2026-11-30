@@ -141,3 +141,5 @@ The version in the wheel filename should match the version being reviewed.
   and native diagnostic gaps need additional policy or tests before release.
 
 Hosted CI is not required for the local architecture review.
+
+The standalone inventory unit and integration tests run with `python -m pytest tests/test_standalone_generation.py`. They use synthetic parcel strategies rather than bundled watershed data.

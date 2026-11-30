@@ -4,7 +4,8 @@ Start with the [README](../readme.md) and the [East Fork examples](../examples/e
 
 | Topic | Guide |
 |---|---|
-| Run the model | [Configuration](configuration.md), [example runs](../examples/east_fork/readme.md) |
+| Generate BMP inventories without a model | [Standalone generation and export](standalone_generation.md) |
+| Run the coupled model | [Configuration](configuration.md), [example runs](../examples/east_fork/readme.md) |
 | Scientific model | [Model overview](model_overview.md), [statistical](statistical_mode.md), [PLET/RUSLE](plet_rusle_mode.md), [BMP response and routing](bmp_simulation.md) |
 | Animal feeding operations | [Concentration increment](animal_feeding_operations.md), [mass based](afo_mass_based.md), [example schema](afo_example_geopackage_reference.md), [example provenance](afo_example_metadata.md) |
 | Input and output schemas | [Reference](input_output_reference.md), [distributions](input_distributions.md), [parcel connectivity preparation](create_parcel_up_usgs.md) |

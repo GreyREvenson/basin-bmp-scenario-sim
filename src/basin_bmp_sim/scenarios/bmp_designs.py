@@ -53,8 +53,8 @@ class BMPDesign:
 def sample_bmp_design(ctx: Any, parcel_idx: int, cps: int) -> BMPDesign:
     """Sample one BMP's design, preserving original drawing order and rules.
 
-    This function must be called *after* the BMP efficiency/failure draws.
-    The caller must not pre-generate the entire scenario with the legacy RNG.
+    Coupled execution calls this after efficiency/failure draws to preserve its
+    RNG sequence. Standalone generation has no scientific response draws.
     """
     family = response_family(cps)
     area_field_ha = float(ctx.parcel_area_ha[parcel_idx])

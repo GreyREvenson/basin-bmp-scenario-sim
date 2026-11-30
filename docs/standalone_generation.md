@@ -1,0 +1,100 @@
+# Standalone BMP inventory generation
+
+[Documentation index](index.md) | [Framework architecture](framework_architecture.md)
+
+Generate spatially explicit realizations of individual BMP implementations **without an environmental model**. The generator requires parcel identifiers, physical dimensions, practice eligibility and selection weights, not pollutant inputs, load generation modes, efficiencies, outlets, or a BMI backend.
+
+Use this workflow to study implementation uncertainty alone, generate inventories for independent scientific models, or compare outcomes for the same physical realizations under alternative model structures. A deterministic model can evaluate each inventory; a parameter-perturbed deterministic model or a stochastic model can additionally represent environmental and performance uncertainty. The standalone generator does not evaluate environmental outcomes or assign performance/failure draws.
+
+## Run a strategy
+
+Install the package (`python -m pip install -e .`) and run:
+
+```console
+basin-bmp-generate strategy.yaml output_inventory
+```
+
+Without reinstalling an existing editable checkout, the equivalent invocation is:
+
+```console
+python -m basin_bmp_sim.execution.generate_inventory strategy.yaml output_inventory
+```
+
+Save the following as `strategy.yaml`. All numbers are illustrative, not recommended cost or adoption estimates.
+
+```yaml
+schema_version: 1
+base_seed: 42
+n_realizations: 100
+max_placements: 2
+# Optional hard cost cap; omit if not needed.
+budget_usd: 5000
+buffer_depth_ft: 35
+deterministic_design: false
+practices:
+  - cps: 340
+    weight: 2
+    cost_components:
+      - unit: usd/ha
+        statistics: {min: 50, max: 100}
+  - cps: 412
+    weight: 1
+    cost_components:
+      - unit: usd/m
+        statistics: {value: 12}
+      - unit: usd/project
+        statistics: {value: 100}
+parcels:
+  - pid: "field-A"
+    area_ha: 8.2
+    perim_m: 1200
+    weight: 1
+    eligible_cps: [340, 412]
+  - pid: "field-B"
+    area_ha: 4.1
+    perim_m: 800
+    weight: 2
+    eligible_cps: [340]
+```
+
+### Strategy schema
+
+Required top-level keys: `schema_version` (1), `base_seed` (integer 0 through 2^64-1), `n_realizations` (positive integer), `max_placements` (nonnegative integer), `practices`, `parcels`. Optional keys: `budget_usd` (nonnegative), `buffer_depth_ft` (positive, default 35), `deterministic_design` (boolean, default false). Unknown keys and duplicate YAML keys are rejected. Costs use USD; area and perimeter are in hectares and meters. All numeric quantities must be finite.
+
+Each practice specifies a unique positive integer `cps`, nonnegative relative `weight`, and optional `cost_components`. Each parcel specifies a unique `pid` (string or integer, normalized to string), positive `area_ha` and `perim_m`, nonnegative relative `weight`, and a list `eligible_cps` of distinct configured practice codes. The list may be empty; zero-weight parcels or practices are not sampled. A parcel may host different practices but a parcel/CPS pair cannot be repeated. Parcel and practice list order is part of the strategy for seeded reproducibility. Selection weights are relative sampling weights, **not independent adoption probabilities**.
+
+At each step, draw a parcel among active parcels, then a practice among its remaining eligible practices, renormalizing the respective weights. Consume that pair only when the placement is accepted. The physical design uses the same design algorithms as coupled generation (wetland, grassed waterway, generic in-field). Unknown CPS codes use a generic full-host design, not a practice-specific engineering model. `deterministic_design` fixes the built-in design assumptions but does not disable stochastic placement. Designs are simplified treatment representations, not precise construction footprints.
+
+For wetland CPS 656/657, every parcel must include `downstream_pid` (another listed parcel or `null` for a terminal parcel); this directed graph must be acyclic. Include upstream parcels that cannot host BMPs, so they can still be included in wetland treatment. The design heuristics use the supplied connectivity and areas. For other practices, downstream relationships are optional. Eligibility is explicitly user-owned; no native AFO inventory is needed or inferred. Feedlot-specific physical dimensions and detailed siting constraints are not yet part of this schema.
+
+Costs are optional. A practice's `cost_components` list contains additive components, each with `unit` (`usd/ha`, `usd/project`, or `usd/m` for a grassed practice only) and `statistics`. Use canonical statistics: `value`, `mean` + `sd` (optionally `min` + `max`), or `min` + `max` (optionally percentile keys `p1` through `p99`). Distributions and all supplied rates are validated before simulation; normal draws are truncated to the nonnegative domain. Rates are sampled independently per placement and component. Area rates use the realized cost area, length rates the realized buffer length, and project rates one project. An omitted component list means **unknown cost**, exported as `null`; an explicitly empty list represents zero cost. If any implemented practice has unknown cost, the total is `null`. A budget requires defined costs for every selectable practice.
+
+A realization stops upon reaching `max_placements`, exhausting eligible pairs, or encountering the first placement whose cost would exceed the remaining budget. The rejected placement is not included and the generator does not search for a cheaper substitute. The budget is a hard cap (unlike stop-after-crossing policies in some coupled configurations). This is not a budget optimization or a target-based adaptive strategy. A realization can legitimately contain zero BMPs.
+
+## Output and reproducibility
+
+The output directory must be new or empty. The CLI writes a copy of the exact strategy (`strategy.yaml`), `inventory_1.json`, `inventory_2.json`, etc., and `run_manifest.json`. The manifest records requested/completed realizations, the strategy SHA-256, the seed and stream policies, and a framework/software inventory. It remains `incomplete` if generation fails; use only complete ensembles for analyses requiring all realizations. The software inventory is checked again before marking the run complete; changes made and reversed between checks cannot be detected. No automatic overwrite or resume is supported.
+
+Each inventory has `kind: bmp_inventory`, `schema_version: 1`, `realization_id`, `seed`, `stop_reason` (`placement_limit`, `eligibility_exhausted`, `budget_limit`), `bmp_count`, `total_cost_usd`, and an ordered `placements` array. Each placement has a realization-local `placement_id`, host `pid`, `cps`, `cost_usd`, and `design`. A design includes `family`, practice-specific `metadata`, `cost_quantity_ha` and `treated` (list of parcel IDs and fractions). The treatment list is authoritative; metadata is descriptive. Join parcel IDs to the original GIS layer to obtain geometry. No scientific response, load reduction, failure outcome, or fabricated recovery gain is included. Preserve the source landscape and identifier mapping alongside inventories.
+
+Every realization has its own uint64 child seed derived using NumPy SeedSequence. Within that realization, separate child RNG streams are used for physical selection/design and cost sampling. Changing cost assumptions therefore cannot change physical placement/design draws when budget is absent. A budget can change which placements are accepted. This workflow is independently reproducible and is not intended to reproduce the RNG ordering of coupled execution.
+
+## Python API and independent evaluation
+
+```python
+from basin_bmp_sim.common.io import read_config
+from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
+
+strategy = StandaloneStrategy(read_config("strategy.yaml"))
+for realization_id, seed in enumerate(strategy.worker_seeds(), 1):
+    inventory = strategy.generate(realization_id, seed)
+    # Pass this physical inventory to your own scientific model or export it.
+```
+
+Prepare a strategy from your GIS data using the Python API or by serializing the required attributes to YAML; direct GeoPackage ingestion is not part of this standalone schema. The API validates once and creates fresh stochastic state per realization. The CLI writes one realization at a time rather than keeping the whole ensemble in memory. It currently generates serially.
+
+The physical inventory format is distinct from the annual BMI coupled replay format, which carries model-specific response draws and recovery information. The existing BMI drivers do not directly consume standalone inventories yet. Independent scientific models can consume these inventories through their own adapters; a generalized evaluation interface is subsequent work. Continue using coupled execution when subsequent implementation decisions need modeled feedback.
+
+## Uncertainty interpretation
+
+Placement and physical-design variability may describe aleatory variation conditional on an implementation strategy, epistemic uncertainty about future adoption/design, or both. Cost distributions may similarly represent variability or imperfect knowledge. Assigning a probability distribution does not by itself distinguish the two. Environmental and performance uncertainty are intentionally excluded from physical generation. Evaluating the same inventories with alternative scientific model structures can investigate structural (epistemic) uncertainty. More realizations reduce Monte Carlo estimation error, not necessarily uncertainty about the real system. The standalone workflow does not yet implement nested uncertainty ensembles or formal variance decomposition.

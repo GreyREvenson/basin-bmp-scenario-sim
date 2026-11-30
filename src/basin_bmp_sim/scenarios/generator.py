@@ -16,10 +16,9 @@ from typing import Any, Optional
 
 from basin_bmp_sim.science.afo.feedlot import feedlot_bmp_cost_quantities
 from basin_bmp_sim.bmp.practice_registry import response_family
-from basin_bmp_sim.scenarios.eligibility import BMPEligibilityPool
+from basin_bmp_sim.scenarios.placement_selection import PlacementChoice, PhysicalPlacementSelector
 from basin_bmp_sim.domain.constants import (
     CFG_BMP_FAIL_RATE, CFG_BMP_FAIL_REDUCTION,
-    CFG_DETERMINISTIC_PARCEL_ORDER, CFG_DETERMINISTIC_BMP_TYPE_ORDER,
     DEFAULT_BMP_FAIL_REDUCTION,
     OUTPUT_WETLAND_AREA, OUTPUT_CATCHMENT_RATIO, OUTPUT_IMPACTED_PIDS,
     OUTPUT_BUFFER_AREA, OUTPUT_LINEAR_LENGTH, OUTPUT_PORTION_TREATED,
@@ -27,13 +26,6 @@ from basin_bmp_sim.domain.constants import (
 from basin_bmp_sim.scenarios.bmp_designs import BMPDesign, sample_bmp_design
 
 SCENARIO_SCHEMA_VERSION = 1
-
-
-@dataclass(frozen=True)
-class PlacementChoice:
-    parcel_index: int
-    pid: str
-    cps: int
 
 
 @dataclass(frozen=True)
@@ -150,17 +142,10 @@ class StochasticScenarioGenerator:
 
     def __init__(self, ctx: Any, cfg: dict[str, Any], *,
                  replay: BMPScenario | None = None) -> None:
-        self._pool = BMPEligibilityPool(
-            selection_pids=ctx.parcel_selection_ids,
-            bmp_cps=ctx.bmp_cps,
-            bmp_probabilities=ctx.bmp_selection_probs,
-            feedlot_bmp_cps=ctx.feedlot_bmp_cps,
+        self._selector = PhysicalPlacementSelector(
+            ctx, cfg, feedlot_bmp_cps=ctx.feedlot_bmp_cps,
             afo_host_pids=(op["pid"] for op in (ctx.afo_inputs or {}).get("operations", [])),
-            parcel_probabilities=ctx.parcel_selection_probs,
-            deterministic_parcels=bool(cfg.get(CFG_DETERMINISTIC_PARCEL_ORDER, False)),
-            deterministic_bmps=bool(cfg.get(CFG_DETERMINISTIC_BMP_TYPE_ORDER, False)),
         )
-        self._cursor = 0
         self._replay = replay
         self._replay_cursor = 0
         self._placements: list[RealizedBMPPlacement] = []
@@ -234,14 +219,7 @@ class StochasticScenarioGenerator:
 
     def next_placement(self, ctx: Any) -> Optional[PlacementChoice]:
         """Draw an eligible host and CPS using the existing selection policy."""
-        indices = self._pool.active_selection_indices()
-        if len(indices) == 0:
-            return None
-        selection_index = ctx._sample_parcel_index(eligible_indices=indices)
-        parcel_index = int(ctx.selection_source_idxs[selection_index])
-        pid = str(ctx.parcel_ids[parcel_index])
-        cps, self._cursor = self._pool.select_bmp(pid, ctx.rng, self._cursor)
-        return PlacementChoice(parcel_index=parcel_index, pid=pid, cps=int(cps))
+        return self._selector.next_placement(ctx)
 
     def next_realization(self, ctx: Any) -> RealizedBMPPlacement | None:
         """Generate the next complete *pre-response* BMP design and efficiency."""
@@ -305,7 +283,7 @@ class StochasticScenarioGenerator:
         return placement
 
     def mark_applied(self, placement: PlacementChoice) -> None:
-        self._pool.record_placement(placement.pid, placement.cps)
+        self._selector.mark_applied(placement)
 
     def complete_scenario(self, ctx: Any, scenario_id: int, seed: int) -> BMPScenario:
         if self._replay is not None and self._replay_cursor != len(self._replay.placements):

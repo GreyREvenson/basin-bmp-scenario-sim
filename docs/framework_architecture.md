@@ -5,6 +5,17 @@
 This is the current architecture reference for the current package layout. The historical
 phase notes explain how the design evolved, not the current import API.
 
+## Physical generation and coupled evaluation
+
+[Standalone generation](standalone_generation.md) is an independent execution path. Its
+`StandaloneStrategy` prepares parcel dimensions, connectivity, eligibility, weights and
+optional cost distributions. Both standalone and coupled generation use
+`PhysicalPlacementSelector`, the common eligibility pool, and physical design algorithms.
+Standalone execution has no scientific context, model-dependent efficiency/failure draws,
+BMI exchange or recovery callbacks. Physical and economic sampling use separate RNG streams.
+It exports a physical inventory rather than a coupled replay. Coupled execution retains its
+scientific transaction sequence and RNG order, as described below.
+
 ## Responsibilities and execution flow
 
 ```mermaid

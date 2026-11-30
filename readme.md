@@ -1,10 +1,12 @@
 # BASIN-BMP-SCENARIO-SIMulator
 
-`basin-bmp-scenario-sim` is a probabilistic, basin-scale best management practice (BMP) scenario simulator for evaluating how uncertainty in pollutant generation, BMP placement, BMP effectiveness, BMP cost, and BMP failure affects basin and outlet pollutant-load outcomes.
+`basin-bmp-scenario-sim` generates spatially explicit, stochastic realizations of individual best management practice (BMP) implementations under user-defined management strategies. Inventories can be generated without a scientific model, or BMP implementation can be evaluated through the coupled annual model framework.
+
+**Generate only:** use the [standalone BMP inventory generator](docs/standalone_generation.md) to create ensembles of physical placements and designs with optional costs, without specifying pollutants, efficiencies, or a load-generation mode. These inventories can be evaluated independently with deterministic or stochastic models. The existing coupled scientific implementations and their annual pollutant-load contract are described below.
 
 The model is a Monte Carlo scenario framework for annualized parcel and outlet **loads**. In code and some internal data structures, the evolving parcel-scale quantities updated during BMP application are referred to as **`load_rates`**. In this README, **loads** are treated as the primary scientific and output quantities, while **`load_rates`** refers to the current annualized parcel/pathway pollutant quantities tracked through the scenario engine.
 
-The simulator is **not** a continuous hydrologic or water-quality model. It represents annual pollutant generation and BMP effects at the parcel scale and routes those loads to configured outlets.
+The bundled annual scientific models are **not** continuous hydrologic or water-quality models. It represents annual pollutant generation and BMP effects at the parcel scale and routes those loads to configured outlets.
 
 ## Scientific purpose
 

@@ -18,7 +18,8 @@ from basin_bmp_sim.domain.constants import (
     OUTPUT_LINEAR_LENGTH, OUTPUT_PORTION_TREATED, OUTPUT_WETLAND_AREA,
 )
 from basin_bmp_sim.scenarios.bmp_designs import BMPDesign
-from basin_bmp_sim.scenarios.generator import PlacementChoice, RealizedBMPPlacement
+from basin_bmp_sim.scenarios.generator import RealizedBMPPlacement
+from basin_bmp_sim.scenarios.placement_selection import PlacementChoice
 
 from basin_bmp_sim.interfaces.annual_model_contract import AnnualBMPPlacement, PLACEMENT_FIELDS
 from basin_bmp_sim.interfaces.exchange_variables import PLACEMENT_OUTPUT_VARIABLES, numeric_vector
