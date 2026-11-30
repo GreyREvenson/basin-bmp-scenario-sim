@@ -61,7 +61,7 @@ parcels:
 
 ### Strategy schema
 
-Required top-level keys: `schema_version` (1), `base_seed` (integer 0 through 2^64-1), `n_realizations` (positive integer), `max_placements` (nonnegative integer), `practices`, `parcels`. Optional keys: `budget_usd` (nonnegative), `buffer_depth_ft` (positive, default 35), `deterministic_design` (boolean, default false). Unknown keys and duplicate YAML keys are rejected. Costs use USD; area and perimeter are in hectares and meters. All numeric quantities must be finite.
+Required top-level keys: `schema_version` (1), `base_seed` (integer 0 through 2^64-1), `n_realizations` (positive integer), `max_placements` (nonnegative integer), `practices`, and exactly one of `parcels` or `parcel_source`. Optional keys: `budget_usd` (nonnegative), `buffer_depth_ft` (positive, default 35), `deterministic_design` (boolean, default false). Unknown keys and duplicate YAML keys are rejected. Costs use USD; area and perimeter are in hectares and meters. All numeric quantities must be finite.
 
 Each practice specifies a unique positive integer `cps`, nonnegative relative `weight`, and optional `cost_components` and `design_family`. Each parcel specifies a unique `pid` (string or integer, normalized to string), positive `area_ha` and `perim_m`, nonnegative relative `weight`, and a list `eligible_cps` of distinct configured practice codes. The list may be empty; zero-weight parcels or practices are not sampled. A parcel may host different practices but a parcel/CPS pair cannot be repeated. Parcel and practice list order is part of the strategy for seeded reproducibility. Selection weights are relative sampling weights, **not independent adoption probabilities**.
 
@@ -72,6 +72,10 @@ For any practice using the wetland design family (including default CPS 656/657)
 Costs are optional. A practice's `cost_components` list contains additive components, each with `unit` (`usd/ha`, `usd/project`, or `usd/m` for a grassed practice only) and `statistics`. Use canonical statistics: `value`, `mean` + `sd` (optionally `min` + `max`), or `min` + `max` (optionally percentile keys `p1` through `p99`). Distributions and all supplied rates are validated before simulation; normal draws are truncated to the nonnegative domain. Rates are sampled independently per placement and component. Area rates use the realized cost area, length rates the realized buffer length, and project rates one project. An omitted component list means **unknown cost**, exported as `null`; an explicitly empty list represents zero cost. If any implemented practice has unknown cost, the total is `null`. A budget requires defined costs for every selectable practice.
 
 A realization stops upon reaching `max_placements`, exhausting eligible pairs, or encountering the first placement whose cost would exceed the remaining budget. The rejected placement is not included and the generator does not search for a cheaper substitute. The budget is a hard cap (unlike stop-after-crossing policies in some coupled configurations). This is not a budget optimization or a target-based adaptive strategy. A realization can legitimately contain zero BMPs.
+
+## GeoPackage-backed landscapes and GIS export
+
+For a watershed with many parcels, replace the inline `parcels` list with an explicit GeoPackage source. See the [GIS workflow](gis_workflow.md) for table schemas, eligibility, drainage, projected geometry measurement, output joins and a runnable East Fork example. Attribute-only ingestion needs no additional packages. Geometry measurement requires the optional GIS dependencies.
 
 ## Output and reproducibility
 
@@ -84,18 +88,21 @@ Every realization has its own uint64 child seed derived using NumPy SeedSequence
 ## Python API and independent evaluation
 
 ```python
+from pathlib import Path
 from basin_bmp_sim.common.io import read_config
+from basin_bmp_sim.scenarios.parcel_source import resolve_parcel_source
 from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
 from basin_bmp_sim.domain.inventory import validate_inventory
 
-strategy = StandaloneStrategy(read_config("strategy.yaml"))
+path = Path("strategy.yaml").resolve()
+strategy = StandaloneStrategy(resolve_parcel_source(read_config(path), path.parent))
 for realization_id, seed in enumerate(strategy.worker_seeds(), 1):
     inventory = strategy.generate(realization_id, seed)
     validate_inventory(inventory)  # also enforced by the generator
     # Pass this physical inventory to your own scientific model or export it.
 ```
 
-Prepare a strategy from your GIS data using the Python API or by serializing the required attributes to YAML; direct GeoPackage ingestion is not part of this standalone schema. The API validates once and creates fresh stochastic state per realization. The CLI writes one realization at a time rather than keeping the whole ensemble in memory. It currently generates serially.
+For file-backed strategies, prefer the CLI when provenance and source-change checks are needed. The Python resolver only loads the domain; callers using it directly must keep the database immutable and manage provenance themselves. The API validates once and creates fresh stochastic state per realization. The CLI writes one realization at a time rather than keeping the whole ensemble in memory. It currently generates serially.
 
 The physical inventory format is distinct from the annual BMI coupled replay format, which carries model-specific response draws and recovery information. The coupled BMI drivers do not consume standalone inventories directly; use the [fixed-inventory annual water-quality adapter](bundled_models/independent_inventory.md) to evaluate compatible non-AFO inventories with the bundled scientific models. Independent scientific models can consume these inventories through the [independent evaluation interface and CLI](inventory_evaluation.md), which support arbitrary declared scalar environmental responses. Continue using coupled execution when subsequent implementation decisions need modeled feedback.
 
@@ -105,4 +112,4 @@ Placement and physical-design variability may describe aleatory variation condit
 
 ## Installation boundary
 
-Standalone generation and independent evaluation use the core installation (NumPy, pandas and PyYAML). Install `.[native]` only for the bundled annual watershed models and related geospatial/output tooling. A user evaluator can require additional packages of its own. A standalone design override does not alter native scientific response selection; coupled annual models still use their configured practice definitions. The neutral inventory schema is unchanged.
+Standalone generation (including attribute-only GeoPackage ingestion) and independent evaluation use the core installation (NumPy, pandas and PyYAML). Install `.[native]` for the bundled annual watershed models and related geospatial/output tooling, or install Fiona, Shapely and pyproj separately to measure parcel polygons. A user evaluator can require additional packages of its own. A standalone design override does not alter native scientific response selection; coupled annual models still use their configured practice definitions. The neutral inventory schema is unchanged.

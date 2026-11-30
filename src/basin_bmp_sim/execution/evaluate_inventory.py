@@ -67,6 +67,10 @@ def _inventory_source(root):
         raise ValueError("Inventory file set does not match manifest")
     if _file_content_sha256(root / "strategy.yaml") != manifest.get("strategy_sha256"):
         raise ValueError("Inventory strategy hash mismatch")
+    if "parcel_source" in manifest or "resolved_strategy_sha256" in manifest:
+        digest = manifest.get("resolved_strategy_sha256")
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest) or _file_content_sha256(root / "resolved_strategy.yaml") != digest:
+            raise ValueError("Resolved inventory strategy hash mismatch")
     for name, digest in hashes.items():
         if _file_content_sha256(root / name) != digest:
             raise ValueError(f"Inventory hash mismatch: {name}")

@@ -51,6 +51,8 @@ basin-bmp-evaluate examples/independent/evaluation.yaml outputs/inventories outp
 basin-bmp-evaluate examples/independent/experiment.yaml outputs/inventories outputs/experiment
 ```
 
+For real landscapes, read parcel dimensions, eligibility, weights and drainage directly from a GeoPackage and optionally export normalized GIS join tables. See the [GIS workflow](docs/gis_workflow.md) and runnable East Fork example.
+
 The generator exports a JSON file per physical inventory. The evaluator reads the same inventories for each experiment and produces individual responses, a summary and a run manifest. Use new or empty output directories and check the manifest for `complete`. The tutorial intentionally demonstrates generalizability beyond water quality with a simple treated-area/recharge proxy, **not a calibrated hydrologic model**.
 
 To connect your own model, supply a Python factory returning a callable `evaluate(inventory, rng)`. A deterministic evaluator may ignore the RNG. A stochastic evaluator can sample uncertain parameters or environmental conditions, run an external executable, and report the required numerical responses. See the [model integration guide](docs/inventory_evaluation.md).

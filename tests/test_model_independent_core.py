@@ -50,7 +50,18 @@ e.write_text(yaml.safe_dump({'schema_version': 1, 'evaluation_base_seed': 99,
                  'location_ids': ['basin'], 'temporal_support': 'year', 'paired_baseline': True},
                 {'name': 'treated_area_proxy', 'unit': 'ha', 'spatial_support': 'parcel',
                  'location_ids': ['a'], 'temporal_support': 'snapshot'}]}))
-generate_inventories(s, root / 'inventories')
+import sqlite3
+from contextlib import closing
+cfg = yaml.safe_load(s.read_text())
+with closing(sqlite3.connect(root / 'landscape.gpkg')) as db:
+    db.executescript("CREATE TABLE gpkg_contents(table_name TEXT, data_type TEXT);"
+                     "CREATE TABLE parcels(pid TEXT, area_ha REAL, perim_m REAL);"
+                     "INSERT INTO parcels VALUES ('a', 2, 100);")
+    db.commit()
+cfg.pop('parcels')
+cfg['parcel_source'] = {'path': 'landscape.gpkg', 'default_eligible_cps': [8001]}
+s.write_text(yaml.safe_dump(cfg))
+generate_inventories(s, root / 'inventories', gis_tables=True)
 validate_inventory(json.loads((root / 'inventories/inventory_1.json').read_text()))
 manifest = evaluate_ensemble(e, root / 'inventories', root / 'evaluations')
 assert json.loads(manifest.read_text())['status'] == 'complete'

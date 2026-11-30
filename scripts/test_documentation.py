@@ -77,3 +77,24 @@ def test_example_configuration_is_documented_and_valid(path):
                 "bmp_cost", "animal_operations", "bmp_sel"):
         if cfg.get(key):
             assert Path(cfg[key]).is_file(), f"{path.name}: {key}"
+
+
+def test_east_fork_standalone_geopackage(tmp_path):
+    """Real-data GIS smoke test, intentionally outside the ordinary suite."""
+    import json
+    import yaml
+    pytest.importorskip('fiona')
+    pytest.importorskip('shapely')
+    pytest.importorskip('pyproj')
+    from basin_bmp_sim.execution.generate_inventory import generate_inventories
+
+    output = tmp_path / 'gis_run'
+    path = generate_inventories(ROOT / 'examples/east_fork/standalone_strategy.yaml', output, gis_tables=True)
+    manifest = json.loads(path.read_text(encoding='utf-8'))
+    assert manifest['status'] == 'complete' and manifest['completed_realizations'] == 12
+    resolved = yaml.safe_load((output / 'resolved_strategy.yaml').read_text(encoding='utf-8'))
+    assert len(resolved['parcels']) > 1000
+    assert all(p['area_ha'] > 0 and p['perim_m'] > 0 for p in resolved['parcels'])
+    assert set(manifest['gis_table_sha256']) == {'placements.csv', 'treatments.csv'}
+    assert all(json.loads(p.read_text(encoding='utf-8'))['bmp_count'] == 20
+               for p in output.glob('inventory_*.json'))

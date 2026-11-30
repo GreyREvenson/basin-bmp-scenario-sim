@@ -1,0 +1,162 @@
+"""GIS ingestion and export use synthetic data in temporary directories."""
+from contextlib import closing
+import csv
+import json
+from pathlib import Path
+import sqlite3
+
+import pytest
+import yaml
+
+from basin_bmp_sim.execution.generate_inventory import generate_inventories
+from basin_bmp_sim.execution.evaluate_inventory import _inventory_source
+from basin_bmp_sim.scenarios.parcel_source import resolve_parcel_source
+from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
+
+
+@pytest.fixture
+def source(tmp_path):
+    package = tmp_path / 'landscape.gpkg'
+    with closing(sqlite3.connect(package)) as c:
+        c.executescript('''
+            CREATE TABLE gpkg_contents(table_name TEXT, data_type TEXT);
+            CREATE TABLE parcels(pid TEXT, area_ha REAL, perim_m REAL);
+            INSERT INTO parcels VALUES ('003', 3, 600), ('001', 2, 400), ('002', 4, 800);
+            CREATE TABLE eligibility(pid TEXT, cps INTEGER);
+            INSERT INTO eligibility VALUES ('002', 656), ('001', 340);
+            CREATE TABLE weights(pid TEXT, value REAL);
+            INSERT INTO weights VALUES ('003', 0), ('002', 1), ('001', 1);
+            CREATE TABLE parcel_down(pid TEXT, pid_down TEXT);
+            INSERT INTO parcel_down VALUES ('003', '002'), ('001', '002');
+        ''')
+        c.commit()
+    cfg = {'schema_version': 1, 'base_seed': 42, 'n_realizations': 3, 'max_placements': 2,
+           'practices': [{'cps': 340, 'weight': 1}, {'cps': 656, 'weight': 1, 'design_family': 'wetland'}],
+           'parcel_source': {'path': package.name, 'eligibility_table': 'eligibility',
+                             'weight_table': 'weights', 'downstream_table': 'parcel_down'}}
+    config = tmp_path / 'strategy.yaml'
+    config.write_text(yaml.safe_dump(cfg), encoding='utf-8')
+    return package, config, cfg
+
+
+def test_resolved_domain_and_export(source, tmp_path):
+    package, config, cfg = source
+    original = package.read_bytes()
+    resolved = resolve_parcel_source(cfg, config.parent)
+    assert [p['pid'] for p in resolved['parcels']] == ['001', '002', '003']
+    assert resolved['parcels'][2] == {'pid': '003', 'area_ha': 3, 'perim_m': 600,
+                                       'weight': 0, 'eligible_cps': [], 'downstream_pid': '002'}
+    assert resolved['parcels'][1]['downstream_pid'] is None
+    output = tmp_path / 'run'
+    manifest = json.loads(generate_inventories(config, output, gis_tables=True).read_text())
+    assert manifest['status'] == 'complete'
+    assert manifest['parcel_source']['path'] == str(package)
+    assert set(manifest['gis_table_sha256']) == {'placements.csv', 'treatments.csv'}
+    assert yaml.safe_load((output / 'resolved_strategy.yaml').read_text()) == resolved
+    assert package.read_bytes() == original
+    assert (output / 'strategy.yaml').read_bytes() == config.read_bytes()
+    for i, seed in enumerate(StandaloneStrategy(resolved).worker_seeds(), 1):
+        assert json.loads((output / f'inventory_{i}.json').read_text()) == StandaloneStrategy(resolved).generate(i, seed)
+    with (output / 'placements.csv').open(newline='', encoding='utf-8') as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == 6 and {r['pid'] for r in rows} == {'001', '002'}
+    assert all(r['cost_usd'] == '' for r in rows)
+    with (output / 'treatments.csv').open(newline='', encoding='utf-8') as f:
+        treatments = list(csv.DictReader(f))
+    expected = {(str(i), str(p['placement_id']), p['pid'], t['pid'], t['fraction'])
+                for i in range(1, 4) for p in json.loads((output / f'inventory_{i}.json').read_text())['placements']
+                for t in p['design']['treated']}
+    assert {(r['realization_id'], r['placement_id'], r['host_pid'], r['pid'], float(r['fraction'])) for r in treatments} == expected
+    package.unlink()  # Completed physical inventories need no original database.
+    _inventory_source(output)
+    replay = tmp_path / 'replay'
+    generate_inventories(output / 'resolved_strategy.yaml', replay)
+    assert all((replay / f'inventory_{i}.json').read_bytes() == (output / f'inventory_{i}.json').read_bytes() for i in range(1, 4))
+    (output / 'resolved_strategy.yaml').write_text('altered')
+    with pytest.raises(ValueError, match='Resolved inventory strategy hash mismatch'):
+        _inventory_source(output)
+
+
+@pytest.mark.parametrize('sql,match', [
+    ("INSERT INTO parcels VALUES ('001', 2, 400)", 'Duplicate parcel'),
+    ("INSERT INTO eligibility VALUES ('001', 340)", 'duplicate eligibility'),
+    ("INSERT INTO eligibility VALUES ('unknown', 340)", 'unknown parcel'),
+    ("INSERT INTO eligibility VALUES ('001', 9999)", 'unknown eligible CPS'),
+    ("DELETE FROM weights WHERE pid='003'", 'one weight per parcel'),
+    ("INSERT INTO weights VALUES ('003', 1)", 'duplicate weight'),
+    ("INSERT INTO parcel_down VALUES ('003', '001')", 'duplicate downstream'),
+    ("INSERT INTO parcel_down VALUES ('002', '003')", 'cycle'),
+    ("UPDATE parcel_down SET pid_down='unknown'", 'unknown parcel'),
+    ("UPDATE parcels SET area_ha=0", 'positive'),
+    ("ALTER TABLE parcels RENAME COLUMN perim_m TO other", 'missing columns'),
+])
+def test_invalid_database_rows(source, sql, match):
+    package, config, cfg = source
+    with closing(sqlite3.connect(package)) as c:
+        c.execute(sql)
+        c.commit()
+    with pytest.raises(ValueError, match=match):
+        StandaloneStrategy(resolve_parcel_source(cfg, config.parent))
+
+
+def test_explicit_default_eligibility_and_no_weights(source):
+    _, config, cfg = source
+    cfg['parcel_source'].pop('eligibility_table')
+    cfg['parcel_source'].pop('weight_table')
+    cfg['parcel_source']['default_eligible_cps'] = [340]
+    resolved = resolve_parcel_source(cfg, config.parent)
+    assert all(p['weight'] == 1 and p['eligible_cps'] == [340] for p in resolved['parcels'])
+    cfg['parcel_source'].pop('downstream_table')
+    with pytest.raises(ValueError, match='downstream_pid'):
+        StandaloneStrategy(resolve_parcel_source(cfg, config.parent))
+    cfg['parcel_source']['eligibility_table'] = 'eligibility'
+    with pytest.raises(ValueError, match='exactly one'):
+        resolve_parcel_source(cfg, config.parent)
+
+
+def test_source_overlap_and_active_journal(source, tmp_path):
+    package, config, _ = source
+    with pytest.raises(ValueError, match='overlap'):
+        generate_inventories(config, package)
+    with pytest.raises(ValueError, match='overlap'):
+        generate_inventories(config, Path(str(package) + '-wal'))
+    with closing(sqlite3.connect(package)) as c:
+        c.execute('PRAGMA journal_mode=WAL')
+        c.execute("UPDATE weights SET value=2 WHERE pid='001'")
+        c.commit()
+        with pytest.raises(ValueError, match='active WAL or journal'):
+            generate_inventories(config, tmp_path / 'run')
+    assert not (tmp_path / 'run').exists()
+
+
+def test_mutation_invalidates_completion(source, tmp_path, monkeypatch):
+    package, config, _ = source
+    generate = StandaloneStrategy.generate
+    def changed(self, *args):
+        result = generate(self, *args)
+        with closing(sqlite3.connect(package)) as c:
+            c.execute("UPDATE weights SET value=value+1 WHERE pid='001'")
+            c.commit()
+        return result
+    monkeypatch.setattr(StandaloneStrategy, 'generate', changed)
+    with pytest.raises(ValueError, match='Parcel source changed'):
+        generate_inventories(config, tmp_path / 'run')
+    assert json.loads((tmp_path / 'run/run_manifest.json').read_text())['status'] == 'incomplete'
+
+
+def test_geometry_dimensions_and_fid(tmp_path):
+    fiona = pytest.importorskip('fiona')
+    pytest.importorskip('pyproj')
+    pytest.importorskip('shapely')
+    path = tmp_path / 'geometry.gpkg'
+    # GeoPackage primary key exposed as FID, not a normal property.
+    with fiona.open(path, 'w', driver='GPKG', layer='parcels', crs='EPSG:26917',
+                    schema={'geometry': 'Polygon', 'properties': {}}, FID='pid') as layer:
+        layer.write({'geometry': {'type': 'Polygon', 'coordinates': [[(500000, 4300000),
+                     (500100, 4300000), (500100, 4300100), (500000, 4300100), (500000, 4300000)]]}, 'properties': {}})
+    cfg = {'parcel_source': {'path': path.name, 'geometry_crs': 'EPSG:26917', 'default_eligible_cps': [340]}}
+    row, = resolve_parcel_source(cfg, tmp_path)['parcels']
+    assert row['pid'] == '1' and row['area_ha'] == pytest.approx(1) and row['perim_m'] == pytest.approx(400)
+    cfg['parcel_source']['geometry_crs'] = 'EPSG:4326'
+    with pytest.raises(ValueError, match='projected CRS'):
+        resolve_parcel_source(cfg, tmp_path)

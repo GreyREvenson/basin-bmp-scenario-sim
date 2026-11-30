@@ -7,6 +7,8 @@ Developed for water-quality management, the framework isolates the scientific de
 ```mermaid
 flowchart LR
     S[Strategy YAML or Python mapping] --> G[StandaloneStrategy]
+    GIS[GeoPackage parcel source] --> P[Resolve physical domain]
+    P --> G
     G --> I[Physical inventory contract]
     I --> E[Independent evaluation runner]
     F[Evaluator factory and declared assets] --> E
@@ -20,6 +22,7 @@ flowchart LR
 | Module (under `basin_bmp_sim`) | Responsibility |
 |---|---|
 | `scenarios.standalone` | Prepare strategy, create fresh realization state, generate physical inventory |
+| `scenarios.parcel_source` | Resolve explicit GeoPackage attributes and optional projected geometry into the same inline strategy |
 | `scenarios` and `bmp` | Shared placement eligibility, selection, physical design and practice metadata; coupled-only sampling/response modules also live here |
 | `domain.inventory` | Validate the model-independent physical exchange record |
 | `domain.statistics_validation`, `common` | Numeric validation, distributions, shared I/O and path safety |

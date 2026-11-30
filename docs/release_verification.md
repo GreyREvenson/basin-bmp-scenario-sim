@@ -7,7 +7,7 @@
 Install the core and test tooling with `python -m pip install -e ".[dev]"`. From the repository root:
 
 ```bash
-python -m pytest tests/test_standalone_generation.py tests/test_inventory_evaluation.py tests/test_uncertainty_experiment.py tests/test_model_independent_core.py
+python -m pytest tests/test_standalone_generation.py tests/test_geopackage_generation.py tests/test_inventory_evaluation.py tests/test_uncertainty_experiment.py tests/test_model_independent_core.py
 python -m pytest scripts/test_documentation.py -k independent
 ```
 

@@ -9,6 +9,17 @@ new directory for every run; `--outputs` is resolved from the working directory.
 
 For independent generation and evaluation of identical water-quality BMP inventories with the statistical and PLET/RUSLE formulations, see the [fixed-inventory evaluation guide](../../docs/bundled_models/independent_inventory.md). The configurations below also support the coupled native workflow.
 
+
+## Generate physical BMP inventories without a scientific model
+
+With GIS dependencies installed, run from the repository root:
+
+```console
+basin-bmp-generate examples/east_fork/standalone_strategy.yaml outputs/east_fork_inventory --gis-tables
+```
+
+This uses the existing parcel GeoPackage, geometry, selection weights and drainage links to generate 12 illustrative inventories (up to 20 BMPs each), without initializing a pollutant model. Eligibility for cover crops is assumed across the domain for demonstration, not inferred from land use. See the [GIS workflow](../../docs/gis_workflow.md) for practical eligibility tables, geometry requirements and GIS join instructions.
+
 ## Native examples
 
 ```bash
