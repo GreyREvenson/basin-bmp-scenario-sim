@@ -45,7 +45,7 @@ def initialize_plet_rusle_state(ctx: Any, *, process_methods=None) -> Tuple[np.n
     plet = _sample_parameter_table(ctx, ctx.plet_inputs, parcel_ids, cache_prefix="plet")
     rusle = _sample_parameter_table(ctx, ctx.rusle_inputs, parcel_ids, cache_prefix="rusle")
     concentrations = _sample_concentrations(ctx, ctx.pollutant_concentrations, parcel_ids)
-    groundwater_concentrations = _sample_concentrations(ctx, getattr(ctx, "groundwater_concentrations", None), parcel_ids)
+    groundwater_concentrations = _sample_concentrations(ctx, getattr(ctx, "groundwater_concentrations", None), parcel_ids, process="groundwater_concentrations")
 
     parameters: List[Dict[str, Any]] = []
     load_rates = np.zeros((len(parcel_ids), len(ctx.pollutants)), dtype=float)

@@ -1,6 +1,7 @@
 """Choose manure receiving fields."""
 
 from __future__ import annotations
+from basin_bmp_sim.science.random_streams import scientific_stream
 from typing import Any, Mapping
 import numpy as np
 import pandas as pd
@@ -26,10 +27,11 @@ def _select_manure_fields(ctx: Any, inputs: Mapping[str, Any], eligible_area: Ma
             candidates = sorted(eligible_area, key=lambda p: int(p))
             # In statistical mode the field universe is fixed and prevalidated;
             # truncate unbounded distributions to its physical capacity.
-            n_draw = _draw(
-                ctx, op, "n_fields", minimum=1.,
-                maximum=len(candidates) if inputs.get("mode") == "statistical" else None,
-            )
+            with scientific_stream(ctx, "manure_field_count", op_id):
+                n_draw = _draw(
+                    ctx, op, "n_fields", minimum=1.,
+                    maximum=len(candidates) if inputs.get("mode") == "statistical" else None,
+                )
             if not np.isfinite(n_draw) or n_draw < 1:
                 raise ValueError(f"{op_id}: sampled n_fields must be at least 1")
             n_fields = int(np.floor(n_draw + 0.5))
@@ -38,7 +40,8 @@ def _select_manure_fields(ctx: Any, inputs: Mapping[str, Any], eligible_area: Ma
             chosen = [host] if host in eligible_area else []
             candidates = [p for p in candidates if p != host]
             if op.get("selection", "nearest") == "random":
-                candidate_order = list(ctx.rng.permutation(candidates))
+                with scientific_stream(ctx, "manure_field_selection", op_id):
+                    candidate_order = list(ctx.rng.permutation(candidates))
             else:
                 candidate_order = sorted(candidates, key=lambda p: (geometry[host].distance(geometry[p]), int(p)))
             chosen.extend(candidate_order[:n_fields - len(chosen)])

@@ -235,7 +235,7 @@ def test_plet_initialization_uses_full_hydrologic_parcel_universe(monkeypatch) -
             ]
         return [{} for _ in ids]
 
-    def fake_sample_concentrations(_ctx, table, parcel_ids):
+    def fake_sample_concentrations(_ctx, table, parcel_ids, **kwargs):
         ids = list(parcel_ids)
         if table is ctx.pollutant_concentrations:
             return [{"TSS": 1.0} for _ in ids]

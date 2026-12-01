@@ -1,6 +1,7 @@
 """Feedlot runoff, baseline loads and implementation cost quantities."""
 
 from __future__ import annotations
+from basin_bmp_sim.science.random_streams import scientific_stream, animal_rows
 from typing import Any, Mapping, Sequence
 import numpy as np
 from basin_bmp_sim.domain.constants import (
@@ -89,9 +90,10 @@ def apply_afo_baseline(ctx: Any, state: Any) -> list[dict[str, Any]]:
     # Legacy concentration mode uses each realized animal count for both
     # feedlot concentration and runoff mass. Fixed counts remain deterministic.
     animals = []
-    for animal in inputs["animals"]:
+    for identity, animal in animal_rows(inputs["animals"]):
         realized = dict(animal)
-        realized["count"] = _draw(ctx, animal, "count")
+        with scientific_stream(ctx, "animal_population", *identity):
+            realized["count"] = _draw(ctx, animal, "count")
         animals.append(realized)
     fields = inputs["fields"]
     areas = inputs["area_ha"]
@@ -134,9 +136,10 @@ def apply_afo_baseline(ctx: Any, state: Any) -> list[dict[str, Any]]:
             if key not in manure_increment_rows:
                 raise ValueError(f"Missing manure concentration increment for {cover}/{pol}")
             if key not in drawn_increments:
-                increment = ctx._sample_from_stats(
-                    manure_increment_rows[key]["statistics"], kind="nonnegative"
-                )
+                with scientific_stream(ctx, "manure_concentration", *key):
+                    increment = ctx._sample_from_stats(
+                        manure_increment_rows[key]["statistics"], kind="nonnegative"
+                    )
                 drawn_increments[key] = _finite(
                     increment, f"sampled manure concentration increment {cover}/{pol}"
                 )

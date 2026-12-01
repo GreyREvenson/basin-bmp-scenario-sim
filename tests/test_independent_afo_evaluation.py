@@ -44,6 +44,13 @@ def _payload(mode):
 @pytest.mark.parametrize('feedlot', [True, False])
 def test_fixed_afo_matches_coupled_delivered_reductions(mode, feedlot, tmp_path, monkeypatch):
     shared = _payload(mode)
+    # Scientific equivalence requires identical realized scientific parameters,
+    # not identical draws from intentionally different RNG policies.
+    if mode != 'concentration':
+        for stats in shared['afo_inputs']['excretion_factors'].values():
+            for key, value in stats.items():
+                if 'mean' in value:
+                    stats[key] = {'value': value['mean']}
     if not feedlot:
         shared['feedlot_bmp_cps'] = set()
         shared['afo_inputs'].pop('feedlot_manure_effects', None)

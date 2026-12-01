@@ -6,7 +6,7 @@ from basin_bmp_sim.common.validation import finite
 from basin_bmp_sim.domain.inventory import validate_inventory
 
 
-def implementation_summary(inventories, parcels, practices):
+def implementation_summary(inventories, parcels, practices, features=()):
     """Count each physical inventory once, including zero-implementation parcels.
 
     Treatment frequency means any positive treatment fraction, not a physical
@@ -17,15 +17,26 @@ def implementation_summary(inventories, parcels, practices):
         raise ValueError('Expected nonempty unique inventories')
     eligible = {str(p['pid']): set(p['eligible_cps']) for p in parcels}
     codes = sorted(p['cps'] for p in practices)
+    feature_map = {str(f['feature_id']): (str(f['pid']), set(f['eligible_cps'])) for f in features}
+    feature_counts, feature_pairs = Counter(), Counter()
+    all_pairs = {(pid, cps) for pid, eligible_codes in eligible.items() for cps in eligible_codes}
+    all_pairs.update((pid, cps) for pid, eligible_codes in feature_map.values() for cps in eligible_codes)
     hosts, treated, pairs, practice_counts, stops = Counter(), Counter(), Counter(), defaultdict(list), Counter()
     for inv in inventories:
         validate_inventory(inv)
         inv_hosts, inv_treated, counts = set(), set(), Counter()
+        inv_pairs, inv_features, inv_feature_pairs = set(), set(), set()
         for p in inv['placements']:
             pid, cps = p['pid'], p['cps']
-            if pid not in eligible or cps not in eligible[pid] or cps not in codes:
+            fid = p.get('feature_id')
+            allowed = (pid in eligible and cps in eligible[pid]) if fid is None else (
+                fid in feature_map and feature_map[fid][0] == pid and cps in feature_map[fid][1])
+            if not allowed or cps not in codes:
                 raise ValueError('Placement outside declared parcel/practice eligibility')
-            pairs[pid, cps] += 1
+            inv_pairs.add((pid, cps))
+            if fid is not None:
+                inv_features.add(fid)
+                inv_feature_pairs.add((fid, cps))
             inv_hosts.add(pid)
             counts[cps] += 1
             for t in p['design']['treated']:
@@ -33,6 +44,9 @@ def implementation_summary(inventories, parcels, practices):
                     raise ValueError('Treatment outside declared parcel domain')
                 if t['fraction'] > 0:
                     inv_treated.add(t['pid'])
+        pairs.update(inv_pairs)
+        feature_counts.update(inv_features)
+        feature_pairs.update(inv_feature_pairs)
         hosts.update(inv_hosts)
         treated.update(inv_treated)
         stops[inv['stop_reason']] += 1
@@ -44,7 +58,13 @@ def implementation_summary(inventories, parcels, practices):
                          'treated_count': treated[pid], 'treated_fraction_of_inventories': treated[pid]/n}
                         for pid in sorted(eligible)],
             'eligible_pairs': [{'pid': pid, 'cps': cps, 'count': pairs[pid, cps], 'fraction': pairs[pid, cps]/n}
-                               for pid in sorted(eligible) for cps in sorted(eligible[pid])],
+                               for pid, cps in sorted(all_pairs)],
+            **({'features': [{'feature_id': fid, 'pid': feature_map[fid][0], 'count': feature_counts[fid],
+                             'fraction': feature_counts[fid]/n} for fid in sorted(feature_map)],
+                'feature_pairs': [{'feature_id': fid, 'cps': cps, 'count': feature_pairs[fid, cps],
+                                   'fraction': feature_pairs[fid, cps]/n}
+                                  for fid in sorted(feature_map) for cps in sorted(feature_map[fid][1])]}
+               if feature_map else {}),
             'practices': [{'cps': cps, 'placement_count': statistics(practice_counts[cps]),
                            'inventory_fraction': sum(v > 0 for v in practice_counts[cps])/n} for cps in codes]}
 

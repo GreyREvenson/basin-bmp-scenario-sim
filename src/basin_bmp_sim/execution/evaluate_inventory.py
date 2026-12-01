@@ -123,6 +123,14 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
         if not callable(evaluator):
             raise ValueError("Evaluator factory must return a callable")
         validate_evaluator_metrics(evaluator, metrics)
+        policy = getattr(evaluator, "rng_policy", None)
+        if policy is not None:
+            if not isinstance(policy, str) or not policy:
+                raise ValueError("Evaluator rng_policy must be a nonempty string")
+            if o == 1:
+                manifest["evaluator_rng_policy"] = policy
+        if manifest.get("evaluator_rng_policy") != policy:
+            raise ValueError("Evaluator RNG policy changed across parameter sets")
         for i in ids:
             filename = f"inventory_{i}.json"
             data = (root / filename).read_bytes()

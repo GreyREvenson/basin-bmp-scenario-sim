@@ -24,6 +24,7 @@ from basin_bmp_sim.domain.constants import (
     OUTPUT_BUFFER_AREA, OUTPUT_LINEAR_LENGTH, OUTPUT_PORTION_TREATED,
 )
 from basin_bmp_sim.scenarios.bmp_designs import BMPDesign, sample_bmp_design
+from basin_bmp_sim.science.random_streams import scientific_stream
 
 SCENARIO_SCHEMA_VERSION = 1
 
@@ -132,16 +133,19 @@ def parcel_digest(ctx: Any) -> str:
     return hashlib.sha256(json.dumps(list(map(str, ctx.parcel_ids)), separators=(",", ":")).encode()).hexdigest()
 
 
-def sample_bmp_response(ctx: Any, cps: int) -> tuple[tuple[tuple[tuple[str, float], ...], ...], bool, float]:
+def sample_bmp_response(ctx: Any, cps: int, *, identity=()) -> tuple[tuple[tuple[tuple[str, float], ...], ...], bool, float]:
     """Draw efficiency and failure without selecting or designing a BMP."""
-    maps = [ctx._sample_efficiency_map(cps, pol_idx)
-            for pol_idx in range(len(ctx.pollutants))]
+    maps = []
+    for pol_idx, pol in enumerate(ctx.pollutants):
+        with scientific_stream(ctx, "bmp_efficiency", *identity, str(pol)):
+            maps.append(ctx._sample_efficiency_map(cps, pol_idx))
     failed_flag = False
     scale = 1.0
     fr_cfg = ctx.cfg[CFG_BMP_FAIL_RATE]
     fail_rate = float(fr_cfg if fr_cfg is not None else 0.0)
     if fail_rate > 0.0:
-        failed = int(ctx.rng.choice([0, 1], p=[1.0 - fail_rate, fail_rate]))
+        with scientific_stream(ctx, "bmp_failure", *identity):
+            failed = int(ctx.rng.choice([0, 1], p=[1.0 - fail_rate, fail_rate]))
         if failed == 1:
             red_cfg = ctx.cfg[CFG_BMP_FAIL_REDUCTION]
             reduction = float(red_cfg if red_cfg is not None else DEFAULT_BMP_FAIL_REDUCTION)

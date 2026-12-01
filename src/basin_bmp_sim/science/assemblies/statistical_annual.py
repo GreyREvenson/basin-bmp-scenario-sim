@@ -4,6 +4,7 @@ from typing import Any, Dict, Tuple
 import numpy as np
 from basin_bmp_sim.science.afo.manure import mass_afo_realization
 from basin_bmp_sim.common.distributions import sample_group_key
+from basin_bmp_sim.science.random_streams import scientific_stream
 
 
 def initialize_statistical_baseline(ctx, n_pol, logger):
@@ -22,7 +23,8 @@ def initialize_statistical_baseline(ctx, n_pol, logger):
             row, pid=pid, variable=f"load_rate:{pollutant}:{pathway}"
         )
         if key not in load_rate_cache:
-            load_rate_cache[key] = float(ctx._sample_from_stats(row, kind="load_rate"))
+            with scientific_stream(ctx, "pollutant_generation", *key):
+                load_rate_cache[key] = float(ctx._sample_from_stats(row, kind="load_rate"))
         return load_rate_cache[key]
 
     for i, _pid in enumerate(ctx.parcel_ids):

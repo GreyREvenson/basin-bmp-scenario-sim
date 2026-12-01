@@ -84,7 +84,7 @@ def generate_inventories(strategy_path: str | Path, output_dir: str | Path, *, g
         if gis_tables:
             placements = csv.writer(stack.enter_context((out / "placements.csv").open("x", newline="", encoding="utf-8")))
             treatments = csv.writer(stack.enter_context((out / "treatments.csv").open("x", newline="", encoding="utf-8")))
-            placements.writerow(["realization_id", "placement_id", "pid", "cps", "design_family", "cost_quantity_ha", "cost_usd"])
+            placements.writerow(["realization_id", "placement_id", "pid", "cps", "design_family", "cost_quantity_ha", "cost_usd", "feature_id"])
             treatments.writerow(["realization_id", "placement_id", "host_pid", "cps", "pid", "fraction"])
         for i, seed in enumerate(strategy.worker_seeds(), 1):
             path = out / f"inventory_{i}.json"
@@ -95,7 +95,7 @@ def generate_inventories(strategy_path: str | Path, output_dir: str | Path, *, g
                 for p in inventory["placements"]:
                     design = p["design"]
                     placements.writerow([i, p["placement_id"], p["pid"], p["cps"], design["family"],
-                                         design["cost_quantity_ha"], p["cost_usd"]])
+                                         design["cost_quantity_ha"], p["cost_usd"], p.get("feature_id")])
                     for t in design["treated"]:
                         treatments.writerow([i, p["placement_id"], p["pid"], p["cps"], t["pid"], t["fraction"]])
     if gis_tables:

@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections import defaultdict
 from copy import deepcopy
 import logging
+import numpy as np
 from pathlib import Path
 
 from basin_bmp_sim.bmp.practice_registry import design_family
@@ -24,6 +25,7 @@ from basin_bmp_sim.scenarios.generator import RealizedBMPPlacement, sample_bmp_r
 from basin_bmp_sim.scenarios.placement_selection import PlacementChoice
 from basin_bmp_sim.science.assemblies.annual_model_realization import AnnualModelRealization
 from basin_bmp_sim.science.model_context import ScenarioModelContext
+from basin_bmp_sim.science.random_streams import scientific_stream, POLICY
 from basin_bmp_sim.science.prepared_inputs import PreparedModelInputs
 from basin_bmp_sim.science.routing.outlet_delivery import _accumulate_delivered_bmp_reductions
 
@@ -49,6 +51,22 @@ def _physical_placement(ctx, record, afo_hosts):
         raise ValueError(f'Feedlot inventory placement requires an AFO host parcel: {pid}')
     d = record['design']
     family = design_family(cps)
+    if d['family'] == 'feature':
+        if cps not in ctx.feedlot_bmp_cps:
+            raise ValueError('Annual model supports feature designs only for configured feedlot practices')
+        operations = afo_hosts[pid]
+        if len(operations) != 1:
+            raise ValueError('Feature-specific feedlot evaluation requires exactly one AFO at its host')
+        operation = operations[0]
+        if record['feature_id'] != str(operation['afo_id']):
+            raise ValueError('Feature ID must match configured AFO ID')
+        area = d['metadata'].get('area_ha')
+        if area is None or not np.isclose(area, float(operation['feedlot_area_ha']), rtol=1e-8, atol=1e-9):
+            raise ValueError('Feature area must match configured feedlot area')
+        idx = ctx.pid_to_index[pid]
+        # Native feedlot response targets the complete facility source, not
+        # the parcel's background load. Physical quantities remain untouched.
+        return PlacementChoice(idx, pid, cps), BMPDesign('infield', (), ((idx, 1.),), float(ctx.parcel_area_ha[idx]))
     if d['family'] != family:
         raise ValueError(f'Inventory design family does not match native CPS {cps}')
     try:
@@ -86,17 +104,25 @@ def evaluate_annual_inventory(cfg, shared, inventory, rng, logger, *, feedlot_pr
             ctx.parcel_ids, ctx.parcel_area_ha, ctx.parcel_perim_m, ctx.parcel_up_idxs):
         raise ValueError("Inventory landscape fingerprint does not match the annual model")
     ctx.rng = rng
+    ctx.scientific_seed = int(rng.integers(0, 2**64, dtype=np.uint64))
     _validate_feedlot_practices(ctx.feedlot_bmp_cps,
                                 [] if feedlot_practice_codes is None else feedlot_practice_codes,
                                 ctx.afo_inputs)
-    afo_hosts = {str(op['pid']) for op in (ctx.afo_inputs or {}).get('operations', [])}
+    afo_hosts = defaultdict(list)
+    for op in (ctx.afo_inputs or {}).get('operations', []):
+        afo_hosts[str(op['pid'])].append(op)
+    pairs = [(r['pid'], r['cps']) for r in inventory['placements']]
+    if len(set(pairs)) != len(pairs):
+        raise ValueError('Annual model supports only one placement per host and CPS')
     plans = [_physical_placement(ctx, record, afo_hosts) for record in inventory['placements']]
     model = AnnualModelRealization.initialize(ctx, logger)
     baseline = _outlet_loads(ctx, model.baseline_load_rates)
-    for choice, design in plans:
-        efficiencies, failed, scale = sample_bmp_response(ctx, choice.cps)
+    for record, (choice, design) in zip(inventory["placements"], plans):
+        identity = (choice.pid, choice.cps, "feature", record["feature_id"]) if "feature_id" in record else (choice.pid, choice.cps, "parcel")
+        efficiencies, failed, scale = sample_bmp_response(ctx, choice.cps, identity=identity)
         placement = RealizedBMPPlacement(choice, design, efficiencies, failed, scale)
-        pending = model.apply_placement(placement, inventory['realization_id'])
+        with scientific_stream(ctx, "bmp_recovery", *identity):
+            pending = model.apply_placement(placement, inventory['realization_id'])
         # No economic sampling: complete the scientific accounting transaction.
         # Its internal cost record is discarded, not exposed as an inventory cost.
         model.complete_placement(pending, 0.0)
@@ -139,6 +165,7 @@ def create_evaluator(parameters, input_files):
         return evaluate_annual_inventory(cfg, shared, inventory, rng, logger,
                                          feedlot_practice_codes=feedlot_codes)
 
+    evaluate.rng_policy = POLICY
     evaluate.metric_specs = [
         {"name": f"{p}_export", "unit": "kg/yr", "spatial_support": "outlet",
          "location_ids": list(map(str, shared["outlet_oids"])), "temporal_support": "annual",

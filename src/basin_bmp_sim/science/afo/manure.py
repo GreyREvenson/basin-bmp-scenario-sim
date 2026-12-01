@@ -1,6 +1,7 @@
 """Mass-based manure loading and annual export."""
 
 from __future__ import annotations
+from basin_bmp_sim.science.random_streams import scientific_stream, animal_rows
 from typing import Any, Mapping
 import numpy as np
 from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual_surface_runoff_in
@@ -62,9 +63,10 @@ def mass_afo_realization(
     # Draw animal inventory once per realization; feedlot density and manure
     # production must use the same realized animal counts.
     realized_animals = []
-    for animal in inputs["animals"]:
+    for identity, animal in animal_rows(inputs["animals"]):
         sampled = dict(animal)
-        sampled["count"] = _draw(ctx, animal, "count")
+        with scientific_stream(ctx, "animal_population", *identity):
+            sampled["count"] = _draw(ctx, animal, "count")
         realized_animals.append(sampled)
     footprint = {pid: 0. for pid in pids}
     for op in ops:
@@ -106,22 +108,24 @@ def mass_afo_realization(
         op_id = str(op["afo_id"])
         mgt = management[op_id]
         produced = animal_production(ctx, realized_animals, op_id, excretion_cache=excretion_cache)
-        collection = _draw(ctx, mgt, "collection_fraction", default=1, fraction=True)
-        export_fraction = _draw(ctx, mgt, "export_fraction", default=0, fraction=True)
-        available_full = {
-            "TN": produced["TN"] * (1 - export_fraction)
-            * _draw(ctx, mgt, "n_retention_fraction", default=1, fraction=True),
-            "TP": produced["TP"] * (1 - export_fraction)
-            * _draw(ctx, mgt, "p_retention_fraction", default=1, fraction=True),
-        }
+        with scientific_stream(ctx, "manure_management", op_id):
+            collection = _draw(ctx, mgt, "collection_fraction", default=1, fraction=True)
+            export_fraction = _draw(ctx, mgt, "export_fraction", default=0, fraction=True)
+            available_full = {
+                "TN": produced["TN"] * (1 - export_fraction)
+                * _draw(ctx, mgt, "n_retention_fraction", default=1, fraction=True),
+                "TP": produced["TP"] * (1 - export_fraction)
+                * _draw(ctx, mgt, "p_retention_fraction", default=1, fraction=True),
+            }
         available = {pol: mass * collection for pol, mass in available_full.items()}
         operation_state[op_id] = dict(host_pid=str(op["pid"]),
                                       initial_collection=collection,
                                       current_collection=collection,
                                       available_full=available_full,
                                       sources=[])
-        tn_export_fraction = _draw(ctx, mgt, "tn_surface_export_fraction", fraction=True)
-        tp_export_fraction = _draw(ctx, mgt, "tp_surface_export_fraction", fraction=True)
+        with scientific_stream(ctx, "manure_export", op_id):
+            tn_export_fraction = _draw(ctx, mgt, "tn_surface_export_fraction", fraction=True)
+            tp_export_fraction = _draw(ctx, mgt, "tp_surface_export_fraction", fraction=True)
         adjust_for_runoff = inputs.get("runoff_adjusted_export", False)
         reference_runoff = inputs.get("reference_runoff_mm")
         chosen = by_op[op_id]
@@ -259,12 +263,15 @@ def _hydrology(
             ctx._afo_hydro_cache = cache
         key = id(supplied)
         if key not in cache:
-            cache[key] = (
-                _draw(ctx, supplied, "annual_runoff_mm") if "annual_runoff_mm" in supplied else None,
-                _draw(ctx, supplied, "annual_precip_mm") if "annual_precip_mm" in supplied else None,
-                _draw(ctx, supplied, "rain_days", minimum=1., maximum=366.)
-                if "rain_days" in supplied else None,
-            )
+            source_pid = (min(str(p) for p, row in inputs["hydrology"].items() if row is supplied)
+                          if getattr(ctx, "scientific_seed", None) is not None else pid)
+            with scientific_stream(ctx, "afo_hydrology", source_pid):
+                cache[key] = (
+                    _draw(ctx, supplied, "annual_runoff_mm") if "annual_runoff_mm" in supplied else None,
+                    _draw(ctx, supplied, "annual_precip_mm") if "annual_precip_mm" in supplied else None,
+                    _draw(ctx, supplied, "rain_days", minimum=1., maximum=366.)
+                    if "rain_days" in supplied else None,
+                )
         return cache[key]
     params = state.parameters[idx]
     runoff_mm = plet_annual_surface_runoff_in(params)[3] * 25.4

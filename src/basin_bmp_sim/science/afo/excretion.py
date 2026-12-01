@@ -1,6 +1,7 @@
 """Animal nutrient excretion rates and production inventories."""
 
 from __future__ import annotations
+from basin_bmp_sim.science.random_streams import scientific_stream, animal_rows
 from pathlib import Path
 from typing import Any
 import pandas as pd
@@ -68,13 +69,14 @@ def animal_production(
     if excretion_cache is None:
         excretion_cache = {}
     totals = {"TN": 0.0, "TP": 0.0}
-    for animal in animals:
+    for identity, animal in animal_rows(animals):
         if str(animal["afo_id"]) != op_id:
             continue
         species = _animal_species(animal["species"])
         known = factors.get(species, {})
         number = _draw(ctx, animal, "count")
-        days = _draw(ctx, animal, "animal_days", default=365., maximum=366.)
+        with scientific_stream(ctx, "animal_days", *identity):
+            days = _draw(ctx, animal, "animal_days", default=365., maximum=366.)
         if days > 366:
             raise ValueError(f"{op_id}: animal_days cannot exceed 366")
         realized = {}
@@ -82,17 +84,19 @@ def animal_production(
             kind = "positive" if field == "representative_mass_kg" else "nonnegative"
             stats = animal.get(field)
             if stats is not None:
-                rate = float(ctx._sample_from_stats(stats, kind=kind))
+                with scientific_stream(ctx, "animal_excretion_override", *identity, field):
+                    rate = float(ctx._sample_from_stats(stats, kind=kind))
             else:
                 if field not in known:
                     raise ValueError(f"{op_id}/{species}: missing manure excretion parameter {field}")
                 reference = known[field]
                 key = sample_group_key(reference, pid=repr((op_id, species)), variable=field)
                 if key not in excretion_cache:
-                    excretion_cache[key] = float(ctx._sample_from_stats(
-                        {k: v for k, v in reference.items() if k != "sample_group"},
-                        kind=kind,
-                    ))
+                    with scientific_stream(ctx, "animal_excretion", *key):
+                        excretion_cache[key] = float(ctx._sample_from_stats(
+                            {k: v for k, v in reference.items() if k != "sample_group"},
+                            kind=kind,
+                        ))
                 rate = excretion_cache[key]
             rate = _finite(rate, f"{op_id}/{species}.{field}")
             if field == "representative_mass_kg" and rate <= 0:

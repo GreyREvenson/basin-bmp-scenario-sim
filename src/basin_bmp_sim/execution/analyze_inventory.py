@@ -181,7 +181,7 @@ def analyze_strategies(config_path, output_path):
     for name, inv_dir, ev_dir in sources:
         inv, strategy, hashes, digest = _load_inventory(inv_dir)
         row = {'name': name, 'inventory_dir': str(inv_dir), 'inventory_manifest_sha256': digest,
-               'implementation': implementation_summary(list(inv.values()), strategy['parcels'], strategy['practices'])}
+               'implementation': implementation_summary(list(inv.values()), strategy['parcels'], strategy['practices'], strategy.get('features', ()))}
         verified_inventories.append((inv_dir, (len(inv), hashes, digest)))
         if budget is not None:
             row['implementation_budget'] = decision_summary(list(inv.values()), [], budget)['within_budget']
@@ -205,7 +205,7 @@ def analyze_strategies(config_path, output_path):
             evaluated = [inv[i] for i in sorted({r['realization_id'] for r in results})]
             row.update(evaluation_dir=str(ev_dir), evaluation_manifest_sha256=ev_digest,
                        factory=manifest['factory'], evaluated_inventory_ids=[v['realization_id'] for v in evaluated],
-                       evaluated_implementation=implementation_summary(evaluated, strategy['parcels'], strategy['practices']),
+                       evaluated_implementation=implementation_summary(evaluated, strategy['parcels'], strategy['practices'], strategy.get('features', ())),
                        decisions=decision_summary(results, targets, budget, effectiveness),
                        metrics_schema=[asdict(m) for m in metrics],
                        metrics=summarize_metric_values(results, metrics))

@@ -21,7 +21,7 @@ from basin_bmp_sim.domain.parcel import _sample_parcel_index
 from basin_bmp_sim.domain.parcel_graph import validate_acyclic_downstream_map
 from basin_bmp_sim.domain.statistics_validation import _validate_numeric_stats
 from basin_bmp_sim.bmp.practice_registry import design_family
-from basin_bmp_sim.scenarios.bmp_designs import DESIGN_FAMILIES, sample_bmp_design
+from basin_bmp_sim.scenarios.bmp_designs import DESIGN_FAMILIES, BMPDesign, sample_bmp_design
 from basin_bmp_sim.scenarios.placement_selection import PhysicalPlacementSelector
 from basin_bmp_sim.scenarios.sampling import (
     _sample_from_stats, _piecewise_quantile_sample, _trunc_normal,
@@ -58,8 +58,8 @@ def _cost_components(value, cps, family):
         unit = row["unit"]
         if unit not in ("usd/ha", "usd/project", "usd/m"):
             raise ValueError("cost unit must be usd/ha, usd/project or usd/m")
-        if unit == "usd/m" and family != "grassed":
-            raise ValueError("usd/m requires a grassed practice with a realized design length")
+        if unit == "usd/m" and family not in {"grassed", "feature"}:
+            raise ValueError("usd/m requires a grassed or feature practice with a realized design length")
         raw = row["statistics"]
         keys = {"value", "mean", "sd", "min", "max"} | {f"p{i}" for i in range(1, 100)}
         _fields(raw, set(), keys, "cost statistics")
@@ -85,7 +85,7 @@ class StandaloneStrategy:
 
     def __init__(self, config: dict, logger=None):
         _fields(config, {"schema_version", "base_seed", "n_realizations", "max_placements", "parcels", "practices"},
-                {"budget_usd", "buffer_depth_ft", "deterministic_design", "complete_landscape"}, "standalone strategy")
+                {"budget_usd", "buffer_depth_ft", "deterministic_design", "complete_landscape", "features"}, "standalone strategy")
         if _integer(config["schema_version"], "schema_version") != INVENTORY_SCHEMA_VERSION:
             raise ValueError("Unsupported standalone strategy schema version")
         self.base_seed = _integer(config["base_seed"], "base_seed", high=2**64-1)
@@ -105,7 +105,7 @@ class StandaloneStrategy:
             if cps in self._costs:
                 raise ValueError(f"Duplicate CPS {cps}")
             family = row.get("design_family", design_family(cps))
-            if not isinstance(family, str) or family not in DESIGN_FAMILIES:
+            if not isinstance(family, str) or family not in DESIGN_FAMILIES | {"feature"}:
                 raise ValueError(f"CPS {cps}: unknown physical design_family {family!r}")
             self._families[cps] = family
             self._cps.append(cps)
@@ -132,6 +132,8 @@ class StandaloneStrategy:
             eligible = [_integer(v, "eligible_cps", low=1) for v in _rows(row["eligible_cps"], "eligible_cps", empty=True)]
             if len(set(eligible)) != len(eligible) or set(eligible) - self._costs.keys():
                 raise ValueError(f"Parcel {pid}: duplicate or unknown eligible CPS")
+            if any(self._families[c] == "feature" for c in eligible):
+                raise ValueError("Feature practices must be eligible on features, not parcels")
             self._eligible[pid] = frozenset(eligible)
         self.complete_landscape = config.get("complete_landscape", False)
         if type(self.complete_landscape) is not bool:
@@ -145,6 +147,28 @@ class StandaloneStrategy:
         for pid, target in downstream.items():
             if target is not None:
                 self._up[index[target]].append(index[pid])
+        # Selection units are separate from the hydrologic parcel universe.
+        # Features use their own IDs/weights, but retain their host parcel ID.
+        self._features = []
+        feature_ids = set()
+        for row in _rows(config.get("features", []), "features", empty=True):
+            _fields(row, {"feature_id", "pid", "weight", "eligible_cps"}, {"area_ha", "length_m"}, "feature")
+            fid, pid = _pid(row["feature_id"]), _pid(row["pid"])
+            if fid in feature_ids or pid not in index:
+                raise ValueError("Duplicate feature ID or unknown feature host parcel")
+            feature_ids.add(fid)
+            dims = {k: _number(row[k], k, positive=True) for k in ("area_ha", "length_m") if k in row}
+            if not dims or dims.get("area_ha", 0.) > self._areas[index[pid]] + 1e-9:
+                raise ValueError("Feature requires positive dimensions within host area")
+            codes = [_integer(c, "feature eligible_cps", low=1) for c in _rows(row["eligible_cps"], "feature eligible_cps", empty=True)]
+            if len(set(codes)) != len(codes) or any(self._families.get(c) != "feature" for c in codes):
+                raise ValueError("Feature eligibility requires unique feature design practices")
+            for c in codes:
+                for unit, _ in self._costs[c] or ():
+                    if (unit == "usd/ha" and "area_ha" not in dims) or (unit == "usd/m" and "length_m" not in dims):
+                        raise ValueError("Feature cost requires the corresponding physical dimension")
+            self._features.append((fid, index[pid], dims, frozenset(codes)))
+            parcel_weights.append(_number(row["weight"], "feature weight"))
         self._parcel_weights = np.array(parcel_weights, dtype=float)
         if not math.isfinite(sum(parcel_weights)):
             raise ValueError("Parcel weight sum must be finite")
@@ -152,6 +176,8 @@ class StandaloneStrategy:
             positive_codes = {cps for cps, weight in zip(self._cps, weights) if weight > 0}
             selectable = {cps for pid, weight in zip(self._ids, parcel_weights) if weight > 0
                           for cps in self._eligible[pid] if cps in positive_codes}
+            selectable.update(c for j, (_, _, _, codes) in enumerate(self._features, len(self._ids))
+                              if parcel_weights[j] > 0 for c in codes if c in positive_codes)
             if any(self._costs[cps] is None for cps in selectable):
                 raise ValueError("Budget requires cost_components for every selectable practice")
 
@@ -173,23 +199,40 @@ class StandaloneStrategy:
             parcel_selection_probs=self._parcel_weights, selection_source_idxs=range(len(self._ids)),
             bmp_cps=self._cps, bmp_selection_probs=self._bmp_weights,
         )
-        selector = PhysicalPlacementSelector(ctx, ctx.cfg, eligible_cps_by_pid=self._eligible)
+        # Use the shared parcel-first selector over physical implementation sites.
+        # With no features this is exactly the original selection universe.
+        selection = ctx
+        eligible = self._eligible
+        if self._features:
+            site_ids = [str(i) for i in range(len(self._ids) + len(self._features))]
+            eligible = {site_ids[i]: self._eligible[pid] for i, pid in enumerate(self._ids)}
+            eligible.update({site_ids[i]: f[3] for i, f in enumerate(self._features, len(self._ids))})
+            selection = _PlacementState(**vars(ctx))
+            selection.parcel_ids = selection.parcel_selection_ids = site_ids
+            selection.selection_source_idxs = range(len(site_ids))
+        selector = PhysicalPlacementSelector(selection, ctx.cfg, eligible_cps_by_pid=eligible)
         placements = []
         total = 0.0
         all_costed = True
         reason = "placement_limit"
         with log_scope("standalone_inventory", self.logger):
             for _ in range(self.max_placements):
-                choice = selector.next_placement(ctx)
+                choice = selector.next_placement(selection)
                 if choice is None:
                     reason = "eligibility_exhausted"
                     break
-                design = sample_bmp_design(ctx, choice.parcel_index, choice.cps, family=self._families[choice.cps])
+                feature_id = None
+                host = choice.parcel_index
+                if host >= len(self._ids):
+                    feature_id, host, dimensions, _ = self._features[host - len(self._ids)]
+                    design = BMPDesign("feature", tuple(dimensions.items()), (), dimensions.get("area_ha", 0.))
+                else:
+                    design = sample_bmp_design(ctx, host, choice.cps, family=self._families[choice.cps])
                 components = self._costs[choice.cps]
                 cost = None
                 if components is not None:
                     quantities = {"usd/ha": design.cost_quantity_ha, "usd/project": 1.0,
-                                  "usd/m": design.record_fields().get(OUTPUT_LINEAR_LENGTH)}
+                                  "usd/m": design.record_fields().get("length_m" if feature_id is not None else OUTPUT_LINEAR_LENGTH)}
                     cost = sum((cost_state._sample_from_stats(stats, kind="nonnegative") * quantities[unit]
                                for unit, stats in components), 0.0)
                     if not math.isfinite(cost) or not math.isfinite(total + cost):
@@ -201,11 +244,12 @@ class StandaloneStrategy:
                 else:
                     all_costed = False
                 validate_design_dimensions(design.family, design.record_fields(), design.cost_quantity_ha,
-                                           choice.parcel_index, design.treated, self._ids,
+                                           host, design.treated, self._ids,
                                            self._areas, self._perims, self._up)
                 selector.mark_applied(choice)
                 placements.append({
-                    "placement_id": len(placements) + 1, "pid": choice.pid, "cps": choice.cps,
+                    "placement_id": len(placements) + 1, "pid": self._ids[host], "cps": choice.cps,
+                    **({"feature_id": feature_id} if feature_id is not None else {}),
                     "design": {"family": design.family, "metadata": design.record_fields(),
                                "cost_quantity_ha": design.cost_quantity_ha,
                                "treated": [{"pid": self._ids[i], "fraction": fraction}

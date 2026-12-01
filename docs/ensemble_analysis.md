@@ -66,6 +66,8 @@ The metric names and locations above are illustrative; use the exact declaration
 - `eligible_pairs`: every declared eligible parcel/practice pair, including zero observed occurrences. `fraction` is the fraction of inventories containing that pair; a zero selection weight can still make an eligible pair unselectable.
 - `practices`: the distribution of counts of individual placements per inventory and the fraction of inventories with at least one placement of that practice.
 
+For feature-backed strategies, `features` and `feature_pairs` summarize occurrence by feature and feature/practice respectively, including eligible features with zero installations. Multiple installations at the same parcel/CPS count once in its occurrence frequency, but every physical installation contributes to the practice placement-count distribution and costs. Feature installations alone do not imply parcel treatment.
+
 The treatment occurrence probability is not the fraction of a parcel's area treated, a union of overlapping BMP footprints, or a modeled pollutant reduction. These are empirical frequencies conditional on the specified strategy, not independently calibrated adoption probabilities. The rows can be exported for a GIS join, for example:
 
 ```python

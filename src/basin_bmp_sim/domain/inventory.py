@@ -34,12 +34,16 @@ def validate_inventory(inventory: dict) -> None:
     placements = list_value(inventory["placements"], "placements")
     if integer(inventory["bmp_count"], "bmp_count") != len(placements):
         raise ValueError("bmp_count does not match placements")
-    pairs, costs = set(), []
+    pairs, costs, features = set(), [], {}
     for index, placement in enumerate(placements, 1):
-        fields(placement, {"placement_id", "pid", "cps", "cost_usd", "design"}, set(), "placement")
+        fields(placement, {"placement_id", "pid", "cps", "cost_usd", "design"}, {"feature_id"}, "placement")
         if integer(placement["placement_id"], "placement_id", 1) != index:
             raise ValueError("placement_id must follow inventory order")
         pair = (text(placement["pid"], "pid"), integer(placement["cps"], "cps", 1))
+        feature_id = placement.get("feature_id")
+        if "feature_id" in placement:
+            text(feature_id, "feature_id")
+        pair += (feature_id,)
         if pair in pairs:
             raise ValueError("Duplicate parcel/CPS placement")
         pairs.add(pair)
@@ -58,7 +62,13 @@ def validate_inventory(inventory: dict) -> None:
             if pid in seen or fraction > 1:
                 raise ValueError("Duplicate treated parcel or fraction outside [0, 1]")
             seen.add(pid)
+        if (design["family"] == "feature") != (feature_id is not None):
+            raise ValueError("Feature designs require feature_id and vice versa")
         validate_builtin_design(placement["pid"], design)
+        if feature_id is not None:
+            signature = (placement["pid"], design["metadata"])
+            if features.setdefault(feature_id, signature) != signature:
+                raise ValueError("Feature identity must have consistent host and dimensions")
     total = inventory["total_cost_usd"]
     if any(cost is None for cost in costs):
         if total is not None:
@@ -76,6 +86,13 @@ def validate_inventory(inventory: dict) -> None:
 def validate_builtin_design(host_pid, design):
     """Shared local invariants for generated and imported built-in designs."""
     family = design["family"]
+    if family == "feature":
+        meta = fields(design["metadata"], set(), {"area_ha", "length_m"}, "feature dimensions")
+        if not meta or any(finite(value, key, nonnegative=True) <= 0 for key, value in meta.items()):
+            raise ValueError("Feature requires positive area_ha and/or length_m")
+        if design["treated"] or not math.isclose(design["cost_quantity_ha"], meta.get("area_ha", 0.), rel_tol=1e-8, abs_tol=1e-9):
+            raise ValueError("Feature design must not imply parcel treatment; area cost quantity must match feature area")
+        return
     if family not in {"infield", "grassed", "wetland"}:
         return
     treated, meta, quantity = design["treated"], design["metadata"], design["cost_quantity_ha"]

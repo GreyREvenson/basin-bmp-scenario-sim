@@ -8,6 +8,7 @@ from basin_bmp_sim.domain.constants import (
     PLET_DERIVED_PARAMETERS as _PLET_DERIVED_PARAMETERS,
 )
 from basin_bmp_sim.common.distributions import sample_group_key, stats_from_row
+from basin_bmp_sim.science.random_streams import scientific_stream
 from basin_bmp_sim.science.plet_rows import _rows_for_pid
 from basin_bmp_sim.domain.parameter_validation import sampling_kind_for_parameter
 from basin_bmp_sim.science.plet_classification import (
@@ -100,17 +101,16 @@ def _sample_parameter_table(
                             f"No value or statistics supplied for {cache_prefix} "
                             f"parameter '{parameter}'"
                         )
-                    cache[cache_key] = _sample_stats(
-                        ctx,
-                        stats,
-                        kind=sampling_kind_for_parameter(parameter),
-                    )
+                    with scientific_stream(ctx, "environmental_parameters", *cache_key):
+                        cache[cache_key] = _sample_stats(
+                            ctx, stats, kind=sampling_kind_for_parameter(parameter),
+                        )
             values[parameter] = cache[cache_key]
         sampled.append(values)
     return sampled
 
 
-def _sample_concentrations(ctx: Any, table: Optional[pd.DataFrame], parcel_ids: Sequence[str]) -> List[Dict[str, float]]:
+def _sample_concentrations(ctx: Any, table: Optional[pd.DataFrame], parcel_ids: Sequence[str], *, process="surface_concentrations") -> List[Dict[str, float]]:
     """Build sampled concentration dictionaries for each parcel.
 
     Parameters
@@ -157,7 +157,8 @@ def _sample_concentrations(ctx: Any, table: Optional[pd.DataFrame], parcel_ids: 
                 )
                 if not stats:
                     raise ValueError(f"No concentration value or statistics supplied for {pid}/{pollutant}")
-                cache[key] = _sample_stats(ctx, stats, kind="nonnegative")
+                with scientific_stream(ctx, process, *key):
+                    cache[key] = _sample_stats(ctx, stats, kind="nonnegative")
             values[pollutant] = cache[key]
         sampled.append(values)
     return sampled
@@ -254,8 +255,9 @@ def _sample_plet_hydrology(
         )
         cache_key = (variable_key, group_key)
         if cache_key not in cache:
-            cache[cache_key] = _sample_stats(
-                ctx, stats, kind=sampling_kind_for_parameter(parameter)
-            )
+            with scientific_stream(ctx, "hydrology", *cache_key):
+                cache[cache_key] = _sample_stats(
+                    ctx, stats, kind=sampling_kind_for_parameter(parameter)
+                )
         values[parameter] = float(cache[cache_key])
     return values
