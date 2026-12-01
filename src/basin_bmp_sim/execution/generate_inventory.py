@@ -12,7 +12,7 @@ import yaml
 
 from basin_bmp_sim.common.io import _UniqueConfigLoader
 from basin_bmp_sim.common.json_io import write_json
-from basin_bmp_sim.common.paths import validate_output_paths
+from basin_bmp_sim.common.paths import replace_with_windows_retry, validate_output_paths
 from basin_bmp_sim.execution.input_provenance import (
     _file_content_sha256, _require_stable_database, scientific_software_manifest, sqlite_companions,
 )
@@ -120,7 +120,7 @@ def generate_inventories(strategy_path: str | Path, output_dir: str | Path, *, g
         record["gis_table_sha256"] = gis_hashes
     tmp = out / "run_manifest.json.tmp"
     write_json(tmp, record)
-    tmp.replace(manifest)
+    replace_with_windows_retry(tmp, manifest)
     return manifest
 
 

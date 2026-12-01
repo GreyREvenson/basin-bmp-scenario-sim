@@ -21,6 +21,7 @@ from typing import Any
 
 import numpy as np
 
+from basin_bmp_sim.common.paths import replace_with_windows_retry
 from basin_bmp_sim.execution.backend_selection import BackendSelection, EnsemblePlan
 from basin_bmp_sim.execution.ensemble_runner import run_backend_ensemble
 from basin_bmp_sim.interfaces.bmi.public_contract import verify_public_contract
@@ -88,7 +89,7 @@ def _atomic_report(path: Path, report: dict[str, Any]) -> None:
             json.dump(report, file, indent=2, sort_keys=True, allow_nan=False)
             file.write("\n")
             file.flush()
-        temporary.replace(path)
+        replace_with_windows_retry(temporary, path)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)

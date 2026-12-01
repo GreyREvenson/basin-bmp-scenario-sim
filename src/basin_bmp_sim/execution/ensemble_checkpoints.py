@@ -16,9 +16,9 @@ import multiprocessing
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
-from time import sleep
 from typing import Any
 
+from basin_bmp_sim.common.paths import replace_with_windows_retry
 from basin_bmp_sim.interfaces.component_bootstrap import ComponentStartup
 from basin_bmp_sim.execution.input_provenance import (
     scientific_input_manifest, scientific_software_manifest, _file_content_sha256,
@@ -74,23 +74,6 @@ def _fingerprint_input(selection, root: ComponentStartup) -> dict[str, Any]:
     }
 
 
-def _replace_with_windows_retry(source: Path, destination: Path) -> None:
-    """Atomically publish, retrying bounded Windows sharing/access conflicts.
-
-    Windows may transiently deny replacement while another process scans or
-    reads the destination. Never delete the old file to force replacement:
-    that would sacrifice atomic publication. Other OS errors are propagated.
-    """
-    for attempt in range(7):
-        try:
-            source.replace(destination)
-            return
-        except PermissionError as exc:
-            if getattr(exc, "winerror", None) not in (5, 32) or attempt == 6:
-                raise
-            sleep(0.05 * 2 ** attempt)
-
-
 def _publish_result(source: Path, destination: Path) -> None:
     """Avoid replacing an already identical result during a completed resume."""
     try:
@@ -100,7 +83,7 @@ def _publish_result(source: Path, destination: Path) -> None:
         # An exclusively opened destination may itself prevent comparison;
         # attempt normal atomic publication, with bounded Windows retries.
         pass
-    _replace_with_windows_retry(source, destination)
+    replace_with_windows_retry(source, destination)
 
 
 def _atomic_json(path: Path, value: Any) -> None:
@@ -115,7 +98,7 @@ def _atomic_json(path: Path, value: Any) -> None:
             file.write("\n")
             file.flush()
             os.fsync(file.fileno())
-        _replace_with_windows_retry(temporary, path)
+        replace_with_windows_retry(temporary, path)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)

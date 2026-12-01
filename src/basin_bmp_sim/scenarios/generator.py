@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Optional
 
+from basin_bmp_sim.common.paths import replace_with_windows_retry
 from basin_bmp_sim.science.afo.feedlot import feedlot_bmp_cost_quantities
 from basin_bmp_sim.bmp.practice_registry import design_family
 from basin_bmp_sim.scenarios.placement_selection import PlacementChoice, PhysicalPlacementSelector
@@ -122,7 +123,7 @@ class BMPScenario:
         # Save atomically and without numpy or private model-state objects.
         tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_text(json.dumps(self.to_dict(), indent=2, allow_nan=False) + "\n", encoding="utf-8")
-        tmp.replace(path)
+        replace_with_windows_retry(tmp, path)
 
     @classmethod
     def load(cls, path: str | Path) -> "BMPScenario":

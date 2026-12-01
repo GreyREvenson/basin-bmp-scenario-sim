@@ -22,7 +22,7 @@ from basin_bmp_sim.analysis import streaming_summary
 from basin_bmp_sim.analysis.uncertainty_experiment import parse_targets
 from basin_bmp_sim.common.io import _UniqueConfigLoader
 from basin_bmp_sim.common.json_io import decode_json
-from basin_bmp_sim.common.paths import validate_output_paths
+from basin_bmp_sim.common.paths import replace_with_windows_retry, validate_output_paths
 from basin_bmp_sim.common.validation import fields, finite, integer, text
 from basin_bmp_sim.execution.evaluate_inventory import _snapshot_assets
 from basin_bmp_sim.execution.analyze_inventory import _objective
@@ -126,7 +126,7 @@ def _publish_bytes(path, raw):
         f.write(raw)
         f.flush()
         os.fsync(f.fileno())
-    tmp.replace(path)
+    replace_with_windows_retry(tmp, path)
 
 
 def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='compact',

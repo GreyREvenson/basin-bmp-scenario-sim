@@ -1,5 +1,6 @@
 """Model-independent filesystem path protection."""
 from pathlib import Path
+from time import sleep
 
 
 def _resolved(path) -> Path:
@@ -20,3 +21,20 @@ def validate_output_paths(outputs, inputs) -> None:
         for other in protected + destinations[:index]:
             if _overlap(path, other):
                 raise ValueError(f"Output paths must not overwrite or overlap inputs or other outputs: {path} and {other}")
+
+
+def replace_with_windows_retry(source: Path, destination: Path) -> None:
+    """Atomically publish, retrying bounded Windows sharing/access conflicts.
+
+    Windows may transiently deny replacement while another process scans or
+    reads the destination. Never delete the old file to force replacement:
+    that would sacrifice atomic publication. Other OS errors are propagated.
+    """
+    for attempt in range(7):
+        try:
+            source.replace(destination)
+            return
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) not in (5, 32) or attempt == 6:
+                raise
+            sleep(0.05 * 2 ** attempt)

@@ -18,6 +18,7 @@ from typing import Any
 
 import numpy as np
 
+from basin_bmp_sim.common.paths import replace_with_windows_retry
 from basin_bmp_sim.analysis.ensemble_analysis import (
     DecisionSupportConfig, _validated_rows, analyze_ensemble,
 )
@@ -307,7 +308,7 @@ def _atomic_text(path: Path, value: str) -> None:
             file.write(value)
             file.flush()
             os.fsync(file.fileno())
-        temporary.replace(path)
+        replace_with_windows_retry(temporary, path)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)

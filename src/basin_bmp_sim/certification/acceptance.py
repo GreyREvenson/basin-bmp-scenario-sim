@@ -14,6 +14,7 @@ from typing import Any
 
 import numpy as np
 
+from basin_bmp_sim.common.paths import replace_with_windows_retry
 from basin_bmp_sim.execution.backend_selection import BackendSelection, build_selected_coupler
 from basin_bmp_sim.execution.bmi_coupling import get_bmi_value, validate_annual_model_bmi
 from basin_bmp_sim.interfaces.bmi.public_contract import verify_component, verify_public_contract
@@ -147,7 +148,7 @@ def main() -> None:
     tmp = target.with_name(target.name + ".tmp")
     try:
         tmp.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-        tmp.replace(target)
+        replace_with_windows_retry(tmp, target)
     finally:
         tmp.unlink(missing_ok=True)
     print(target)

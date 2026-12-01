@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from basin_bmp_sim.common import paths
 from basin_bmp_sim.execution import ensemble_checkpoints as checkpoints
 
 
@@ -57,7 +58,7 @@ def test_retry_transient_windows_replacement_failure(tmp_path, monkeypatch, wine
         return original_replace(self, target)
 
     monkeypatch.setattr(Path, "replace", flaky_replace)
-    monkeypatch.setattr(checkpoints, "sleep", delays.append)
+    monkeypatch.setattr(paths, "sleep", delays.append)
     _publish(destination)
     assert len(calls) == 3
     assert delays == [0.05, 0.1]
@@ -76,7 +77,7 @@ def test_persistent_windows_denial_preserves_existing_result(tmp_path, monkeypat
         raise _windows_permission_error()
 
     monkeypatch.setattr(Path, "replace", always_denied)
-    monkeypatch.setattr(checkpoints, "sleep", delays.append)
+    monkeypatch.setattr(paths, "sleep", delays.append)
     with pytest.raises(PermissionError, match="Access is denied"):
         _publish(destination)
     assert len(calls) == 7
@@ -95,7 +96,7 @@ def test_non_windows_permission_denial_is_not_retried(tmp_path, monkeypatch):
         raise PermissionError("ordinary permission denial")
 
     monkeypatch.setattr(Path, "replace", denied)
-    monkeypatch.setattr(checkpoints, "sleep", lambda _: pytest.fail("Must not retry"))
+    monkeypatch.setattr(paths, "sleep", lambda _: pytest.fail("Must not retry"))
     with pytest.raises(PermissionError, match="ordinary permission denial"):
         _publish(destination)
     assert len(calls) == 1
@@ -107,7 +108,7 @@ def test_checkpoint_metadata_publication_retries_windows_denial(tmp_path, monkey
     destination = tmp_path / "run.json"
     original_replace = Path.replace
     calls = []
-    monkeypatch.setattr(checkpoints, "sleep", lambda _: None)
+    monkeypatch.setattr(paths, "sleep", lambda _: None)
 
     def flaky_replace(self, target):
         calls.append(target)

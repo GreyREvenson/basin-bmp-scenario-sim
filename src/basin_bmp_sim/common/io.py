@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 import pandas as pd
 import yaml
 
+from basin_bmp_sim.common.paths import replace_with_windows_retry
+
 
 class MissingInputTableError(ValueError):
     """Raised when a requested GeoPackage attribute table does not exist."""
@@ -291,7 +293,7 @@ def _write_parquet_atomic(
     tmp_path = path.with_name(f"{path.name}.tmp")
     try:
         df.to_parquet(tmp_path, index=False)
-        tmp_path.replace(path)
+        replace_with_windows_retry(tmp_path, path)
     except (ImportError, ModuleNotFoundError) as ex:
         if tmp_path.exists():
             tmp_path.unlink()

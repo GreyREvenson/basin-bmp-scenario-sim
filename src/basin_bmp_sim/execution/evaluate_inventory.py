@@ -19,7 +19,7 @@ from basin_bmp_sim.interfaces.uncertainty import (
 )
 from basin_bmp_sim.common.io import _UniqueConfigLoader
 from basin_bmp_sim.common.json_io import decode_json, write_json
-from basin_bmp_sim.common.paths import validate_output_paths
+from basin_bmp_sim.common.paths import replace_with_windows_retry, validate_output_paths
 from basin_bmp_sim.execution.input_provenance import (
     _file_content_sha256, _files_for_path, _require_stable_database,
     scientific_software_manifest, external_factory_source, sqlite_companions,
@@ -177,7 +177,7 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
                     summary_sha256=summary_hash)
     temp = out / "run_manifest.json.tmp"
     write_json(temp, manifest)
-    temp.replace(manifest_path)
+    replace_with_windows_retry(temp, manifest_path)
     return manifest_path
 
 
