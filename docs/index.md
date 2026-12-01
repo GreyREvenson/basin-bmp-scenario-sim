@@ -13,6 +13,7 @@ The framework was developed for water-quality BMP implementation planning and se
 | [GIS workflow](gis_workflow.md) | GeoPackage ingestion, geometry, eligibility and GIS join tables |
 | [Independent scientific evaluation](inventory_evaluation.md) | Model factory, response schema, baselines, and Python API |
 | [Uncertainty and controlled experiments](uncertainty_experiments.md) | Classifications, sampling scopes, crossed and nested designs |
+| [Streaming execution](streaming_execution.md) | Configurable retention, online statistics, parallelism and restart |
 | [Ensemble analysis](ensemble_analysis.md) | Summary statistics, targets, contrasts and interpretation |
 | [Run integrity](run_integrity.md) | Output safety, reproducibility and provenance |
 | [Framework architecture](framework_architecture.md) | Component boundaries and extension guidance |

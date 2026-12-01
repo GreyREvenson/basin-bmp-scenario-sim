@@ -36,6 +36,7 @@ sys.meta_path.insert(0, BlockNative())
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
+from basin_bmp_sim.execution.stream_inventory import stream_ensemble
 from basin_bmp_sim.domain.inventory import validate_inventory
 import yaml
 root = Path(sys.argv[1])
@@ -70,6 +71,8 @@ a = root / 'analysis.yaml'
 a.write_text(yaml.safe_dump({'schema_version': 1, 'strategies': [{'name': 'one', 'inventory_dir': 'inventories', 'evaluation_dir': 'evaluations'}]}))
 report = analyze_strategies(a, root / 'report.json')
 assert json.loads(report.read_text())['strategies'][0]['implementation']['n_inventories'] == 2
+streamed = stream_ensemble(s, e, root / 'streamed', retention='summary')
+assert json.loads(streamed.read_text())['completed_evaluations'] == 2
 assert all(sys.modules.get(name) is None for name in blocked)
 '''
     env = dict(os.environ, PYTHONPATH=str(Path(basin_bmp_sim.__file__).resolve().parents[1]))

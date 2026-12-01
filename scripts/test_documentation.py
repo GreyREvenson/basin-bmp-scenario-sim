@@ -110,3 +110,19 @@ def test_east_fork_standalone_geopackage(tmp_path):
     assert set(manifest['gis_table_sha256']) == {'placements.csv', 'treatments.csv'}
     assert all(json.loads(p.read_text(encoding='utf-8'))['bmp_count'] == 20
                for p in output.glob('inventory_*.json'))
+
+
+def test_streaming_tutorial(tmp_path):
+    import json
+    from basin_bmp_sim.execution.stream_inventory import stream_ensemble, iter_retained_evaluations
+
+    example = ROOT / 'examples/independent'
+    out = tmp_path / 'stream'
+    path = stream_ensemble(example / 'strategy.yaml', example / 'experiment.yaml', out,
+                           retention='summary', quantile_sample_size=32, batch_size=4)
+    manifest = json.loads(path.read_text())
+    summary = json.loads((out / 'summary.json').read_text())
+    assert manifest['status'] == 'complete' and manifest['completed_evaluations'] == 144
+    assert summary['n_inventories'] == 12
+    assert summary['decisions']['targets']['recharge_goal']['n'] == 144
+    assert not list(iter_retained_evaluations(out))

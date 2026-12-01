@@ -1,0 +1,182 @@
+"""Streaming equivalence, retention, bounded state and transactional recovery."""
+from copy import deepcopy
+import json
+import sqlite3
+from contextlib import closing
+
+import numpy as np
+import pytest
+import yaml
+
+from basin_bmp_sim.execution import stream_inventory as runner
+from basin_bmp_sim.execution.generate_inventory import generate_inventories
+from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
+from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
+from basin_bmp_sim.analysis.inventory_decisions import decision_summary
+from test_inventory_evaluation import strategy, config
+
+
+def _write(tmp, nested=False):
+    s, e = tmp / 'strategy.yaml', tmp / 'evaluation.yaml'
+    strategy_cfg = strategy()
+    strategy_cfg['n_realizations'] = 7
+    strategy_cfg['practices'][0]['cost_components'] = [{'unit': 'usd/project', 'statistics': {'value': 100}}]
+    cfg = config()
+    cfg['targets'] = [{'name': 'benefit', 'metric': 'recharge_volume', 'location': 'basin',
+                       'quantity': 'change', 'operator': '>=', 'threshold': 250}]
+    if nested:
+        del cfg['parameters']['increment_mm']
+        cfg['experiment'] = {'parameter_sets': 3, 'replicates': 4,
+                             'parameter_draws': {'increment_mm': {'classification': 'epistemic',
+                                                                 'distribution': 'uniform', 'low': 5, 'high': 15}},
+                             'inventory_ids': [1, 3, 5, 7]}
+    s.write_text(yaml.safe_dump(strategy_cfg), encoding='utf-8')
+    e.write_text(yaml.safe_dump(cfg), encoding='utf-8')
+    return s,e,cfg
+
+
+def _summary(out):
+    return json.loads((out/'summary.json').read_text())
+
+
+def _counts(out):
+    with closing(sqlite3.connect(out/'stream.sqlite')) as db:
+        return tuple(db.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]
+                     for table in ('inventories','evaluations'))
+
+
+def test_seed_access_matches_spawn():
+    prepared = StandaloneStrategy(strategy())
+    expected = [int(x.generate_state(1, dtype=np.uint64)[0])
+                for x in np.random.SeedSequence(prepared.base_seed).spawn(prepared.n_realizations)]
+    assert list(prepared.worker_seeds()) == expected
+    assert prepared.worker_seed(3) == expected[2]
+
+
+@pytest.mark.parametrize('nested', [False, True])
+def test_streaming_matches_decoupled(tmp_path, nested):
+    s,e,cfg = _write(tmp_path, nested)
+    inv, ev, out = [tmp_path/p for p in ('inv','ev','stream')]
+    generate_inventories(s, inv)
+    evaluate_ensemble(e, inv, ev)
+    runner.stream_ensemble(s,e,out,retention='detailed',batch_size=2,budget_usd=100,quantile_sample_size=100)
+    rows = list(runner.iter_retained_evaluations(out))
+    old = [json.loads(p.read_text()) for p in ev.glob('evaluation_*.json')]
+    def index(records):
+        return {(r['realization_id'],r.get('parameter_set_id',1),r.get('replicate_id',1)):
+                r for r in records}
+    assert index(rows) == index(old)
+    summary = _summary(out)
+    assert summary['decisions'] == decision_summary(old,cfg['targets'],100)
+    original = _summary(ev)
+    for metric, locations in summary['metrics'].items():
+        for loc, quantities in locations.items():
+            for q, st in quantities.items():
+                ref = original['metrics'][metric][loc][q]
+                if nested:
+                    assert st['variance']['components'] == pytest.approx(ref['variance']['components'], abs=1e-8)
+                    st,ref = st['pooled'],ref['pooled']
+                assert st['mean'] == pytest.approx(ref['mean'])
+                assert st['sample_sd'] == pytest.approx(ref['sample_sd'], abs=1e-8)
+                assert st['quantiles']['method'] == 'exact'
+                for p in ('p05','p50','p95'):
+                    assert st['quantiles'][p] == pytest.approx(ref[p])
+    assert summary['bmp_count']['n'] == (4 if nested else 7)
+    assert _counts(out) == ((4,48) if nested else (7,7))
+    with closing(sqlite3.connect(out/'stream.sqlite')) as db:
+        for i,payload in db.execute('SELECT inventory_id,payload FROM inventories'):
+            assert json.loads(payload) == json.loads((inv/f'inventory_{i}.json').read_text())
+
+
+def test_parallel_and_reservoir_match_serial(tmp_path):
+    s,e,_ = _write(tmp_path, True)
+    left,right = tmp_path/'left',tmp_path/'right'
+    for out,workers,batch in ((left,1,1),(right,2,3)):
+        runner.stream_ensemble(s,e,out,retention='summary',workers=workers,batch_size=batch,
+                               quantile_sample_size=5,detail_ids=[3])
+    assert _summary(left) == _summary(right)
+    assert _counts(right) == (1,12)
+    assert list(runner.iter_retained_evaluations(left)) == list(runner.iter_retained_evaluations(right))
+    q = _summary(right)['metrics']['recharge_volume']['basin']['scenario']['pooled']['quantiles']
+    assert q['method'] == 'uniform_reservoir_v1' and q['sample_size'] == 5
+
+
+def test_compact_selection_and_summary_only(tmp_path):
+    s,e,_ = _write(tmp_path)
+    out = tmp_path/'summary'
+    runner.stream_ensemble(s,e,out,retention='summary',spatial=False)
+    assert _counts(out) == (0,0)
+    assert list(runner.iter_retained_evaluations(out)) == []
+    assert 'parcels' not in _summary(out)
+    compact = tmp_path/'compact'
+    runner.stream_ensemble(s,e,compact,retain_metrics=['recharge_volume'],detail_ids=[2])
+    assert _counts(compact) == (1,7)
+    for row in runner.iter_retained_evaluations(compact):
+        assert set(row['values']) == ({'recharge_volume','treated_area_proxy'} if row['realization_id']==2 else {'recharge_volume'})
+
+
+def test_resume_after_failed_batch(tmp_path,monkeypatch):
+    s,e,_ = _write(tmp_path,True)
+    out = tmp_path/'interrupted'
+    original = runner._Worker.evaluate
+    def fail(self,i):
+        if i == 7:
+            raise RuntimeError('worker failed')
+        return original(self,i)
+    monkeypatch.setattr(runner._Worker,'evaluate',fail)
+    with pytest.raises(RuntimeError,match='worker failed'):
+        runner.stream_ensemble(s,e,out,batch_size=2,retention='detailed')
+    assert _counts(out) == (2,24)
+    assert not (out/'run_manifest.json').exists()
+    monkeypatch.setattr(runner._Worker,'evaluate',original)
+    runner.stream_ensemble(s,e,out,batch_size=1,resume=True,retention='detailed')
+    fresh = tmp_path/'fresh'
+    runner.stream_ensemble(s,e,fresh,batch_size=3,retention='detailed')
+    assert _summary(fresh) == _summary(out)
+    assert list(runner.iter_retained_evaluations(fresh)) == list(runner.iter_retained_evaluations(out))
+    runner.stream_ensemble(s,e,out,resume=True,retention='detailed')
+    with pytest.raises(ValueError,match='differ'):
+        runner.stream_ensemble(s,e,out,resume=True,retention='compact')
+
+
+def test_changed_input_invalidates_checkpoint(tmp_path,monkeypatch):
+    s,e,_ = _write(tmp_path)
+    raw = s.read_bytes()
+    out = tmp_path/'changed'
+    original = runner._Worker.evaluate
+    def changed(self,i):
+        s.write_bytes(raw+b'\n# changed\n')
+        raise RuntimeError('worker failed')
+    monkeypatch.setattr(runner._Worker,'evaluate',changed)
+    with pytest.raises(RuntimeError):
+        runner.stream_ensemble(s,e,out,batch_size=1)
+    s.write_bytes(raw)
+    monkeypatch.setattr(runner._Worker,'evaluate',original)
+    with pytest.raises(ValueError,match='invalidated'):
+        runner.stream_ensemble(s,e,out,resume=True)
+
+
+def test_modified_completed_database_rejected(tmp_path):
+    s,e,_ = _write(tmp_path)
+    out = tmp_path/'tamper'
+    runner.stream_ensemble(s,e,out)
+    with closing(sqlite3.connect(out/'stream.sqlite')) as db, db:
+        db.execute('DELETE FROM evaluations WHERE inventory_id=1')
+    with pytest.raises(ValueError,match='verified'):
+        list(runner.iter_retained_evaluations(out))
+    with pytest.raises(ValueError,match='differ'):
+        runner.stream_ensemble(s,e,out,resume=True)
+
+
+def test_cost_effectiveness_and_unknown_budget(tmp_path):
+    s,e,cfg = _write(tmp_path, True)
+    strategy_cfg = yaml.safe_load(s.read_text())
+    del strategy_cfg['practices'][0]['cost_components']
+    s.write_text(yaml.safe_dump(strategy_cfg))
+    out = tmp_path/'unknown'
+    objective = dict(metric='recharge_volume', location='basin', direction='increase', quantity='change')
+    runner.stream_ensemble(s,e,out,budget_usd=100,cost_effectiveness=objective)
+    rows = list(runner.iter_retained_evaluations(out))
+    assert _summary(out)['decisions'] == decision_summary(rows,cfg['targets'],100,objective)
+    assert _summary(out)['decisions']['within_budget']['unknown'] == len(rows)
+    assert not list(runner.iter_retained_inventories(out))

@@ -54,7 +54,9 @@ basin-bmp-analyze examples/independent/analysis.yaml outputs/decision_report.jso
 
 For real landscapes, read parcel dimensions, eligibility, weights and drainage directly from a GeoPackage and optionally export normalized GIS join tables. See the [GIS workflow](docs/gis_workflow.md) and runnable East Fork example.
 
-The generator exports a JSON file per physical inventory. The evaluator reads the same inventories for each experiment and produces individual responses, a summary and a run manifest. Use new or empty output directories and check the manifest for `complete`. The tutorial intentionally demonstrates generalizability beyond water quality with a simple treated-area/recharge proxy, **not a calibrated hydrologic model**.
+In the decoupled workflow, the generator exports a JSON file per physical inventory. The evaluator reads the same inventories for each experiment and produces individual responses, a summary and a run manifest. Use new or empty output directories and check the manifest for `complete`. The tutorial intentionally demonstrates generalizability beyond water quality with a simple treated-area/recharge proxy, **not a calibrated hydrologic model**.
+
+For large uncertainty experiments, the [streaming workflow](docs/streaming_execution.md) generates and evaluates inventories in bounded batches, updates ensemble statistics and decision targets, and optionally retains only selected results. It supports parallel evaluation and checkpoint recovery.
 
 To connect your own model, supply a Python factory returning a callable `evaluate(inventory, rng)`. A deterministic evaluator may ignore the RNG. A stochastic evaluator can sample uncertain parameters or environmental conditions, run an external executable, and report the required numerical responses. See the [model integration guide](docs/inventory_evaluation.md).
 
@@ -66,6 +68,7 @@ To connect your own model, supply a Python factory returning a callable `evaluat
 | Generate inventories, strategy schema and cost assumptions | [BMP scenario generation](docs/standalone_generation.md) |
 | Connect scientific models, metrics and paired baselines | [Independent evaluation](docs/inventory_evaluation.md) |
 | Aleatory, epistemic and structural uncertainty | [Controlled uncertainty experiments](docs/uncertainty_experiments.md) |
+| Large ensembles and output retention | [Streaming execution](docs/streaming_execution.md) |
 | Analyze outcomes and compare strategies | [Ensemble interpretation](docs/ensemble_analysis.md) |
 | Reproducibility, manifests and verification | [Run integrity](docs/run_integrity.md), [developer verification](docs/release_verification.md) |
 | Software responsibilities and extension points | [Framework architecture](docs/framework_architecture.md) |
@@ -79,6 +82,6 @@ Some strategies require scientific feedback before selecting the next BMP. The f
 
 ## Scope and reproducibility
 
-The core uses parcel identifiers, physical dimensions and treatment fractions; it does not infer exact construction footprints or engineering suitability. The independent evaluation contract exchanges scalar responses, not full rasters or time series. The current generator and independent evaluator run serially. The scientific model developer is responsible for physical validity, correlations, model state and consistent paired forcing. Technical verification does not establish empirical validity.
+The core uses parcel identifiers, physical dimensions and treatment fractions; it does not infer exact construction footprints or engineering suitability. The independent evaluation contract exchanges scalar responses, not full rasters or time series. The decoupled generator and evaluator run serially; the streaming runner supports independent process workers. The scientific model developer is responsible for physical validity, correlations, model state and consistent paired forcing. Technical verification does not establish empirical validity.
 
 Archive the strategy, source landscape and ID mapping, evaluator and its data, seeds, environment, manifests and results. Cite the repository and exact version or Git commit when using the framework in scientific work. See [contributing](contributing.md) and [license](license.md).

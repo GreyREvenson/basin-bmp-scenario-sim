@@ -100,3 +100,5 @@ The analysis command verifies the recorded inventory hashes, evaluation configur
 ## Uncertainty versus statistical precision
 
 Crossed and repeated evaluation experiments report a descriptive finite-grid variance partition: between parameter sets, between inventories, their interaction and within-combination variation. See the [equations and limitations](uncertainty_experiments.md#interpret-the-outputs). These terms are not automatically aleatory or epistemic population variance components. Repeated observations with shared parameters or inventories are dependent. Do not calculate an independent-draw confidence interval from their pooled count. Quantiles and empirical attainment fractions are conditional on the chosen model and experiment; increasing ensemble size improves sampling precision, not necessarily scientific knowledge.
+
+The [streaming workflow](streaming_execution.md) computes predefined decisions and online statistics without retaining all records. Use retained-record iterators for post hoc analysis or decoupled directories for the existing comparison CLI.

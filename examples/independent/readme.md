@@ -38,3 +38,13 @@ Classifying the mean increment as epistemic and conditional repetitions as aleat
 ## 5. Adapt to your own study
 
 Replace the synthetic parcel attributes with your own landscape identifiers, dimensions and eligibility. Preserve the source GIS layer and identifier mapping. Select suitable practice design families and document weights and constraints. Replace the demonstration factory with an importable evaluator of your choice and declare the environmental metrics and model assets. Keep inventories fixed for structural comparisons, and use separate evaluation output directories. See [generation](../../docs/standalone_generation.md), [evaluation](../../docs/inventory_evaluation.md), and [ensemble interpretation](../../docs/ensemble_analysis.md).
+
+## Streaming experiment
+
+Run the same 144-evaluation experiment with summary-only retention:
+
+```bash
+basin-bmp-stream examples/independent/strategy.yaml examples/independent/experiment.yaml outputs/stream --retention summary --workers 2 --batch-size 4 --quantile-sample-size 64
+```
+
+See the [streaming guide](../../docs/streaming_execution.md) for options and recovery.

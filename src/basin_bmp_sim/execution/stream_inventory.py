@@ -1,0 +1,407 @@
+"""Generate, evaluate and summarize independent BMP inventories in bounded batches."""
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import closing, nullcontext
+from copy import deepcopy
+from dataclasses import asdict
+from hashlib import sha256
+from importlib import import_module
+import json
+import multiprocessing
+import os
+from pathlib import Path
+import re
+import sqlite3
+import sys
+
+import yaml
+
+from basin_bmp_sim.analysis import streaming_summary
+from basin_bmp_sim.analysis.uncertainty_experiment import parse_targets
+from basin_bmp_sim.common.io import _UniqueConfigLoader
+from basin_bmp_sim.common.json_io import decode_json
+from basin_bmp_sim.common.paths import validate_output_paths
+from basin_bmp_sim.common.validation import fields, finite, integer, text
+from basin_bmp_sim.execution.evaluate_inventory import _snapshot_assets
+from basin_bmp_sim.execution.analyze_inventory import _objective
+from basin_bmp_sim.execution.generate_inventory import _source_hash
+from basin_bmp_sim.execution.input_provenance import (
+    _file_content_sha256, _require_stable_database, external_factory_source, scientific_software_manifest, sqlite_companions,
+)
+from basin_bmp_sim.interfaces.inventory_evaluation import (
+    EVALUATION_SCHEMA_VERSION, EVALUATION_SEED_POLICY, evaluate_inventory, parse_metrics, validate_evaluator_metrics,
+)
+from basin_bmp_sim.interfaces.uncertainty import (
+    EXPERIMENT_SEED_POLICY, draw_parameter_set, experiment_evaluation_seed, parse_experiment,
+)
+from basin_bmp_sim.scenarios.parcel_source import parcel_source_path, domain_source_path, resolve_parcel_source
+from basin_bmp_sim.scenarios.standalone import StandaloneStrategy, SEED_POLICY
+
+
+def _json(value):
+    return json.dumps(value, allow_nan=False, ensure_ascii=True, sort_keys=True, separators=(',', ':'))
+
+
+def _hash(value):
+    return sha256(_json(value).encode('ascii')).hexdigest()
+
+
+class _Worker:
+    """Each process owns its prepared strategy and evaluator per parameter set."""
+    def __init__(self, resolved, config, assets):
+        self.strategy = StandaloneStrategy(resolved)
+        self.metrics = parse_metrics(config['metrics'])
+        self.seed = config['evaluation_base_seed']
+        parameters = config.get('parameters', {})
+        self.experiment = parse_experiment(config['experiment'], parameters) if 'experiment' in config else None
+        module, name = config['factory'].split(':')
+        factory = getattr(import_module(module), name)
+        self.models = []
+        for o in range(1, (self.experiment.parameter_sets if self.experiment else 1) + 1):
+            draws = draw_parameter_set(self.experiment, self.seed, o) if self.experiment else {}
+            model = factory(deepcopy({**parameters, **draws}), assets.copy())
+            if not callable(model):
+                raise ValueError('Evaluator factory must return a callable')
+            validate_evaluator_metrics(model, self.metrics)
+            self.models.append(model)
+        policies = [getattr(m, 'rng_policy', None) for m in self.models]
+        if any(p != policies[0] for p in policies) or (policies[0] is not None and
+                (not isinstance(policies[0], str) or not policies[0])):
+            raise ValueError('Inconsistent evaluator RNG policy')
+        self.policy = policies[0]
+
+    def evaluate(self, i):
+        inventory = self.strategy.generate(i, self.strategy.worker_seed(i))
+        # Hash the same serialized inventory bytes as the decoupled writer.
+        digest = sha256((json.dumps(inventory, indent=2, allow_nan=False) + "\n")
+                        .replace("\n", os.linesep).encode("utf-8")).hexdigest()
+        rows = []
+        for o, model in enumerate(self.models, 1):
+            for r in range(1, (self.experiment.replicates if self.experiment else 1)+1):
+                kwargs = {'seed_override': experiment_evaluation_seed(self.seed, o, i, r)} if self.experiment else {}
+                row = evaluate_inventory(inventory, model, self.metrics, self.seed, **kwargs)
+                if self.experiment:
+                    row.update(parameter_set_id=o, replicate_id=r)
+                row['inventory_sha256'] = digest
+                rows.append(row)
+        return inventory, rows, self.policy
+
+
+_worker = None
+
+
+def _initialize_worker(*args):
+    global _worker
+    _worker = _Worker(*args)
+
+
+def _run_worker(i):
+    return _worker.evaluate(i)
+
+
+def _read_yaml(path):
+    raw = path.read_bytes()
+    return yaml.load(raw.decode('utf-8-sig'), Loader=_UniqueConfigLoader), sha256(raw).hexdigest()
+
+
+def _publish(path, payload):
+    """Publish immutable JSON; interrupted publication can be retried."""
+    _publish_bytes(path, (_json(payload) + '\n').encode('ascii'))
+
+
+def _publish_bytes(path, raw):
+    if path.exists():
+        if path.is_symlink() or path.read_bytes() != raw:
+            raise ValueError(f'Existing stream output differs: {path}')
+        return
+    tmp = path.with_suffix('.tmp')
+    # Temporary files belong to this dedicated run directory, never follow links.
+    if tmp.exists():
+        if tmp.is_symlink() or not tmp.is_file():
+            raise ValueError(f'Unsafe temporary output: {tmp}')
+        tmp.unlink()
+    with tmp.open('xb') as f:
+        f.write(raw)
+        f.flush()
+        os.fsync(f.fileno())
+    tmp.replace(path)
+
+
+def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='compact',
+                    workers=1, batch_size=16, resume=False, budget_usd=None,
+                    detail_ids=(), spatial=True, quantile_sample_size=0, retain_metrics=None,
+                    cost_effectiveness=None):
+    """Run a fixed-inventory experiment without materializing an inventory ensemble.
+
+    A SQLite transaction commits one verified batch's accumulator and optional
+    records together. On resume the uncommitted batch is recomputed. All models
+    must reset state per call and depend only on declared inputs and supplied RNG.
+    """
+    workers = integer(workers, 'workers', 1)
+    batch_size = integer(batch_size, 'batch_size', 1)
+    quantile_sample_size = integer(quantile_sample_size, 'quantile_sample_size')
+    if retention not in ('summary', 'compact', 'detailed'):
+        raise ValueError('retention must be summary, compact or detailed')
+    if type(spatial) is not bool:
+        raise ValueError('spatial must be boolean')
+    budget = finite(budget_usd, 'budget_usd', nonnegative=True) if budget_usd is not None else None
+    source, evaluation = (Path(p).resolve(strict=True) for p in (strategy_path, evaluation_path))
+    raw_strategy, strategy_hash = _read_yaml(source)
+    config, evaluation_hash = _read_yaml(evaluation)
+    fields(config, {'schema_version', 'evaluation_base_seed', 'factory', 'metrics'},
+           {'parameters', 'input_files', 'experiment', 'targets'}, 'evaluation configuration')
+    if integer(config['schema_version'], 'schema_version') != EVALUATION_SCHEMA_VERSION:
+        raise ValueError('Unsupported evaluation configuration schema')
+    seed = integer(config['evaluation_base_seed'], 'evaluation_base_seed', high=2**64-1)
+    metrics = parse_metrics(config['metrics'])
+    targets = parse_targets(config.get('targets', []), metrics)
+    effectiveness = _objective(cost_effectiveness, metrics, effectiveness=True) if cost_effectiveness is not None else None
+    metric_names = {m.name for m in metrics}
+    retained = sorted(metric_names if retain_metrics is None else {text(m, 'retained metric') for m in retain_metrics})
+    if not set(retained) <= metric_names or (retention != 'compact' and retain_metrics is not None):
+        raise ValueError('retain_metrics must select declared metrics in compact mode')
+    factory = text(config['factory'], 'factory')
+    if not re.fullmatch(r'[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*', factory):
+        raise ValueError('factory must be an importable module:callable')
+    parameters, inputs = config.get('parameters', {}), config.get('input_files', {})
+    if not isinstance(parameters, dict) or not isinstance(inputs, dict):
+        raise ValueError('parameters and input_files must be mappings')
+    experiment = parse_experiment(config['experiment'], parameters) if 'experiment' in config else None
+    assets = {text(k, 'asset label'): (evaluation.parent / text(v, 'asset path')).resolve(strict=True) for k,v in inputs.items()}
+    package, domain = parcel_source_path(raw_strategy, source.parent), domain_source_path(raw_strategy, source.parent)
+    landscape_sources = [p for p in (package, domain) if p is not None]
+    out = Path(output_dir).resolve()
+    validate_output_paths([out], [source, evaluation, Path(__file__).resolve().parents[1],
+                                 external_factory_source(factory), *assets.values(), *landscape_sources,
+                                 *(p for x in [*assets.values(), *landscape_sources] for p in sqlite_companions(x))])
+
+    def snapshot():
+        return {'strategy': _file_content_sha256(source), 'evaluation': _file_content_sha256(evaluation),
+                'landscape_sources': {str(p): _source_hash(p) for p in landscape_sources},
+                'assets': _snapshot_assets(assets), 'software': scientific_software_manifest(factory)}
+
+    provenance = snapshot()
+    if provenance['strategy'] != strategy_hash or provenance['evaluation'] != evaluation_hash:
+        raise ValueError('Configuration changed during preparation')
+    validate_output_paths([out], [Path(f['path']) for rows in provenance['assets'].values() for f in rows])
+    resolved = resolve_parcel_source(raw_strategy, source.parent)
+    strategy = StandaloneStrategy(resolved)
+    ids = experiment.inventory_ids if experiment and experiment.inventory_ids is not None else range(1, strategy.n_realizations+1)
+    if max(ids) > strategy.n_realizations:
+        raise ValueError('Requested inventory_id does not exist in strategy')
+    detailed = sorted(set(integer(i, 'detail_id', 1, strategy.n_realizations) for i in detail_ids))
+    if any(i not in ids for i in detailed):
+        raise ValueError('Detailed inventory ID is not selected for evaluation')
+    if snapshot() != provenance:
+        raise ValueError('Inputs changed during strategy preparation')
+    copies = {'strategy.yaml': source.read_bytes(), 'evaluation.yaml': evaluation.read_bytes(),
+              'resolved_strategy.yaml': yaml.safe_dump(resolved, sort_keys=False, allow_unicode=True).encode('utf-8')}
+    copy_hashes = {name: sha256(raw).hexdigest() for name,raw in copies.items()}
+    if copy_hashes['strategy.yaml'] != strategy_hash or copy_hashes['evaluation.yaml'] != evaluation_hash:
+        raise ValueError('Configuration changed during preparation')
+    identity = {'schema_version': 1, 'kind': 'bmp_streaming_ensemble', 'provenance': provenance,
+                'strategy_path': str(source), 'evaluation_path': str(evaluation),
+                'configuration_sha256': copy_hashes, 'landscape_sha256': strategy.landscape_sha256,
+                'retention': retention, 'detail_ids': detailed, 'spatial': spatial, 'budget_usd': budget,
+                'cost_effectiveness': effectiveness,
+                'quantile_sample_size': quantile_sample_size, 'retained_metrics': retained if retention == 'compact' else None,
+                'metrics': [asdict(m) for m in metrics], 'targets': targets,
+                'inventory_seed_policy': SEED_POLICY,
+                'evaluation_seed_policy': EXPERIMENT_SEED_POLICY if experiment else EVALUATION_SEED_POLICY,
+                'requested_inventories': len(ids),
+                'requested_evaluations': len(ids)*(experiment.parameter_sets*experiment.replicates if experiment else 1),
+                'experiment': asdict(experiment) if experiment else None,
+                'sampled_parameters': {str(o): draw_parameter_set(experiment, seed, o)
+                                       for o in range(1, experiment.parameter_sets+1)} if experiment else {}}
+    fingerprint = _hash(identity)
+    path = out / 'stream.sqlite'
+    if resume:
+        if not path.is_file() or path.is_symlink():
+            raise ValueError('No streaming checkpoint to resume')
+        if any(not (out / name).is_file() or _file_content_sha256(out / name) != digest
+               for name,digest in copy_hashes.items()):
+            raise ValueError('Streaming configuration snapshot differs')
+        published = out / 'run_manifest.json'
+        if published.exists():
+            _require_stable_database(path)
+            existing = decode_json(published.read_bytes())
+            if (existing.get('fingerprint') != fingerprint or existing.get('status') != 'complete'
+                    or _file_content_sha256(path) != existing.get('database_sha256')
+                    or _file_content_sha256(out / 'summary.json') != existing.get('summary_sha256')):
+                raise ValueError('Completed streaming outputs or run inputs differ')
+            return published
+    else:
+        if out.exists() and (not out.is_dir() or any(out.iterdir())):
+            raise ValueError('Streaming output directory must be new or empty')
+        out.mkdir(parents=True, exist_ok=True)
+        for name, raw in copies.items():
+            _publish_bytes(out / name, raw)
+        with path.open('xb'):
+            pass
+    with closing(sqlite3.connect(path, timeout=1)) as db:
+        db.execute('PRAGMA synchronous=FULL')
+        if not resume:
+            with db:
+                db.execute('CREATE TABLE checkpoint (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT, metadata TEXT, next_index INTEGER, status TEXT, state TEXT, rng_policy TEXT)')
+                db.execute('CREATE TABLE evaluations (inventory_id INTEGER, parameter_set_id INTEGER, replicate_id INTEGER, payload TEXT, PRIMARY KEY(inventory_id, parameter_set_id, replicate_id))')
+                db.execute('CREATE TABLE inventories (inventory_id INTEGER PRIMARY KEY, payload TEXT)')
+                db.execute('INSERT INTO checkpoint VALUES (1,?,?,0,?,?,NULL)',
+                           (fingerprint, _json(identity), 'running', _json(streaming_summary.new_state())))
+        def checkpoint():
+            row = db.execute('SELECT fingerprint,metadata,next_index,status,state,rng_policy FROM checkpoint WHERE id=1').fetchone()
+            if not row or row[0] != fingerprint or _hash(decode_json(row[1])) != fingerprint:
+                raise ValueError('Streaming checkpoint inputs, software or retention settings differ')
+            if row[3] == 'invalid':
+                raise ValueError('Streaming checkpoint invalidated by changed inputs; start a fresh run')
+            integer(row[2], 'checkpoint progress', 0, len(ids))
+            state = decode_json(row[4])
+            if state['n'] != row[2]:
+                raise ValueError('Streaming checkpoint progress mismatch')
+            return row[2], row[3], state, row[5]
+        index, status, state, policy = checkpoint()
+        if status not in ('running', 'complete') or (status == 'complete' and index != len(ids)):
+            raise ValueError('Invalid streaming checkpoint status')
+        if index < len(ids):
+            args = (resolved, config, assets)
+            # Spawn is portable and prevents inheriting mutable scientific state.
+            pool = (ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context('spawn'),
+                                        initializer=_initialize_worker, initargs=args) if workers > 1 else nullcontext(None))
+            with pool as executor:
+                local = _Worker(*args) if executor is None else None
+                while index < len(ids):
+                    # A transaction protects both progress and retained records, even if a worker fails.
+                    db.execute('BEGIN IMMEDIATE')
+                    changed = False
+                    try:
+                        if checkpoint()[0] != index:
+                            raise ValueError('Another writer advanced this streaming checkpoint')
+                        if snapshot() != provenance:
+                            db.execute("UPDATE checkpoint SET status='invalid' WHERE id=1")
+                            db.commit()
+                            raise ValueError('Streaming inputs changed; checkpoint invalidated')
+                        batch = ids[index:min(index+batch_size, len(ids))]
+                        results = executor.map(_run_worker, batch) if executor else map(local.evaluate, batch)
+                        for i, (inventory, rows, current_policy) in zip(batch, results):
+                            encoded_policy = _json(current_policy)
+                            if policy is None:
+                                policy = encoded_policy
+                            if policy != encoded_policy:
+                                raise ValueError('Evaluator RNG policy changed during streaming execution')
+                            streaming_summary.update(state, inventory, rows, metrics, targets, budget, spatial,
+                                                     [p['cps'] for p in resolved['practices']], quantile_sample_size, effectiveness)
+                            keep_detail = retention == 'detailed' or i in detailed
+                            if keep_detail:
+                                db.execute('INSERT INTO inventories VALUES (?,?)', (i, _json(inventory)))
+                            if retention != 'summary' or keep_detail:
+                                db.executemany('INSERT INTO evaluations VALUES (?,?,?,?)',
+                                    ((i, row.get('parameter_set_id',1), row.get('replicate_id',1),
+                                      _json(row if keep_detail else {**row, 'values': {k: v for k,v in row['values'].items() if k in retained}}))
+                                     for row in rows))
+                        try:
+                            changed = snapshot() != provenance
+                        except Exception:
+                            changed = True
+                            raise
+                        if changed:
+                            raise ValueError('Streaming inputs changed during execution')
+                        index += len(batch)
+                        db.execute('UPDATE checkpoint SET next_index=?,state=?,rng_policy=? WHERE id=1', (index, _json(state), policy))
+                        db.commit()
+                    except BaseException:
+                        db.rollback()
+                        # A failed worker must not hide a detected provenance change.
+                        try:
+                            stable = snapshot() == provenance
+                        except Exception:
+                            stable = False
+                        if changed or not stable:
+                            with db:
+                                db.execute("UPDATE checkpoint SET status='invalid' WHERE id=1")
+                        raise
+        db.execute('BEGIN IMMEDIATE')
+        try:
+            index, status, state, policy = checkpoint()
+            if index != len(ids) or snapshot() != provenance:
+                db.execute("UPDATE checkpoint SET status='invalid' WHERE id=1")
+                db.commit()
+                raise ValueError('Streaming inputs changed or checkpoint incomplete')
+            if any(_file_content_sha256(out / name) != digest for name,digest in copy_hashes.items()):
+                raise ValueError('Streaming configuration snapshot changed')
+            summary = streaming_summary.report(state, resolved, metrics, targets, budget, spatial, experiment, effectiveness)
+            summary.update(schema_version=1, kind='bmp_streaming_summary', metrics_schema=identity['metrics'])
+            _publish(out / 'summary.json', summary)
+            db.execute("UPDATE checkpoint SET status='complete' WHERE id=1")
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+    manifest = {**identity, 'status': 'complete', 'completed_inventories': len(ids),
+                'completed_evaluations': summary['n_evaluations'], 'evaluator_rng_policy': decode_json(policy),
+                'fingerprint': fingerprint, 'summary_sha256': _file_content_sha256(out / 'summary.json'),
+                'database_sha256': _file_content_sha256(path)}
+    _publish(out / 'run_manifest.json', manifest)
+    return out / 'run_manifest.json'
+
+
+def _verified_database(output_dir):
+    """Verify the immutable published database and summary before reading."""
+    root = Path(output_dir).resolve(strict=True)
+    manifest = decode_json((root / 'run_manifest.json').read_bytes())
+    path = root / 'stream.sqlite'
+    _require_stable_database(path)
+    if (manifest.get('kind') != 'bmp_streaming_ensemble' or manifest.get('status') != 'complete'
+            or _file_content_sha256(path) != manifest.get('database_sha256')
+            or _file_content_sha256(root / 'summary.json') != manifest.get('summary_sha256')):
+        raise ValueError('Expected verified complete streaming ensemble')
+    return path
+
+
+def iter_retained_evaluations(output_dir):
+    """Read retained scalar records, possibly a user-selected metric or inventory subset."""
+    with closing(sqlite3.connect(_verified_database(output_dir).as_uri()+'?mode=ro', uri=True)) as db:
+        for (payload,) in db.execute('SELECT payload FROM evaluations ORDER BY inventory_id,parameter_set_id,replicate_id'):
+            yield decode_json(payload)
+
+
+def iter_retained_inventories(output_dir):
+    """Read retained physical inventories without loading the entire ensemble."""
+    with closing(sqlite3.connect(_verified_database(output_dir).as_uri()+'?mode=ro', uri=True)) as db:
+        for (payload,) in db.execute('SELECT payload FROM inventories ORDER BY inventory_id'):
+            yield decode_json(payload)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('strategy')
+    parser.add_argument('evaluation')
+    parser.add_argument('output_dir')
+    parser.add_argument('--retention', choices=['summary','compact','detailed'], default='compact')
+    parser.add_argument('--workers', type=int, default=1)
+    parser.add_argument('--batch-size', type=int, default=16)
+    parser.add_argument('--resume', action='store_true')
+    parser.add_argument('--budget-usd', type=float)
+    parser.add_argument('--detail-id', action='append', type=int, default=[])
+    parser.add_argument('--no-spatial', action='store_true')
+    parser.add_argument('--quantile-sample-size', type=int, default=0, help='Bounded pooled quantile reservoir per metric/location/quantity')
+    parser.add_argument('--cost-effectiveness', nargs=3, metavar=('METRIC','LOCATION','DIRECTION'),
+                        help='Cost per beneficial paired change; direction increase or decrease')
+    parser.add_argument('--retain-metric', action='append', help='Compact mode: retain only these metric names (repeatable)')
+    args = parser.parse_args(argv)
+    effectiveness = (dict(zip(('metric','location','direction'), args.cost_effectiveness), quantity='change')
+                     if args.cost_effectiveness else None)
+    try:
+        result = stream_ensemble(args.strategy, args.evaluation, args.output_dir, retention=args.retention,
+                                 workers=args.workers, batch_size=args.batch_size, resume=args.resume,
+                                 budget_usd=args.budget_usd, detail_ids=args.detail_id, spatial=not args.no_spatial,
+                                 quantile_sample_size=args.quantile_sample_size, retain_metrics=args.retain_metric,
+                                 cost_effectiveness=effectiveness)
+    except (OSError, ValueError, ImportError, sqlite3.Error, yaml.YAMLError) as exc:
+        parser.exit(2, f'Error: {exc}\n')
+    print(result)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -183,8 +183,13 @@ class StandaloneStrategy:
 
     def worker_seeds(self):
         """Stable independent child seeds, in realization order."""
-        return (int(child.generate_state(1, dtype=np.uint64)[0])
-                for child in np.random.SeedSequence(self.base_seed).spawn(self.n_realizations))
+        return (self.worker_seed(i) for i in range(1, self.n_realizations + 1))
+
+    def worker_seed(self, realization_id):
+        """Address a child directly, without allocating all SeedSequence children."""
+        _integer(realization_id, "realization_id", 1, self.n_realizations)
+        child = np.random.SeedSequence(self.base_seed, spawn_key=(realization_id - 1,))
+        return int(child.generate_state(1, dtype=np.uint64)[0])
 
     def generate(self, realization_id: int, seed: int) -> dict:
         """Generate one inventory, with no model response or RNG exchange."""
