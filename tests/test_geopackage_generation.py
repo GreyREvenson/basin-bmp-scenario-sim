@@ -165,3 +165,32 @@ def test_geometry_dimensions_and_fid(tmp_path, source_crs):
     cfg['parcel_source']['geometry_crs'] = 'EPSG:4326'
     with pytest.raises(ValueError, match='projected CRS'):
         resolve_parcel_source(cfg, tmp_path)
+
+
+def test_domain_clipping_matches_native_dimensions_and_filters_edges(tmp_path):
+    import geopandas as gpd
+    from shapely.geometry import box
+    import logging
+    from basin_bmp_sim.config.spatial_loading import _load_domain, _load_parcels
+    package = tmp_path / 'parcels.gpkg'
+    boundary = tmp_path / 'boundary.gpkg'
+    gpd.GeoDataFrame({'pid':[1,2,3]}, geometry=[box(0,0,100,100), box(100,0,200,100),
+        box(200,0,300,100)], crs='EPSG:5070').to_file(package, layer='parcels', engine='pyogrio', FID='pid')
+    gpd.GeoDataFrame(geometry=[box(50,-10,190,110)], crs='EPSG:5070').to_file(boundary, layer='domain')
+    with closing(sqlite3.connect(package)) as db:
+        db.executescript('CREATE TABLE parcel_down(pid INTEGER,pid_down INTEGER);'
+                         'INSERT INTO parcel_down VALUES (1,2),(2,3);')
+        db.commit()
+    strategy = {'parcel_source':{'path':package.name, 'domain_path':boundary.name,
+                                 'downstream_table':'parcel_down','default_eligible_cps':[340]}}
+    resolved = resolve_parcel_source(strategy,tmp_path)
+    assert resolved['complete_landscape'] is True
+    rows = resolved['parcels']
+    assert [r['pid'] for r in rows] == ['1','2']
+    assert [r['downstream_pid'] for r in rows] == ['2',None]
+    assert [r['area_ha'] for r in rows] == pytest.approx([.5,.9])
+    native = {'domain':str(boundary),'parcels':str(package)}
+    logger = logging.getLogger(__name__)
+    frame = _load_parcels(native,_load_domain(native,logger),logger)
+    assert {str(r.pid):(r.area_ha,r.perim_m) for r in frame.itertuples()} == {
+        r['pid']:(r['area_ha'],r['perim_m']) for r in rows}

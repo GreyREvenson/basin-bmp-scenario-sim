@@ -16,7 +16,7 @@ from basin_bmp_sim.common.paths import validate_output_paths
 from basin_bmp_sim.execution.input_provenance import (
     _file_content_sha256, _require_stable_database, scientific_software_manifest, sqlite_companions,
 )
-from basin_bmp_sim.scenarios.parcel_source import parcel_source_path, resolve_parcel_source
+from basin_bmp_sim.scenarios.parcel_source import parcel_source_path, resolve_parcel_source, domain_source_path
 from basin_bmp_sim.scenarios.standalone import StandaloneStrategy, SEED_POLICY
 from basin_bmp_sim.domain.inventory import INVENTORY_SCHEMA_VERSION
 
@@ -34,18 +34,24 @@ def generate_inventories(strategy_path: str | Path, output_dir: str | Path, *, g
     raw = source.read_bytes()
     config = yaml.load(raw.decode("utf-8-sig"), Loader=_UniqueConfigLoader)
     package = parcel_source_path(config, source.parent)
+    domain = domain_source_path(config, source.parent)
     out = Path(output_dir).resolve()
     protected = [source, Path(__file__).resolve().parents[1]]
     if package is not None:
         protected.extend((package, *sqlite_companions(package)))
+    if domain is not None:
+        protected.extend((domain, *sqlite_companions(domain)))
     validate_output_paths([out], protected)
     package_hash = _source_hash(package) if package is not None else None
+    domain_hash = _source_hash(domain) if domain is not None else None
     software = scientific_software_manifest()
     if package is not None:
         config = {**config, "parcel_source": {**config["parcel_source"], "path": str(package)}}
     resolved = resolve_parcel_source(config, source.parent)
     if package is not None and _source_hash(package) != package_hash:
         raise ValueError("Parcel source changed during strategy preparation")
+    if domain is not None and _source_hash(domain) != domain_hash:
+        raise ValueError("Domain source changed during strategy preparation")
     strategy = StandaloneStrategy(resolved)
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ValueError("Standalone output directory must be new or empty")
@@ -56,6 +62,9 @@ def generate_inventories(strategy_path: str | Path, output_dir: str | Path, *, g
               "base_seed": strategy.base_seed, "seed_policy": SEED_POLICY,
               "requested_realizations": strategy.n_realizations}
     record["software"] = software
+    record["landscape_sha256"] = strategy.landscape_sha256
+    if domain is not None:
+        record["domain_source"] = {"path": str(domain), "sha256": domain_hash}
     record["rng_streams"] = "seedsequence-spawn-physical-cost-v1"
     snapshot = out / "resolved_strategy.yaml"
     if package is not None:
@@ -93,6 +102,8 @@ def generate_inventories(strategy_path: str | Path, output_dir: str | Path, *, g
         gis_hashes = {name: _file_content_sha256(out / name) for name in ("placements.csv", "treatments.csv")}
     if package is not None and _source_hash(package) != package_hash:
         raise ValueError("Parcel source changed during inventory generation")
+    if domain is not None and _source_hash(domain) != domain_hash:
+        raise ValueError("Domain source changed during inventory generation")
     if _file_content_sha256(source) != record["strategy_sha256"]:
         raise ValueError("Strategy source changed during inventory generation")
     if package is not None and _file_content_sha256(snapshot) != record["resolved_strategy_sha256"]:

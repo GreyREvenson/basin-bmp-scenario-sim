@@ -44,4 +44,10 @@ def create_evaluator(parameters, input_files):
                                                "scenario": baseline_volume + 10 * draw * sum(treated_area.values())}},
                 "treated_area_proxy": {pid: {"scenario": area} for pid, area in treated_area.items()}}
 
+    evaluate.metric_specs = [
+        {"name": "recharge_volume", "unit": "m3", "spatial_support": "study_area",
+         "location_ids": ["basin"], "temporal_support": "illustrative year", "paired_baseline": True},
+        {"name": "treated_area_proxy", "unit": "ha", "spatial_support": "parcel",
+         "location_ids": list(areas), "temporal_support": "implementation snapshot"},
+    ]
     return evaluate

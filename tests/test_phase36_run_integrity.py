@@ -125,8 +125,6 @@ def test_native_output_cannot_be_inside_input_directory(tmp_path):
 
 
 @pytest.mark.parametrize("source", ["random_seed: 1\nrandom_seed: 2\n",
-                                     "random_seed: 1\nRANDOM_SEED: 2\n",
-                                     "parallel:\n  n_jobs: 1\n  N_JOBS: 2\n",
                                      "defaults: &d {n_jobs: 1}\nparallel: {<<: *d, n_jobs: 2}\n"])
 def test_duplicate_yaml_keys_rejected(tmp_path, source):
     path = tmp_path / "config.yaml"

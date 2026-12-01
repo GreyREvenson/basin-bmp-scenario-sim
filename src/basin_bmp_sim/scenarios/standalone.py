@@ -26,7 +26,8 @@ from basin_bmp_sim.scenarios.sampling import (
     _sample_from_stats, _piecewise_quantile_sample, _trunc_normal,
 )
 
-from basin_bmp_sim.domain.inventory import INVENTORY_SCHEMA_VERSION, validate_inventory
+from basin_bmp_sim.domain.landscape import landscape_fingerprint
+from basin_bmp_sim.domain.inventory import INVENTORY_SCHEMA_VERSION, validate_inventory, validate_design_dimensions
 SEED_POLICY = "numpy-seedsequence-spawn-uint64-v1"
 
 
@@ -96,7 +97,7 @@ class StandaloneStrategy:
 
     def __init__(self, config: dict, logger=None):
         _fields(config, {"schema_version", "base_seed", "n_realizations", "max_placements", "parcels", "practices"},
-                {"budget_usd", "buffer_depth_ft", "deterministic_design"}, "standalone strategy")
+                {"budget_usd", "buffer_depth_ft", "deterministic_design", "complete_landscape"}, "standalone strategy")
         if _integer(config["schema_version"], "schema_version") != INVENTORY_SCHEMA_VERSION:
             raise ValueError("Unsupported standalone strategy schema version")
         self.base_seed = _integer(config["base_seed"], "base_seed", high=2**64-1)
@@ -144,7 +145,13 @@ class StandaloneStrategy:
             if len(set(eligible)) != len(eligible) or set(eligible) - self._costs.keys():
                 raise ValueError(f"Parcel {pid}: duplicate or unknown eligible CPS")
             self._eligible[pid] = frozenset(eligible)
+        self.complete_landscape = config.get("complete_landscape", False)
+        if type(self.complete_landscape) is not bool:
+            raise ValueError("complete_landscape must be boolean")
+        if self.complete_landscape and any("downstream_pid" not in row for row in config["parcels"]):
+            raise ValueError("complete_landscape requires explicit downstream_pid for every parcel")
         validate_acyclic_downstream_map(downstream)
+        self.landscape_sha256 = landscape_fingerprint(self._ids, self._areas, self._perims, downstream)
         index = {pid: i for i, pid in enumerate(self._ids)}
         self._up = [[] for _ in self._ids]
         for pid, target in downstream.items():
@@ -205,6 +212,9 @@ class StandaloneStrategy:
                     total += cost
                 else:
                     all_costed = False
+                validate_design_dimensions(design.family, design.record_fields(), design.cost_quantity_ha,
+                                           choice.parcel_index, design.treated, self._ids,
+                                           self._areas, self._perims, self._up)
                 selector.mark_applied(choice)
                 placements.append({
                     "placement_id": len(placements) + 1, "pid": choice.pid, "cps": choice.cps,
@@ -218,5 +228,7 @@ class StandaloneStrategy:
                 "realization_id": realization_id, "seed": seed, "stop_reason": reason,
                 "bmp_count": len(placements), "total_cost_usd": total if all_costed else None,
                 "placements": placements}
+        if self.complete_landscape:
+            inventory["landscape_sha256"] = self.landscape_sha256
         validate_inventory(inventory)
         return inventory

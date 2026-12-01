@@ -48,9 +48,9 @@ e.write_text(yaml.safe_dump({'schema_version': 1, 'evaluation_base_seed': 99,
     'factory': 'reference_backend.inventory_demo:create_evaluator',
     'parameters': {'parcel_area_ha': {'a': 2}, 'baseline_recharge_mm': 100, 'increment_mm': 10},
     'metrics': [{'name': 'recharge_volume', 'unit': 'm3', 'spatial_support': 'study_area',
-                 'location_ids': ['basin'], 'temporal_support': 'year', 'paired_baseline': True},
+                 'location_ids': ['basin'], 'temporal_support': 'illustrative year', 'paired_baseline': True},
                 {'name': 'treated_area_proxy', 'unit': 'ha', 'spatial_support': 'parcel',
-                 'location_ids': ['a'], 'temporal_support': 'snapshot'}]}))
+                 'location_ids': ['a'], 'temporal_support': 'implementation snapshot'}]}))
 import sqlite3
 from contextlib import closing
 cfg = yaml.safe_load(s.read_text())

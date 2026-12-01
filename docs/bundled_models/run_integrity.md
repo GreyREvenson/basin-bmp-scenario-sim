@@ -81,10 +81,7 @@ CLI jobs against the same output directory.
 
 ## Configuration
 
-The safe YAML loader rejects exact and case-insensitive duplicate keys at
-any mapping level, including duplicates introduced by YAML merges.
-Programmatic key normalization also rejects collisions in the mappings it
-normalizes. Correct the duplicate rather than relying on last-key-wins.
+The safe YAML loader rejects exact duplicate keys at any mapping level, including duplicates introduced by YAML merges. Case-insensitive native configuration normalization and lookups reject equivalent spellings in their own namespaces, without imposing this convention on arbitrary generic scientific identifiers. Correct the duplicate rather than relying on last-key-wins.
 
 ## Verification
 

@@ -612,37 +612,6 @@ def _normalize_pollutant_column(df: pd.DataFrame, col: str, label: str, logger: 
 
 
 
-def _ensure_projected(gdf: gpd.GeoDataFrame, logger: Any) -> gpd.GeoDataFrame:
-    """Return geometry in a projected CRS whose linear units are meters.
-
-    Area/perimeter values are model inputs, so merely being projected is not
-    sufficient: State Plane feet, for example, must not be interpreted as
-    meters.  The model therefore establishes a metric analysis CRS once from
-    the domain and transforms all other spatial inputs into that CRS.
-    """
-    if gdf.crs is None:
-        raise ValueError("Spatial inputs must declare a CRS; a missing CRS cannot be safely inferred")
-
-    crs = gdf.crs
-    axis_info = list(getattr(crs, "axis_info", ()) or ())
-    uses_meters = bool(
-        crs.is_projected
-        and axis_info
-        and all(
-            getattr(axis, "unit_conversion_factor", None) is not None
-            and abs(float(axis.unit_conversion_factor) - 1.0) < 1e-12
-            for axis in axis_info[:2]
-        )
-    )
-    if uses_meters:
-        return gdf
-
-    est = gdf.estimate_utm_crs()
-    if est is None:
-        raise ValueError(f"Could not determine a metric analysis CRS from input CRS {crs}")
-    logger.info(f"Reprojecting analysis geometry from {crs} to metric CRS: {est}")
-    return gdf.to_crs(est)
-
 
 def _normalize_huc12(value: Any, *, label: str) -> str:
     """Normalize and validate one HUC12 code as a 12-character text value."""

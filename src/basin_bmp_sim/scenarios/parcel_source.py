@@ -8,6 +8,7 @@ from __future__ import annotations
 from contextlib import closing
 from pathlib import Path
 import sqlite3
+import logging
 
 from basin_bmp_sim.common.validation import fields, integer, list_value, text
 from basin_bmp_sim.domain.parcel_graph import pid_sort_key
@@ -27,13 +28,39 @@ def parcel_source_path(config: dict, base: Path) -> Path | None:
         raise ValueError("Specify exactly one of parcels or parcel_source")
     source = fields(config["parcel_source"], {"path"},
                     {"parcel_table", "geometry_crs", "eligibility_table", "default_eligible_cps",
-                     "weight_table", "downstream_table"}, "parcel_source")
+                     "weight_table", "downstream_table", "domain_path"}, "parcel_source")
     if ("eligibility_table" in source) == ("default_eligible_cps" in source):
         raise ValueError("parcel_source requires exactly one of eligibility_table or default_eligible_cps")
     path = (base / Path(text(source["path"], "parcel_source.path")).expanduser()).resolve(strict=True)
     if not path.is_file() or path.suffix.lower() != ".gpkg":
         raise ValueError("parcel_source.path must be a GeoPackage file (.gpkg)")
+    domain_source_path(config, base)
     return path
+
+
+def domain_source_path(config, base):
+    source = config.get("parcel_source", {})
+    if "domain_path" not in source:
+        return None
+    if "geometry_crs" in source or "downstream_table" not in source:
+        raise ValueError("domain_path sets the analysis CRS and requires downstream_table; omit geometry_crs")
+    path = (base / text(source["domain_path"], "domain_path")).resolve(strict=True)
+    if not path.is_file() or path.suffix.lower() != ".gpkg":
+        raise ValueError("domain_path must be a GeoPackage file")
+    return path
+
+
+def _clipped_dimensions(path, layer, domain_path, source_ids):
+    from basin_bmp_sim.common.landscape_geometry import read_domain, prepare_parcel_geometry, read_parcel_layer
+    domain = read_domain(domain_path, logging.getLogger(__name__))
+    parcels = read_parcel_layer(path, layer)
+    parcels["pid"] = parcels["pid"].map(lambda value: _pid(str(value)))
+    if set(parcels.pid) != source_ids or parcels.pid.duplicated().any():
+        raise ValueError("Geometry and attribute parcel IDs do not match")
+    result = prepare_parcel_geometry(parcels, domain)
+    if result.empty or result.pid.duplicated().any() or result.geometry.is_empty.any() or not result.geometry.is_valid.all():
+        raise ValueError("Invalid or duplicate parcel geometries after domain clipping")
+    return {r.pid: (float(r.area_ha), float(r.perim_m)) for r in result.itertuples()}
 
 
 def _quote(name):
@@ -103,15 +130,16 @@ def _measure_geometry(path, layer, target_crs, info):
 def resolve_parcel_source(config: dict, base: Path) -> dict:
     """Return an ordinary inline strategy with canonical, PID-sorted parcels.
 
-    No database modifications, clipping, inferred eligibility, or pollutant
-    data loading. The CLI handles source fingerprints and output protection.
+    No database modifications, inferred eligibility, or pollutant data loading.
+    Optional domain clipping uses the same metric geometry operations as native science. The CLI handles source fingerprints and output protection.
     """
     path = parcel_source_path(config, base)
     if path is None:
         return config
     source = config["parcel_source"]
     layer = source.get("parcel_table", "parcels")
-    measure = "geometry_crs" in source
+    domain_path = domain_source_path(config, base)
+    measure = "geometry_crs" in source or domain_path is not None
     columns = ("pid",) if measure else ("pid", "area_ha", "perim_m")
     parcels = {}
     try:
@@ -173,7 +201,14 @@ def resolve_parcel_source(config: dict, base: Path) -> dict:
                         raise ValueError(f"{table}: duplicate downstream link for {pid}")
                     seen.add(pid)
                     parcels[pid]["downstream_pid"] = None if raw_down is None else known(raw_down, table)
-            if measure:
+            if domain_path is not None:
+                dimensions = _clipped_dimensions(path, layer, domain_path, set(parcels))
+                parcels = {pid: row for pid, row in parcels.items() if pid in dimensions}
+                for pid, row in parcels.items():
+                    row["area_ha"], row["perim_m"] = dimensions[pid]
+                    if row["downstream_pid"] not in parcels:
+                        row["downstream_pid"] = None
+            elif measure:
                 dimensions = _measure_geometry(path, layer, text(source["geometry_crs"], "geometry_crs"), info)
                 if dimensions.keys() != parcels.keys():
                     raise ValueError("Geometry and attribute parcel IDs do not match")
@@ -182,4 +217,5 @@ def resolve_parcel_source(config: dict, base: Path) -> dict:
     except sqlite3.Error as exc:
         raise ValueError(f"Cannot read GeoPackage {path}: {exc}") from exc
     return {**{key: val for key, val in config.items() if key != "parcel_source"},
+            **({"complete_landscape": True} if domain_path is not None else {}),
             "parcels": [parcels[pid] for pid in sorted(parcels, key=pid_sort_key)]}

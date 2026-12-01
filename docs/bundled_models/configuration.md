@@ -11,8 +11,7 @@ A YAML configuration points to a small set of physical input packages and select
 
 Parcel-related inputs are consolidated in one GeoPackage and outlet-related inputs in a second GeoPackage. Within `parcels.gpkg`, every modeled user input variable has its own `input_*` table.
 
-Configuration mappings must have unique keys, including case-insensitive
-spellings, at all YAML nesting levels. YAML merge keys are allowed only when
+Exact duplicate YAML mapping keys are rejected at all levels. Native case-insensitive configuration fields (including top-level settings, `parallel`, `load_generation` and `manure_loading`) also reject case-insensitive collisions; arbitrary generic parameter identifiers remain case-sensitive. YAML merge keys are allowed only when
 the resulting mapping has no duplicate keys; use one explicit value rather
 than merge-key overrides. Duplicate keys raise an error. The native `outputs` directory must be new
 or empty and separate from configured input data and replay sources. Choose a

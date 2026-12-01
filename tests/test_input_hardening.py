@@ -13,7 +13,8 @@ from shapely.geometry import Point, box
 
 from basin_bmp_sim.config import loading as input_config
 import basin_bmp_sim.config.table_sources as input_tables
-from basin_bmp_sim.config.table_sources import _ensure_projected, _merge_csvs, _normalize_integer_identifier_value, _validate_input_package_schema
+from basin_bmp_sim.common.landscape_geometry import ensure_metric_crs
+from basin_bmp_sim.config.table_sources import _merge_csvs, _normalize_integer_identifier_value, _validate_input_package_schema
 from basin_bmp_sim.config.loading import _load_cps
 from basin_bmp_sim.config.plet_loading import _load_plet_hydrology_lookup
 from basin_bmp_sim.science.plet_defaults import _plet_parameter_defaults
@@ -124,7 +125,7 @@ def test_projected_feet_are_reprojected_to_metric_analysis_crs() -> None:
     assert feet.crs.is_projected
     assert any("foot" in axis.unit_name.lower() for axis in feet.crs.axis_info)
 
-    metric = _ensure_projected(feet, Logger())
+    metric = ensure_metric_crs(feet, Logger())
     assert metric.crs.is_projected
     assert all(abs(float(axis.unit_conversion_factor) - 1.0) < 1e-12 for axis in metric.crs.axis_info[:2])
 
@@ -230,7 +231,7 @@ def test_load_parcels_recovers_pid_when_reader_hides_feature_id(
     domain = gpd.GeoDataFrame(
         geometry=[box(-1, -1, 20, 2)], crs="EPSG:5070"
     )
-    domain = table_sources._ensure_projected(domain, Logger())
+    domain = ensure_metric_crs(domain, Logger())
 
     def read_without_feature_id(path, *, layer=None, fid_as_index=False):
         # Mimic readers that accept/ignore fid_as_index but expose only geometry

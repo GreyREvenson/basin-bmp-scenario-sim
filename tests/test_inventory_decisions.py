@@ -36,6 +36,9 @@ def test_spatial_counts_include_zero_parcels_and_distinguish_host_treatment():
     cfg['parcels'].append(dict(pid='c', area_ha=1, perim_m=100, weight=0, eligible_cps=[]))
     gen = StandaloneStrategy(cfg)
     first, second = gen.generate(1, 3), gen.generate(2, 4)
+    # A custom external design can affect additional parcels; built-in infield cannot.
+    for inv in (first, second):
+        inv['placements'][0]['design']['family'] = 'custom_multisite'
     first['placements'][0]['design']['treated'].append(dict(pid='c', fraction=.5))
     second['placements'][0]['design']['treated'].append(dict(pid='c', fraction=0))
     report = implementation_summary([first, second], cfg['parcels'], cfg['practices'])

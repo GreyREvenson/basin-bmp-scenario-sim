@@ -152,6 +152,10 @@ def normalize_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
     cfg.clear()
     cfg.update(normalized)
     apply_config_defaults(cfg)
+    for namespace in (CFG_LOAD_GENERATION, "manure_loading"):
+        value = cfg.get(namespace)
+        if isinstance(value, dict):
+            cfg[namespace] = _normalized_keys(value)
     parallel = ci_get(cfg, CFG_PARALLEL)
     if isinstance(parallel, dict):
         normalized_parallel = _normalized_keys(parallel)

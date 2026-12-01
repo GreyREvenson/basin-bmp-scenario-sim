@@ -50,6 +50,27 @@ def parse_metrics(rows: list) -> tuple[MetricSpec, ...]:
     return tuple(specs)
 
 
+def validate_evaluator_metrics(evaluator, requested):
+    """Compare the evaluator's own declaration, if provided, to requested metrics.
+
+    Existing user-defined callables without a declaration remain responsible for
+    their semantic labels. Bundled evaluators always declare their metrics.
+    """
+    declared = getattr(evaluator, "metric_specs", None)
+    if declared is None:
+        return
+    supported = {m.name: m for m in parse_metrics(declared)}
+    if set(supported) != {m.name for m in requested}:
+        raise ValueError("Evaluator metric names do not match requested metrics")
+    for spec in requested:
+        actual = supported[spec.name]
+        for field in ("unit", "spatial_support", "temporal_support", "paired_baseline"):
+            if getattr(actual, field) != getattr(spec, field):
+                raise ValueError(f"Evaluator metric {spec.name}: incompatible {field}; expected {getattr(actual, field)!r}")
+        if set(actual.location_ids) != set(spec.location_ids):
+            raise ValueError(f"Evaluator metric {spec.name}: incompatible location_ids")
+
+
 def evaluation_seed(base_seed: int, realization_id: int) -> int:
     """Domain-separated seed, independent of inventory generation and run order."""
     integer(base_seed, "evaluation_base_seed", high=2**64-1)
@@ -70,6 +91,7 @@ def evaluate_inventory(inventory: dict, evaluator: Callable, metrics: tuple[Metr
     # Public callers can construct MetricSpec directly, so validate those too.
     from dataclasses import asdict
     metrics = parse_metrics([dict(asdict(m), location_ids=list(m.location_ids)) for m in metrics])
+    validate_evaluator_metrics(evaluator, metrics)
     integer(evaluation_base_seed, "evaluation_base_seed", high=2**64-1)
     seed = (evaluation_seed(evaluation_base_seed, inventory["realization_id"])
             if seed_override is None else integer(seed_override, "evaluation seed", high=2**64-1))

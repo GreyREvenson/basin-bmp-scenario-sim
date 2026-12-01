@@ -28,7 +28,7 @@ from basin_bmp_sim.common.validation import fields, integer, text
 from basin_bmp_sim.execution.inventory_artifacts import inventory_source
 from basin_bmp_sim.interfaces.inventory_evaluation import (
     EVALUATION_SCHEMA_VERSION, EVALUATION_SEED_POLICY, evaluate_inventory,
-    parse_metrics,
+    parse_metrics, validate_evaluator_metrics,
 )
 
 
@@ -122,6 +122,7 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
         evaluator = factory(deepcopy({**parameters, **draws[o]}), assets.copy())
         if not callable(evaluator):
             raise ValueError("Evaluator factory must return a callable")
+        validate_evaluator_metrics(evaluator, metrics)
         for i in ids:
             filename = f"inventory_{i}.json"
             data = (root / filename).read_bytes()

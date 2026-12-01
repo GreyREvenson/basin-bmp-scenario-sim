@@ -126,7 +126,8 @@ def scientific_input_manifest(model_config: Path,
     the run fingerprint. The YAML's own SHA is handled by the caller.
     """
     model_config = model_config.resolve()
-    references = scientific_input_references(read_config(model_config), model_config.parent,
+    from basin_bmp_sim.config.settings import normalize_config
+    references = scientific_input_references(normalize_config(read_config(model_config)), model_config.parent,
                                              additional_files)
     labels_by_path: dict[Path, set[str]] = {}
     for label, source in references:

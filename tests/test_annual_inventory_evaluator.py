@@ -104,20 +104,17 @@ def test_both_annual_factories_through_ensemble_runner(inputs, tmp_path):
     cfg.pop('huc_parameters')
     write_tables(paths['domain'], input_pollutant_load_rate=[{'pollutant': 'TN', 'value': 15.}],
                  **plet_domain_tables())
-    logger = logging.getLogger('annual-test')
     cfg = adapter.normalize_config(cfg)
-    prepared = adapter.PreparedModelInputs(cfg, adapter.load_and_validate_all(cfg, logger), logger)
-    shared = prepared._shared_payload()
-    pid = str(shared['parcel_ids'][0])
     strategy = tmp_path / 'strategy.yaml'
     strategy.write_text(yaml.safe_dump({
         'schema_version': 1, 'base_seed': 33, 'n_realizations': 2, 'max_placements': 1,
         'practices': [{'cps': 340, 'weight': 1}],
-        'parcels': [{'pid': pid, 'area_ha': float(shared['parcel_area_ha'][0]),
-                     'perim_m': float(shared['parcel_perim_m'][0]), 'weight': 1, 'eligible_cps': [340]}],
+        'parcel_source': {'path': str(paths['parcels']), 'domain_path': str(paths['domain']),
+                          'downstream_table': 'parcel_down', 'default_eligible_cps': [340]},
     }), encoding='utf-8')
     inventory_dir = tmp_path / 'inventories'
-    generate_inventories(strategy, inventory_dir)
+    generated = json.loads(generate_inventories(strategy, inventory_dir).read_text())
+    assert json.loads((inventory_dir / 'inventory_1.json').read_text())['landscape_sha256'] == generated['landscape_sha256']
     for mode in ('statistical', 'plet_rusle'):
         model_path = tmp_path / f'{mode}.yaml'
         model_path.write_text(yaml.safe_dump({**cfg, 'load_generation': {'mode': mode}}), encoding='utf-8')
@@ -138,6 +135,12 @@ def test_both_annual_factories_through_ensemble_runner(inputs, tmp_path):
         assert 0 < tn['scenario'] < tn['baseline']
         assert tn['change'] < 0
         assert result['total_cost_usd'] is None
+        # The factory declares its actual annual mass semantics independently.
+        bad = yaml.safe_load(evaluation.read_text())
+        bad['metrics'][0]['unit'] = 'tonnes/day'
+        evaluation.write_text(yaml.safe_dump(bad))
+        with pytest.raises(ValueError, match='incompatible unit'):
+            evaluate_ensemble(evaluation, inventory_dir, tmp_path / f'bad_{mode}')
     assert not (tmp_path / 'outputs').exists()
 
 

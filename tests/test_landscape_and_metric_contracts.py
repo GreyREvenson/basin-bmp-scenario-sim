@@ -1,0 +1,82 @@
+"""Scientific and physical boundary validation using temporary fixtures."""
+import logging
+
+import numpy as np
+import pytest
+import yaml
+
+from basin_bmp_sim.common.io import read_config, _UniqueConfigLoader
+from basin_bmp_sim.config.settings import normalize_config
+from basin_bmp_sim.domain.inventory import validate_inventory
+from basin_bmp_sim.domain.landscape import landscape_fingerprint
+from basin_bmp_sim.interfaces.inventory_evaluation import evaluate_inventory, parse_metrics
+from basin_bmp_sim.interfaces.annual_inventory_evaluator import evaluate_annual_inventory
+from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
+from test_phase2_scenario_generation import _case
+from test_annual_inventory_evaluator import _inventory
+
+
+@pytest.mark.parametrize('key,value', [('unit','tonnes/day'), ('spatial_support','parcel'),
+                                      ('temporal_support','daily'), ('paired_baseline',False),
+                                      ('location_ids',['other'])])
+def test_evaluator_declared_semantics_checked_before_science(key, value):
+    declared = [{'name':'TN_export', 'unit':'kg/yr', 'spatial_support':'outlet',
+                 'location_ids':['O1'], 'temporal_support':'annual', 'paired_baseline':True}]
+    def evaluate(inv, rng):
+        raise AssertionError('Scientific model must not run with incompatible semantics')
+    evaluate.metric_specs = declared
+    requested = [dict(declared[0], **{key:value})]
+    with pytest.raises(ValueError, match=f'incompatible {key}'):
+        evaluate_inventory(_inventory((340,)), evaluate, parse_metrics(requested), 1)
+
+
+@pytest.mark.parametrize('field', ['linear_length_m', 'buffer_area_ha', 'cost_quantity_ha'])
+def test_zero_dimension_grassed_design_rejected(field):
+    inventory = _inventory((412,))
+    design = inventory['placements'][0]['design']
+    if field == 'cost_quantity_ha':
+        design[field] = 0
+    else:
+        design['metadata'][field] = 0
+        if field == 'buffer_area_ha':
+            design['cost_quantity_ha'] = 0
+    with pytest.raises(ValueError, match='positive length and area'):
+        validate_inventory(inventory)
+
+
+def test_complete_landscape_hash_prevents_hidden_geometry_change(tmp_path):
+    shared, cfg, _ = _case('statistical_multi', tmp_path)
+    ids = ['P1']
+    strategy = StandaloneStrategy({'schema_version':1, 'base_seed':1, 'n_realizations':1,
+        'max_placements':1, 'complete_landscape':True, 'practices':[{'cps':340,'weight':1}],
+        'parcels':[{'pid':'P1','area_ha':1.,'perim_m':100.,'weight':1,
+                    'eligible_cps':[340],'downstream_pid':None}]})
+    inventory = strategy.generate(1, 1)
+    logger = logging.getLogger(__name__)
+    evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(1), logger)
+    shared['parcel_perim_m'] = np.array([101.])
+    with pytest.raises(ValueError, match='landscape fingerprint'):
+        evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(1), logger)
+    assert strategy.landscape_sha256 == landscape_fingerprint(ids, [1], [100], {'P1':None})
+
+
+def test_generic_yaml_preserves_case_distinct_keys_and_rejects_exact_duplicates(tmp_path):
+    raw = 'parameters:\n  parcel_area_ha:\n    A: 1\n    a: 2\n'
+    path = tmp_path / 'config.yaml'
+    path.write_text(raw)
+    assert read_config(path)['parameters']['parcel_area_ha'] == {'A':1,'a':2}
+    with pytest.raises(ValueError, match='Duplicate YAML'):
+        yaml.load(raw + '    A: 3\n', Loader=_UniqueConfigLoader)
+    for source in ('random_seed: 1\nRANDOM_SEED: 2\n',
+                   'parallel: {n_jobs: 1, N_JOBS: 2}',
+                   'load_generation: {mode: statistical, MODE: plet_rusle}',
+                   'manure_loading: {method: a, METHOD: b}'):
+        with pytest.raises(ValueError, match='Duplicate configuration key'):
+            normalize_config(yaml.load(source, Loader=_UniqueConfigLoader))
+
+
+def test_fingerprint_includes_full_graph_and_is_order_independent():
+    graph = {'A':'B', 'B':None}
+    digest = landscape_fingerprint(['A','B'], [1,2], [100,200], graph)
+    assert digest == landscape_fingerprint(['B','A'], [2,1], [200,100], graph)
+    assert digest != landscape_fingerprint(['A','B'], [1,2], [100,200], {'A':None,'B':None})

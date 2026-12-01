@@ -8,21 +8,16 @@ from __future__ import annotations
 from collections import defaultdict
 from copy import deepcopy
 import logging
-import math
 from pathlib import Path
 
 from basin_bmp_sim.bmp.practice_registry import design_family
 from basin_bmp_sim.common.io import read_config
-from basin_bmp_sim.common.validation import fields, finite, integer, list_value
+from basin_bmp_sim.common.validation import fields, integer, list_value
 from basin_bmp_sim.config.loading import load_and_validate_all
 from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
 from basin_bmp_sim.config.validation.configuration import validate_config
-from basin_bmp_sim.domain.constants import (
-    OUTPUT_BUFFER_AREA, OUTPUT_CATCHMENT_RATIO, OUTPUT_IMPACTED_PIDS,
-    OUTPUT_LINEAR_LENGTH, OUTPUT_PORTION_TREATED, OUTPUT_WETLAND_AREA,
-)
-from basin_bmp_sim.domain.inventory import validate_inventory
-from basin_bmp_sim.domain.parcel_graph import iter_full_upstream_by_distance
+from basin_bmp_sim.domain.inventory import validate_inventory, validate_design_dimensions
+from basin_bmp_sim.domain.landscape import fingerprint_upstream
 from basin_bmp_sim.execution.input_provenance import scientific_input_references
 from basin_bmp_sim.scenarios.bmp_designs import BMPDesign
 from basin_bmp_sim.scenarios.generator import RealizedBMPPlacement, sample_bmp_response
@@ -61,45 +56,15 @@ def _physical_placement(ctx, record, afo_hosts):
         treated = tuple((ctx.pid_to_index[t['pid']], float(t['fraction'])) for t in d['treated'])
     except KeyError as exc:
         raise ValueError(f'Inventory parcel ID is absent from the annual model: {exc.args[0]}') from exc
-    if not treated or treated[0][0] != idx or treated[0][1] <= 0:
-        raise ValueError('Inventory design must treat its host first with positive fraction')
     meta = d['metadata']
     quantity = float(d['cost_quantity_ha'])
-    area = float(ctx.parcel_area_ha[idx])
-
-    def agrees(a, b):
-        return math.isclose(a, b, rel_tol=1e-8, abs_tol=1e-9)
-
-    if family == 'infield':
-        fields(meta, set(), set(), 'infield metadata')
-        if treated != ((idx, 1.0),) or not agrees(quantity, area):
-            raise ValueError('Infield inventory must treat the entire native host area')
-    elif family == 'grassed':
-        fields(meta, {OUTPUT_LINEAR_LENGTH, OUTPUT_BUFFER_AREA, OUTPUT_PORTION_TREATED}, set(), 'grassed metadata')
-        length = finite(meta[OUTPUT_LINEAR_LENGTH], 'buffer length', nonnegative=True)
-        buffer_area = finite(meta[OUTPUT_BUFFER_AREA], 'buffer area', nonnegative=True)
-        portion = finite(meta[OUTPUT_PORTION_TREATED], 'portion treated', nonnegative=True)
-        if (len(treated) != 1 or not agrees(portion, treated[0][1]) or not agrees(quantity, buffer_area)
-                or length > float(ctx.parcel_perim_m[idx]) + 1e-9):
-            raise ValueError('Grassed inventory geometry or treatment fraction is inconsistent')
-    elif family == 'wetland':
-        fields(meta, {OUTPUT_WETLAND_AREA, OUTPUT_CATCHMENT_RATIO, OUTPUT_IMPACTED_PIDS}, set(), 'wetland metadata')
-        wet_area = finite(meta[OUTPUT_WETLAND_AREA], 'wetland area', nonnegative=True)
-        ratio = finite(meta[OUTPUT_CATCHMENT_RATIO], 'catchment ratio', nonnegative=True)
-        ids = [str(ctx.parcel_ids[i]) for i, _ in treated]
-        impacted = ','.join(ids) if len(ids) > 1 else ''
+    if family == 'wetland':
         # The native accounting record uses comma-delimited IDs.
+        ids = [str(ctx.parcel_ids[i]) for i, _ in treated]
         if any(',' in p or p.strip() != p for p in ids):
             raise ValueError('Wetland parcel IDs cannot contain commas or surrounding whitespace')
-        upstream = set(iter_full_upstream_by_distance(idx, ctx.parcel_up_idxs, ctx.parcel_ids))
-        total_area = sum(float(ctx.parcel_area_ha[i]) * f for i, f in treated)
-        if (wet_area <= 0 or wet_area > area + 1e-9 or not agrees(wet_area, quantity)
-                or not agrees(total_area, wet_area * (1 + ratio))
-                or meta[OUTPUT_IMPACTED_PIDS] != impacted
-                or any(i not in upstream for i, _ in treated[1:])):
-            raise ValueError('Wetland inventory geometry or upstream treatment is inconsistent with the annual model')
-    else:
-        raise ValueError(f'Unsupported native design family {family!r}')
+    validate_design_dimensions(family, meta, quantity, idx, treated, ctx.parcel_ids,
+                               ctx.parcel_area_ha, ctx.parcel_perim_m, ctx.parcel_up_idxs)
     return PlacementChoice(idx, pid, cps), BMPDesign(family, tuple(meta.items()), treated, quantity)
 
 
@@ -117,6 +82,9 @@ def evaluate_annual_inventory(cfg, shared, inventory, rng, logger, *, feedlot_pr
     validate_inventory(inventory)
     # Prepared data are read-only; mutable realization arrays belong to ctx.
     ctx = ScenarioModelContext(deepcopy(cfg), shared, logger, seed=0)
+    if "landscape_sha256" in inventory and inventory["landscape_sha256"] != fingerprint_upstream(
+            ctx.parcel_ids, ctx.parcel_area_ha, ctx.parcel_perim_m, ctx.parcel_up_idxs):
+        raise ValueError("Inventory landscape fingerprint does not match the annual model")
     ctx.rng = rng
     _validate_feedlot_practices(ctx.feedlot_bmp_cps,
                                 [] if feedlot_practice_codes is None else feedlot_practice_codes,
@@ -171,4 +139,10 @@ def create_evaluator(parameters, input_files):
         return evaluate_annual_inventory(cfg, shared, inventory, rng, logger,
                                          feedlot_practice_codes=feedlot_codes)
 
+    evaluate.metric_specs = [
+        {"name": f"{p}_export", "unit": "kg/yr", "spatial_support": "outlet",
+         "location_ids": list(map(str, shared["outlet_oids"])), "temporal_support": "annual",
+         "paired_baseline": True}
+        for p in shared["pollutants"]
+    ]
     return evaluate

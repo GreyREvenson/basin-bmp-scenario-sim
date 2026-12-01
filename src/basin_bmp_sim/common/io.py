@@ -44,7 +44,7 @@ class _UniqueConfigLoader(yaml.SafeLoader):
         seen = set()
         for key_node, _ in node.value:
             key = self.construct_object(key_node, deep=deep)
-            canonical = key.lower() if isinstance(key, str) else key
+            canonical = key
             try:
                 duplicate = canonical in seen
                 seen.add(canonical)

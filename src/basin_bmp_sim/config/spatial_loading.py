@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+from basin_bmp_sim.common.landscape_geometry import read_domain, prepare_parcel_geometry, read_parcel_layer
 from basin_bmp_sim.domain.parcel_graph import validate_acyclic_downstream_map
 from basin_bmp_sim.domain.constants import (
     CFG_DELIVERY_RATIOS,
@@ -34,9 +35,7 @@ from basin_bmp_sim.domain.constants import (
 )
 from basin_bmp_sim.common.io import (
     MissingInputTableError,
-    list_geopackage_tables,
     read_geodataframe,
-    read_geopackage_integer_ids,
 )
 from basin_bmp_sim.common.utils import ci_get
 from basin_bmp_sim.domain.constants import FRACTION_DOMAIN, NONNEGATIVE_DOMAIN, POSITIVE_DOMAIN
@@ -47,7 +46,6 @@ from basin_bmp_sim.config.table_sources import (
     _read_gpkg_input_table,
     _load_fixed_numeric_variable_table,
     _normalize_pollutant_column,
-    _ensure_projected,
 )
 
 
@@ -72,12 +70,7 @@ def _load_domain(cfg: Dict[str, Any], logger: Any) -> gpd.GeoDataFrame:
     domain_path = Path(raw_domain)
     if not domain_path.exists():
         raise FileNotFoundError(f"Domain not found: {domain_path}")
-    layer = None
-    if domain_path.suffix.lower() == ".gpkg" and "domain" in list_geopackage_tables(domain_path):
-        layer = "domain"
-    domain = read_geodataframe(domain_path, layer=layer) if layer else read_geodataframe(domain_path)
-    domain = _ensure_projected(domain, logger)
-    return domain.rename(columns={c: c.lower() for c in domain.columns})
+    return read_domain(domain_path, logger)
 
 
 def _load_parcels(cfg: Dict[str, Any], domain: gpd.GeoDataFrame, logger: Any) -> gpd.GeoDataFrame:
@@ -88,54 +81,13 @@ def _load_parcels(cfg: Dict[str, Any], domain: gpd.GeoDataFrame, logger: Any) ->
     parcels_path = Path(raw_parcels)
     if not parcels_path.exists():
         raise FileNotFoundError(f"Parcels GeoPackage not found: {parcels_path}")
-    try:
-        parcels = read_geodataframe(
-            parcels_path, layer=GPKG_PARCELS_LAYER, fid_as_index=True
-        )
-    except TypeError:
-        # Older GeoPandas/Fiona combinations may not accept ``fid_as_index``.
-        parcels = read_geodataframe(parcels_path, layer=GPKG_PARCELS_LAYER)
-    except Exception as exc:
-        raise ValueError(
-            f"Parcels GeoPackage must contain spatial layer '{GPKG_PARCELS_LAYER}': {parcels_path}"
-        ) from exc
-
-    parcels = parcels.rename(columns={c: c.lower() for c in parcels.columns})
-    if COL_PID in parcels.columns:
-        parcels = parcels.reset_index(drop=True)
-    else:
-        # In GeoPackage schema v3, ``pid`` is the layer's INTEGER PRIMARY KEY.
-        # OGR/GDAL usually exposes that field as the feature ID rather than as a
-        # normal attribute.  Prefer the FID index when the reader provides it.
-        index_name = str(parcels.index.name or "").lower()
-        if index_name in {"fid", COL_PID}:
-            feature_ids = parcels.index.to_numpy(copy=True)
-            parcels = parcels.reset_index(drop=True)
-            parcels.insert(0, COL_PID, feature_ids)
-        else:
-            # Some GeoPandas/Fiona versions ignore ``fid_as_index`` and return a
-            # zero-based RangeIndex. Recover the real GeoPackage feature IDs
-            # directly from SQLite instead of mistaking row numbers for parcel IDs.
-            feature_ids = read_geopackage_integer_ids(
-                parcels_path, GPKG_PARCELS_LAYER, COL_PID
-            )
-            if len(feature_ids) != len(parcels):
-                raise ValueError(
-                    "Could not recover parcel IDs from the GeoPackage: the number "
-                    "of pid values does not match the number of parcel features"
-                )
-            parcels = parcels.reset_index(drop=True)
-            parcels.insert(0, COL_PID, feature_ids)
+    parcels = read_parcel_layer(parcels_path, GPKG_PARCELS_LAYER, reader=read_geodataframe)
     parcels = _normalize_identifier_columns(parcels, [COL_PID], CFG_PARCELS)
     if parcels[COL_PID].duplicated().any():
         dup_pids = sorted(parcels.loc[parcels[COL_PID].duplicated(), COL_PID].unique().tolist())
         raise ValueError(f"Parcel IDs must be unique in the source parcels layer; duplicates found: {dup_pids}")
     source_pid_universe = set(parcels[COL_PID].tolist())
-    if parcels.crs is None:
-        raise ValueError("Parcels layer must declare a CRS")
-    # The domain establishes the one analysis CRS used for all geometry math.
-    parcels = parcels.to_crs(domain.crs)
-    parcels = gpd.overlay(parcels, domain, how="intersection")
+    parcels = prepare_parcel_geometry(parcels, domain)
     parcels = parcels.rename(columns={c: c.lower() for c in parcels.columns})
     if parcels.empty:
         raise ValueError("No parcels remain after clipping to the domain")
@@ -147,9 +99,6 @@ def _load_parcels(cfg: Dict[str, Any], domain: gpd.GeoDataFrame, logger: Any) ->
         raise ValueError("Parcels contain null or empty geometry after clipping")
     if (~parcels.geometry.is_valid).any():
         raise ValueError("Parcels contain invalid geometry after clipping")
-    parcels["area_m2"] = parcels.geometry.area
-    parcels["perim_m"] = parcels.geometry.length
-    parcels["area_ha"] = parcels["area_m2"] / 10000.0
     validate_numeric_columns_in_domain(
         parcels, ["area_m2", "area_ha", "perim_m"], POSITIVE_DOMAIN, CFG_PARCELS
     )

@@ -38,10 +38,10 @@ def ci_get(d: Mapping[str, Any], key: str) -> Any:
         Value if found; otherwise default.
     """
     key_l = str(key).lower()
-    for k, v in d.items():
-        if str(k).lower() == key_l:
-            return v
-    return None
+    matches = [v for k, v in d.items() if str(k).lower() == key_l]
+    if len(matches) > 1:
+        raise ValueError(f"Duplicate configuration key {key!r} (case-insensitive)")
+    return matches[0] if matches else None
 
 
 def normalize_columns(df: Any) -> Any:

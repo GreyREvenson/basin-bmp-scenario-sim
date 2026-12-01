@@ -3,8 +3,14 @@ from __future__ import annotations
 
 import json
 import math
+import re
 
 from basin_bmp_sim.common.validation import fields, finite, integer, list_value, text
+from basin_bmp_sim.domain.parcel_graph import iter_full_upstream_by_distance
+from basin_bmp_sim.domain.constants import (
+    OUTPUT_BUFFER_AREA, OUTPUT_CATCHMENT_RATIO, OUTPUT_IMPACTED_PIDS,
+    OUTPUT_LINEAR_LENGTH, OUTPUT_PORTION_TREATED, OUTPUT_WETLAND_AREA,
+)
 
 INVENTORY_SCHEMA_VERSION = 1
 
@@ -12,11 +18,13 @@ INVENTORY_SCHEMA_VERSION = 1
 def validate_inventory(inventory: dict) -> None:
     """Validate the physical inventory v1 exchange (not scientific suitability).
 
-    Metadata is descriptive; treatment fractions are authoritative. No geometry,
-    parcel-domain completeness, or model-specific physical constraints are inferred.
+    Built-in design families have common physical invariants. Custom design
+    semantics and landscape-dependent dimensions remain evaluator-owned.
     """
     fields(inventory, {"schema_version", "kind", "realization_id", "seed", "stop_reason",
-                       "bmp_count", "total_cost_usd", "placements"}, set(), "inventory")
+                       "bmp_count", "total_cost_usd", "placements"}, {"landscape_sha256"}, "inventory")
+    if "landscape_sha256" in inventory and not re.fullmatch(r"[0-9a-f]{64}", text(inventory["landscape_sha256"], "landscape_sha256")):
+        raise ValueError("Invalid landscape_sha256")
     if integer(inventory["schema_version"], "inventory schema") != INVENTORY_SCHEMA_VERSION or inventory["kind"] != "bmp_inventory":
         raise ValueError("Expected physical BMP inventory schema v1")
     integer(inventory["realization_id"], "realization_id", 1)
@@ -50,6 +58,7 @@ def validate_inventory(inventory: dict) -> None:
             if pid in seen or fraction > 1:
                 raise ValueError("Duplicate treated parcel or fraction outside [0, 1]")
             seen.add(pid)
+        validate_builtin_design(placement["pid"], design)
     total = inventory["total_cost_usd"]
     if any(cost is None for cost in costs):
         if total is not None:
@@ -62,3 +71,57 @@ def validate_inventory(inventory: dict) -> None:
         json.dumps(inventory, allow_nan=False)
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError("Inventory must contain finite JSON data") from exc
+
+
+def validate_builtin_design(host_pid, design):
+    """Shared local invariants for generated and imported built-in designs."""
+    family = design["family"]
+    if family not in {"infield", "grassed", "wetland"}:
+        return
+    treated, meta, quantity = design["treated"], design["metadata"], design["cost_quantity_ha"]
+    if not treated or treated[0]["pid"] != host_pid or treated[0]["fraction"] <= 0:
+        raise ValueError("Built-in design must treat its host first with positive fraction")
+    def agrees(a, b):
+        return math.isclose(a, b, rel_tol=1e-8, abs_tol=1e-9)
+    if family == "infield":
+        fields(meta, set(), set(), "infield metadata")
+        if len(treated) != 1 or treated[0]["fraction"] != 1 or quantity <= 0:
+            raise ValueError("Infield design requires positive host area and full host treatment")
+    elif family == "grassed":
+        fields(meta, {OUTPUT_LINEAR_LENGTH, OUTPUT_BUFFER_AREA, OUTPUT_PORTION_TREATED}, set(), "grassed metadata")
+        length = finite(meta[OUTPUT_LINEAR_LENGTH], "buffer length", nonnegative=True)
+        area = finite(meta[OUTPUT_BUFFER_AREA], "buffer area", nonnegative=True)
+        fraction = finite(meta[OUTPUT_PORTION_TREATED], "portion treated", nonnegative=True)
+        if (length <= 0 or area <= 0 or quantity <= 0 or len(treated) != 1
+                or not agrees(fraction, treated[0]["fraction"]) or not agrees(quantity, area)):
+            raise ValueError("Grassed design requires positive length and area and consistent treatment fraction and cost quantity")
+    else:
+        fields(meta, {OUTPUT_WETLAND_AREA, OUTPUT_CATCHMENT_RATIO, OUTPUT_IMPACTED_PIDS}, set(), "wetland metadata")
+        area = finite(meta[OUTPUT_WETLAND_AREA], "wetland area", nonnegative=True)
+        finite(meta[OUTPUT_CATCHMENT_RATIO], "catchment ratio", nonnegative=True)
+        ids = [t["pid"] for t in treated]
+        if (area <= 0 or quantity <= 0 or not agrees(area, quantity)
+                or meta[OUTPUT_IMPACTED_PIDS] != (",".join(ids) if len(ids) > 1 else "")):
+            raise ValueError("Wetland design area, cost quantity or impacted parcels are inconsistent")
+
+
+def validate_design_dimensions(family, meta, quantity, host, treated, ids, areas, perimeters, upstream):
+    """Check a locally valid design against the prepared physical landscape."""
+    area = float(areas[host])
+    def agrees(a, b):
+        return math.isclose(a, b, rel_tol=1e-8, abs_tol=1e-9)
+    if family == "infield":
+        if not agrees(quantity, area):
+            raise ValueError("Infield inventory must treat the entire host area")
+    elif family == "grassed":
+        if float(meta[OUTPUT_LINEAR_LENGTH]) > float(perimeters[host]) + 1e-9:
+            raise ValueError("Grassed inventory geometry exceeds host perimeter")
+    elif family == "wetland":
+        wet_area = float(meta[OUTPUT_WETLAND_AREA])
+        ratio = float(meta[OUTPUT_CATCHMENT_RATIO])
+        total_area = sum(float(areas[i]) * f for i, f in treated)
+        catchment = set(iter_full_upstream_by_distance(host, upstream, ids)) if len(treated) > 1 else set()
+        if (wet_area > area * treated[0][1] + 1e-9
+                or not agrees(total_area, wet_area * (1 + ratio))
+                or any(i not in catchment for i, _ in treated[1:])):
+            raise ValueError("Wetland inventory geometry or upstream treatment is inconsistent with the landscape")

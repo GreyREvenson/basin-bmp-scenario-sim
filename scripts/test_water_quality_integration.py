@@ -43,14 +43,18 @@ def _config(name):
 
 
 @pytest.fixture(scope='module')
-def inventories():
+def inventories(tmp_path_factory):
     # Use one common clipped landscape, in the native domain's metric CRS,
     # so each group evaluates exactly the same physical inventory.
     cfg = _config(CASES[0][0])
     parcels = _load_parcels(cfg, _load_domain(cfg, LOGGER), LOGGER)
     by_pid = {str(row.pid): row for row in parcels.itertuples()}
-    result = {}
-    for afo, cps in [(False, 340), (True, 313)]:
+    from basin_bmp_sim.execution.generate_inventory import generate_inventories
+    import json
+    root = tmp_path_factory.mktemp('physical_inventories')
+    generate_inventories(ROOT / 'examples/east_fork/standalone_strategy.yaml', root)
+    result = {False: json.loads((root / 'inventory_1.json').read_text(encoding='utf-8'))}
+    for afo, cps in [(True, 313)]:
         result[afo] = StandaloneStrategy({
             'schema_version': 1, 'base_seed': 42, 'n_realizations': 1,
             'max_placements': 2, 'deterministic_design': True,
@@ -68,7 +72,7 @@ def test_fixed_inventory_on_full_watershed(name, afo, inventories):
     shared = PreparedModelInputs(cfg, load_and_validate_all(cfg, LOGGER), LOGGER)._shared_payload()
     assert len(shared['parcel_ids']) > 1000
     inventory = inventories[afo]
-    assert inventory['bmp_count'] == 2
+    assert inventory['bmp_count'] == (2 if afo else 20)
     result = evaluate_annual_inventory(
         cfg, shared, inventory, np.random.default_rng(1234), LOGGER,
         feedlot_practice_codes=[313] if afo else [],

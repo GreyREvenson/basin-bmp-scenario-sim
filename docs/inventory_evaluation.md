@@ -88,6 +88,8 @@ A metric declaration has the following fields:
 | `temporal_support` | Explicit description of the time support, e.g. `annual total`, `event peak`, `30-year mean`. |
 | `paired_baseline` | Optional boolean (default false); require a matched baseline as well as scenario value. |
 
+A factory may attach its own `metric_specs` list of metric dictionaries to the returned callable, using the same fields as the requested metric declarations. The runner checks the declared metric names, exact units, spatial and temporal supports, locations and paired baseline flag before evaluating inventories; it does not perform implicit conversions. Location and metric order need not match. Both bundled annual evaluators and the demonstration evaluator declare this contract. User-defined callables without `metric_specs` are still accepted, but the framework cannot independently verify their semantic labels: the model developer must ensure the declared quantities match the calculations. Generic YAML keys (including parcel IDs and arbitrary parameter names) are case-sensitive; exact duplicate keys are rejected.
+
 There is no required annual timestep. Each location of each metric returns one
 finite real number, potentially negative. All declared metrics and locations
 must appear exactly once and no undeclared values are allowed. Use distinct
