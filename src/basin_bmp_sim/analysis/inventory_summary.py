@@ -31,14 +31,22 @@ def summarize_evaluations(results, metrics):
     if len(ids) != len(set(ids)):
         raise ValueError("Duplicate evaluation realization IDs")
 
+    summary = summarize_metric_values(results, metrics)
+    return {"schema_version": 1, "kind": "bmp_inventory_evaluation_summary", "n_realizations": len(results),
+            "metrics": summary, **summarize_inventory_attributes(results)}
+
+
+def summarize_metric_values(results, metrics):
+    """Describe declared metrics for any nonempty set of evaluation records."""
+    if not results:
+        raise ValueError("Cannot summarize an empty ensemble")
     summary = {}
     for metric in metrics:
         quantities = ("scenario", "baseline", "change") if metric.paired_baseline else ("scenario",)
         summary[metric.name] = {location: {quantity: statistics([r["values"][metric.name][location][quantity]
                                                             for r in results]) for quantity in quantities}
                                 for location in metric.location_ids}
-    return {"schema_version": 1, "kind": "bmp_inventory_evaluation_summary", "n_realizations": len(results),
-            "metrics": summary, **summarize_inventory_attributes(results)}
+    return summary
 
 
 def summarize_inventory_attributes(results):

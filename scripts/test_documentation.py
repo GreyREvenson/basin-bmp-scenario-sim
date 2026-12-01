@@ -60,6 +60,18 @@ def test_independent_tutorial(tmp_path):
         assert summary["bmp_count"]["n"] == 12
         assert summary["targets"]["recharge_goal"]["n"] == count
     assert json.loads(manifest.read_text(encoding="utf-8")) == source
+    from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
+    import yaml
+    analysis = yaml.safe_load((example / "analysis.yaml").read_text(encoding="utf-8"))
+    analysis["strategies"][0].update(inventory_dir="inventories", evaluation_dir="experiment")
+    config_path = tmp_path / "analysis.yaml"
+    config_path.write_text(yaml.safe_dump(analysis), encoding="utf-8")
+    report_path = analyze_strategies(config_path, tmp_path / "decision_report.json")
+    report = json.loads(report_path.read_text(encoding="utf-8"))["strategies"][0]
+    assert report["implementation"]["n_inventories"] == 12
+    assert report["decisions"]["n_evaluations"] == 144
+    assert len(report["decisions_by_parameter_set"]) == 3
+
 
 
 @pytest.mark.parametrize("path", sorted(EXAMPLES.glob("*.yaml")), ids=lambda p: p.stem)

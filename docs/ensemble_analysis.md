@@ -16,7 +16,84 @@ An evaluation configuration may specify named targets with `metric`, `location`,
 
 For matched structural comparisons, the Python function `analysis.uncertainty_experiment.compare_matched_evaluations` checks compatible metric definitions, IDs, inventory hashes and seeds and summarizes right-minus-left differences. The analyst must also verify run manifests and ensure actual paired scientific conditions. Different strategies generally produce different inventories, so compare distributions rather than pretending inventory IDs imply matching implementations.
 
-For joint cost/outcome trade-offs, retain individual result records and compute decision-specific quantities using compatible costs and metrics. The generic workflow does not currently supply a general cost-effectiveness optimizer, Pareto CLI or strategy-comparison CLI. The [coupled annual analysis tools](bundled_models/ensemble_analysis.md) provide more specialized pollutant-specific decision support with a different result schema.
+## Analyze completed runs
+
+Use `basin-bmp-analyze analysis.yaml report.json` (or `python -m basin_bmp_sim.execution.analyze_inventory analysis.yaml report.json`). This command reads completed, hash-verified inventories and optional evaluation directories. It does not rerun a scientific model or import native scientific dependencies. Paths in the YAML are relative to the YAML file; the report must be a new file outside the input directories. It works with inline and GeoPackage-backed strategies, using their saved resolved physical inputs rather than reopening the original landscape.
+
+For a physical-only analysis, specify `schema_version: 1` and `strategies` containing one or more `{name, inventory_dir}` mappings. An optional `budget_usd` can also be used without scientific evaluation. For environmental outcomes, add `evaluation_dir` to each strategy:
+
+```yaml
+schema_version: 1
+strategies:
+  - name: cover_crop_strategy
+    inventory_dir: outputs/cover_crop_inventories
+    evaluation_dir: outputs/cover_crop_evaluation
+  - name: mixed_practices
+    inventory_dir: outputs/mixed_inventories
+    evaluation_dir: outputs/mixed_evaluation
+budget_usd: 100000
+targets:
+  - name: nitrogen_goal
+    metric: TN_export
+    location: outlet-A
+    quantity: scenario
+    operator: '<='
+    threshold: 9500
+cost_effectiveness:
+  metric: TN_export
+  location: outlet-A
+  quantity: change
+  direction: decrease
+objectives:
+  - metric: TN_export
+    location: outlet-A
+    quantity: scenario
+    direction: decrease
+  - metric: TP_export
+    location: outlet-A
+    quantity: scenario
+    direction: decrease
+scientific_comparability_confirmed: true
+```
+
+The metric names and locations above are illustrative; use the exact declarations in your completed evaluation runs. All evaluated strategies must have matching metric declarations, including units and supports. Targets, cost effectiveness and objectives are optional, independent report settings; they need not have been declared during evaluation. Costs must use comparable dollar bases and accounting periods. The budget is an analysis threshold, not a new implementation constraint; it does not modify an inventory.
+
+### Physical implementation and GIS
+
+`implementation` uses all generated inventories, including empty inventories. `evaluated_implementation` uses only the distinct physical inventories actually evaluated. Each includes cost and BMP-count statistics, stop reasons, and three spatial/practice tables:
+
+- `parcels`: every declared parcel, including those with zero placements; `host_fraction` is the fraction of inventories containing any BMP hosted there. `treated_fraction_of_inventories` is the fraction containing any strictly positive treatment fraction on that parcel, regardless of host.
+- `eligible_pairs`: every declared eligible parcel/practice pair, including zero observed occurrences. `fraction` is the fraction of inventories containing that pair; a zero selection weight can still make an eligible pair unselectable.
+- `practices`: the distribution of counts of individual placements per inventory and the fraction of inventories with at least one placement of that practice.
+
+The treatment occurrence probability is not the fraction of a parcel's area treated, a union of overlapping BMP footprints, or a modeled pollutant reduction. These are empirical frequencies conditional on the specified strategy, not independently calibrated adoption probabilities. The rows can be exported for a GIS join, for example:
+
+```python
+import json
+import pandas as pd
+
+with open('report.json', encoding='utf-8') as stream:
+    report = json.load(stream)
+physical = report['strategies'][0]['implementation']
+pd.DataFrame(physical['parcels']).to_csv('parcel_frequencies.csv', index=False)
+pd.DataFrame(physical['eligible_pairs']).to_csv('practice_frequencies.csv', index=False)
+```
+
+Join by the preserved parcel ID, reading it as text when necessary. See [GIS workflow](gis_workflow.md) for the underlying physical data.
+
+### Budget, environmental targets and cost effectiveness
+
+`decisions` describes the scientific evaluation records, with equal weight for each complete balanced experimental cell/repetition. Individual targets and the intersection of all targets are reported. If a budget is supplied, `joint_budget_targets` and `joint_budget_all_targets` count evaluations that satisfy both the economic and environmental criteria. Unknown cost is not zero: the lower bound counts only confirmed successes, and the upper bound also counts otherwise successful outcomes with unknown budget status. These are bounds due to missing information, not confidence intervals. `implementation_budget` uses all distinct physical inventories; scientific decisions use the evaluated subset and may have a different denominator.
+
+Cost effectiveness is cost divided by favorable paired change, in USD per unit of environmental benefit. Choose `increase` or `decrease` explicitly. Only evaluations with known cost and strictly positive benefit have a defined ratio; counts of nonpositive benefits and unknown costs are reported, so a favorable ratio distribution cannot hide failures. A zero cost with positive benefit gives a zero ratio. The arithmetic mean of these ratios is not the ratio of mean cost to mean benefit. Compare economic time horizons and cost categories before interpreting the result.
+
+### Strategy trade-offs and robustness
+
+`objectives` optionally defines several environmental quantities to minimize or maximize, with cost always minimized. Each objective declares `metric`, `location`, `quantity`, and `direction`. The report compares the mean cost across distinct evaluated inventories and the mean environmental response across the balanced evaluation grid. A strategy is nondominated if no other listed strategy is at least as good on every objective and strictly better on at least one. Equal vectors do not dominate. The Pareto report requires at least two strategies, complete known costs and explicit `scientific_comparability_confirmed: true`. This assertion is the analyst's responsibility: matching names, units and supports alone do not establish comparable model assumptions, forcing, costs or sampled inventory populations.
+
+Conditional decision summaries for each epistemic parameter set appear in `decisions_by_parameter_set`, accompanied by the sampled parameters. Compare the conditional target and cost-effectiveness distributions to assess robustness rather than relying on one pooled value. To explore structural uncertainty, evaluate the same inventories with alternative models, then analyze the resulting directories side by side. Comparisons are descriptive, never implicitly paired by IDs. The existing matched structural-comparison function remains available when the analyst establishes meaningful pairing. No ranking across incomparable models, optimization, population sensitivity attribution or dependence-aware confidence intervals are implied.
+
+The analysis command verifies the recorded inventory hashes, evaluation configuration and result hashes, complete experimental grid, inventory linkage, physical counts/costs, metric schema and paired changes. It records the consumed manifest hashes. It is a reader of completed run artifacts, not a certification of scientific validity or a tamper-proof signature. It retains the inventory and scalar response records in memory. For specialized coupled annual analysis, see [coupled annual analysis tools](bundled_models/ensemble_analysis.md).
 
 ## Uncertainty versus statistical precision
 

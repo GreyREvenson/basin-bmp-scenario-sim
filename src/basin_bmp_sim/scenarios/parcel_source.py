@@ -57,9 +57,9 @@ def _measure_geometry(path, layer, target_crs, info):
         import fiona
         from pyproj import CRS, Transformer
         from shapely.geometry import shape
-        from shapely.ops import transform
+        from shapely import transform
     except ImportError as exc:
-        raise ValueError("Geometry-derived dimensions require Fiona, Shapely and pyproj; install .[native] or these GIS packages") from exc
+        raise ValueError("Geometry-derived dimensions require Fiona, Shapely >= 2.1 and pyproj; install .[native] or these GIS packages") from exc
     try:
         crs = CRS.from_user_input(target_crs)
         if not crs.is_projected or len(crs.axis_info) != 2 or any(
@@ -89,7 +89,7 @@ def _measure_geometry(path, layer, target_crs, info):
                 geom = shape(feature.geometry)
                 if geom.geom_type not in ("Polygon", "MultiPolygon") or geom.is_empty or not geom.is_valid:
                     raise ValueError(f"Parcel {pid}: expected valid nonempty polygon geometry")
-                geom = transform(project, geom)
+                geom = transform(geom, project, interleaved=False)
                 if geom.is_empty or not geom.is_valid:
                     raise ValueError(f"Parcel {pid}: invalid projected geometry")
                 dimensions[pid] = (float(geom.area / 10000), float(geom.length))

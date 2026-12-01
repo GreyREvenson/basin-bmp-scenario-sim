@@ -97,10 +97,10 @@ class StrategyComparisonConfig:
 
 def _pareto_flags(costs: list[float], benefits: list[float]) -> list[bool]:
     """Minimize mean cost and maximize benefit; ties do not dominate."""
-    return [not any(
-        j != i and costs[j] <= costs[i] and benefits[j] >= benefits[i] and
-        (costs[j] < costs[i] or benefits[j] > benefits[i])
-        for j in range(len(costs))) for i in range(len(costs))]
+    from basin_bmp_sim.analysis.pareto import pareto_flags
+    if len(costs) != len(benefits):
+        raise ValueError("Cost and benefit counts differ")
+    return pareto_flags(zip(costs, (-b for b in benefits))) if costs else []
 
 
 def _load_and_compare(config: StrategyComparisonConfig,

@@ -10,6 +10,7 @@ From the repository root, install with `python -m pip install -e .` and run:
 basin-bmp-generate examples/independent/strategy.yaml outputs/inventories
 basin-bmp-evaluate examples/independent/evaluation.yaml outputs/inventories outputs/evaluation
 basin-bmp-evaluate examples/independent/experiment.yaml outputs/inventories outputs/experiment
+basin-bmp-analyze examples/independent/analysis.yaml outputs/decision_report.json
 ```
 
 The same commands can be invoked as `python -m basin_bmp_sim.execution.generate_inventory` and `python -m basin_bmp_sim.execution.evaluate_inventory` with the respective arguments. Choose new output directories when repeating the tutorial.
@@ -30,6 +31,10 @@ Inspect `outputs/evaluation/summary.json` for scenario and baseline recharge vol
 
 Classifying the mean increment as epistemic and conditional repetitions as aleatory is an illustrative scientific interpretation. In a real study justify those assumptions, distributions and scopes with evidence. Read [uncertainty experiments](../../docs/uncertainty_experiments.md) for limitations of the decomposition.
 
-## 4. Adapt to your own study
+## 4. Analyze implementation and outcomes
+
+[analysis.yaml](analysis.yaml) reads the crossed experiment and its physical inventories, reports occurrence frequencies, joint budget/recharge attainment and cost per positive recharge increment. It does not rerun any scientific calculations. Its paths resolve relative to the configuration file and assume the commands above were run from the repository root. The budget and target are illustrative; this is not a recommendation or economic valuation of recharge. For multiple strategies, use the [strategy analysis guide](../../docs/ensemble_analysis.md).
+
+## 5. Adapt to your own study
 
 Replace the synthetic parcel attributes with your own landscape identifiers, dimensions and eligibility. Preserve the source GIS layer and identifier mapping. Select suitable practice design families and document weights and constraints. Replace the demonstration factory with an importable evaluator of your choice and declare the environmental metrics and model assets. Keep inventories fixed for structural comparisons, and use separate evaluation output directories. See [generation](../../docs/standalone_generation.md), [evaluation](../../docs/inventory_evaluation.md), and [ensemble interpretation](../../docs/ensemble_analysis.md).

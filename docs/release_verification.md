@@ -7,13 +7,13 @@
 Install the core and test tooling with `python -m pip install -e ".[dev]"`. From the repository root:
 
 ```bash
-python -m pytest tests/test_standalone_generation.py tests/test_geopackage_generation.py tests/test_inventory_evaluation.py tests/test_uncertainty_experiment.py tests/test_model_independent_core.py
+python -m pytest tests/test_standalone_generation.py tests/test_geopackage_generation.py tests/test_inventory_evaluation.py tests/test_uncertainty_experiment.py tests/test_inventory_decisions.py tests/test_model_independent_core.py
 python -m pytest scripts/test_documentation.py -k independent
 ```
 
 The independent workflow tests use synthetic data and include an import-boundary test that blocks optional native dependencies. The independent documentation checks run the shipped tutorial configurations. They are opt-in because they use repository example files.
 
-For package verification, build a wheel (`python -m pip wheel --no-deps -w dist .`), install the resulting wheel in a separate environment, and verify `basin-bmp-generate --help` and `basin-bmp-evaluate --help`. Run the tutorial in that environment. An import-boundary test is not a substitute for an actual clean-environment installation.
+For package verification, build a wheel (`python -m pip wheel --no-deps -w dist .`), install the resulting wheel in a separate environment, and verify `basin-bmp-generate --help`, `basin-bmp-evaluate --help` and `basin-bmp-analyze --help`. Run the tutorial in that environment. An import-boundary test is not a substitute for an actual clean-environment installation.
 
 ## Entire framework
 

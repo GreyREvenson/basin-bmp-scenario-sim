@@ -35,6 +35,7 @@ class BlockNative(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0, BlockNative())
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
+from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
 from basin_bmp_sim.domain.inventory import validate_inventory
 import yaml
 root = Path(sys.argv[1])
@@ -65,6 +66,10 @@ generate_inventories(s, root / 'inventories', gis_tables=True)
 validate_inventory(json.loads((root / 'inventories/inventory_1.json').read_text()))
 manifest = evaluate_ensemble(e, root / 'inventories', root / 'evaluations')
 assert json.loads(manifest.read_text())['status'] == 'complete'
+a = root / 'analysis.yaml'
+a.write_text(yaml.safe_dump({'schema_version': 1, 'strategies': [{'name': 'one', 'inventory_dir': 'inventories', 'evaluation_dir': 'evaluations'}]}))
+report = analyze_strategies(a, root / 'report.json')
+assert json.loads(report.read_text())['strategies'][0]['implementation']['n_inventories'] == 2
 assert all(sys.modules.get(name) is None for name in blocked)
 '''
     env = dict(os.environ, PYTHONPATH=str(Path(basin_bmp_sim.__file__).resolve().parents[1]))

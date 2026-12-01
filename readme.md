@@ -23,7 +23,7 @@ flowchart TD
 
 - **Generate:** sample eligible locations, practice types, designs and optional costs, subject to implementation constraints. No environmental model is required.
 - **Evaluate:** supply a scientific evaluator that consumes an inventory and returns named environmental metrics with declared units and spatial and temporal supports. The same inventories can be reused across model structures or parameterizations.
-- **Inform:** summarize distributions of environmental outcomes, assess target attainment, and investigate variation in implementation, scientific parameters and conditional performance.
+- **Inform:** summarize distributions of environmental outcomes, assess joint budget and environmental target attainment, compare strategy trade-offs and investigate variation in implementation, scientific parameters and conditional performance.
 
 Water quality is the original and primary application, but the experimental machinery is not specific to pollutants or a particular watershed model. Problems involving spatially distributed management interventions can use the same approach to evaluate groundwater recharge, flood mitigation, carbon storage, habitat or other environmental outcomes. The selected scientific model must provide the appropriate calculations; these additional applications are not claims of bundled scientific capabilities.
 
@@ -49,6 +49,7 @@ To learn the core workflow without native dependencies, run the included small, 
 basin-bmp-generate examples/independent/strategy.yaml outputs/inventories
 basin-bmp-evaluate examples/independent/evaluation.yaml outputs/inventories outputs/evaluation
 basin-bmp-evaluate examples/independent/experiment.yaml outputs/inventories outputs/experiment
+basin-bmp-analyze examples/independent/analysis.yaml outputs/decision_report.json
 ```
 
 For real landscapes, read parcel dimensions, eligibility, weights and drainage directly from a GeoPackage and optionally export normalized GIS join tables. See the [GIS workflow](docs/gis_workflow.md) and runnable East Fork example.

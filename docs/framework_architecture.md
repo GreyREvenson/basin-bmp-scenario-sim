@@ -15,6 +15,8 @@ flowchart LR
     U[Parameter sets and scientific repetitions] --> E
     E --> R[Validated scalar responses]
     R --> A[Summaries, targets and contrasts]
+    I --> C[Completed-run decision analysis]
+    R --> C
 ```
 
 ## Responsibilities and canonical modules
@@ -30,6 +32,8 @@ flowchart LR
 | `interfaces.uncertainty` | Experiment definitions, outer draws and keyed RNG helpers |
 | `execution.generate_inventory`, `execution.evaluate_inventory` | File orchestration, seeds, manifest lifecycle and content verification |
 | `analysis.inventory_summary`, `analysis.uncertainty_experiment` | Generic response summaries, finite-grid variance partition, targets, matched comparisons |
+| `execution.inventory_artifacts`, `execution.analyze_inventory` | Verified completed-run ingestion and model-independent strategy reports |
+| `analysis.inventory_decisions`, `analysis.pareto` | Physical occurrence frequencies, joint attainment, cost effectiveness and non-dominance |
 | `execution.input_provenance` | Framework, software and declared asset fingerprints |
 
 `reference_backend.inventory_demo` demonstrates the evaluator factory contract without framework imports. It is an illustrative calculation, not scientific validation. Core installation requires NumPy, pandas and PyYAML. The independent execution path does not import native science, native configuration or BMI components unless the selected evaluator needs them. `interfaces.annual_inventory_evaluator` is an optional bridge to the bundled annual water-quality science; it imports native input loaders and scientific kernels only when selected.
