@@ -1,0 +1,76 @@
+"""Bounded reporting of attributed changes, not partial-model simulations."""
+from bisect import bisect_right
+from basin_bmp_sim.common.validation import fields, finite, integer, list_value
+
+
+def parse_trajectory(config, metrics, targets):
+    if config is None:
+        return None
+    fields(config, set(), {'budgets_usd', 'sample_size'}, 'trajectory configuration')
+    budgets = [finite(x, 'trajectory budget', nonnegative=True)
+               for x in list_value(config.get('budgets_usd', []), 'trajectory budgets')]
+    if budgets != sorted(set(budgets)):
+        raise ValueError('Trajectory budgets must be strictly increasing')
+    if not any(m.paired_baseline for m in metrics):
+        raise ValueError('Trajectories require paired metrics')
+    if budgets and (not targets or any(t['quantity'] not in ('change', 'scenario') or
+                    not next(m.paired_baseline for m in metrics if m.name == t['metric']) for t in targets)):
+        raise ValueError('Trajectory budgets require targets on paired scenario/change metrics')
+    return {'budgets_usd': budgets, 'sample_size': integer(config.get('sample_size', 20), 'trajectory sample size', 0, 1000)}
+
+
+def trajectory(inventory, row):
+    """Inventory ordering is arbitrary; never reinterpret contributions as causal effects."""
+    changes = {m: {loc: [0.] for loc, q in locations.items() if 'change' in q}
+               for m, locations in row['values'].items() if any('change' in q for q in locations.values())}
+    costs = [0.]
+    for placement, impact in zip(inventory['placements'], row['bmp_impacts']):
+        c = placement['cost_usd']
+        costs.append(None if c is None or costs[-1] is None else finite(costs[-1] + c, 'cumulative cost'))
+        for m, locations in changes.items():
+            for loc, curve in locations.items():
+                curve.append(finite(curve[-1] + impact['changes'][m][loc], 'cumulative change'))
+    return {'realization_id': row['realization_id'], 'parameter_set_id': row.get('parameter_set_id', 1),
+            'replicate_id': row.get('replicate_id', 1), 'cost_usd': costs, 'changes': changes}
+
+
+def update(state, config, inventory, row, targets):
+    if config is None:
+        return
+    path = trajectory(inventory, row)
+    state['n'] = state.get('n', 0) + 1
+    sample = state.setdefault('sample', [])
+    # Keep the lexicographically earliest IDs regardless of loop order or workers.
+    key = lambda p: (p['realization_id'], p['parameter_set_id'], p['replicate_id'])
+    if config['sample_size'] and (len(sample) < config['sample_size'] or key(path) < key(sample[-1])):
+        sample.append(path)
+        sample.sort(key=key)
+        del sample[config['sample_size']:]
+    counts = state.setdefault('budget_counts', {t['name']: [[0, 0] for _ in config['budgets_usd']] for t in targets})
+    for j, budget in enumerate(config['budgets_usd']):
+        costs = path['cost_usd']
+        # Unknown costs make the affordable prefix uncertain; never treat them as zero.
+        if costs[-1] is None:
+            for t in targets:
+                counts[t['name']][j][1] += 1
+            continue
+        k = bisect_right(costs, budget) - 1
+        for t in targets:
+            value = path['changes'][t['metric']][t['location']][k]
+            entry = row['values'][t['metric']][t['location']]
+            if k == len(costs) - 1:
+                # Use the actual final response, avoiding cancellation at inclusive thresholds.
+                value = entry[t['quantity']]
+            elif t['quantity'] == 'scenario':
+                value += entry['baseline']
+            hit = value <= t['threshold'] if t['operator'] == '<=' else value >= t['threshold']
+            counts[t['name']][j][0] += int(hit)
+
+
+def report(state, config, targets):
+    n = state['n']
+    return {'kind': 'attributed_trajectories', 'ordering': 'inventory_generation_order',
+            'interpretation': 'Attributed changes, not independently simulated partial inventories; budget uses last affordable prefix.',
+            'n_evaluations': n, 'sample': state['sample'], 'budgets_usd': config['budgets_usd'],
+            'targets': targets, 'budget_attainment': {name: [dict(attained=y, unknown=u, fraction_lower=y/n,
+                  fraction_upper=(y+u)/n) for y,u in counts] for name,counts in state['budget_counts'].items()}}

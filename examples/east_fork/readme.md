@@ -20,6 +20,7 @@ From the repository root, use new output directories:
 basin-bmp-generate examples/east_fork/standalone_strategy.yaml outputs/east_fork_inventory --gis-tables
 basin-bmp-evaluate examples/east_fork/evaluation.yaml outputs/east_fork_inventory outputs/east_fork_evaluation
 basin-bmp-analyze examples/east_fork/analysis.yaml outputs/east_fork_decisions.json
+basin-bmp-plot outputs/east_fork_decisions.json outputs/east_fork_figures --metric TN_export
 ```
 
 1. The strategy reads the full clipped parcel domain, physical dimensions, selection weights and downstream links. It generates 12 inventories with up to 20 cover crop implementations each. Explicit uniform practice eligibility is a demonstration assumption, not an inference from land use. Use a parcel-specific eligibility table for real planning studies.
@@ -33,9 +34,10 @@ Read `run_manifest.json` for provenance and completion. The analysis report incl
 To investigate the same outcome without saving each inventory or evaluation, run:
 
 ```bash
-basin-bmp-stream examples/east_fork/standalone_strategy.yaml examples/east_fork/evaluation.yaml outputs/east_fork_stream --retention summary --budget-usd 20000 --cost-effectiveness TN_export 1 decrease
-basin-bmp-stream examples/east_fork/standalone_strategy_limited.yaml examples/east_fork/evaluation.yaml outputs/east_fork_stream_limited --retention summary --budget-usd 20000 --cost-effectiveness TN_export 1 decrease
+basin-bmp-stream examples/east_fork/standalone_strategy.yaml examples/east_fork/evaluation.yaml outputs/east_fork_stream --retention summary --budget-usd 20000 --cost-effectiveness TN_export 1 decrease --quantile-sample-size 64
+basin-bmp-stream examples/east_fork/standalone_strategy_limited.yaml examples/east_fork/evaluation.yaml outputs/east_fork_stream_limited --retention summary --budget-usd 20000 --cost-effectiveness TN_export 1 decrease --quantile-sample-size 64
 basin-bmp-analyze examples/east_fork/stream_analysis.yaml outputs/east_fork_stream_comparison.json
+basin-bmp-plot outputs/east_fork_stream_comparison.json outputs/east_fork_stream_figures --metric TN_export
 ```
 
 The second strategy limits implementation to 10 BMPs. The evaluation assumptions, selected IDs and seed policies are the same. This enables a descriptive comparison of implementation costs, nitrogen and phosphorus outcomes, joint target/budget attainment, and nondominated mean cost/environmental trade-offs. Both streaming runs retain no individual records by default. The comparison uses their verified summaries, and the decision criteria must match those specified at simulation time. This is not optimization, a paired significance test, or a claim that the strategy with more BMPs is necessarily preferable. See [ensemble analysis](../../docs/ensemble_analysis.md) and [streaming execution](../../docs/streaming_execution.md).

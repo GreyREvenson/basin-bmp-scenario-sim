@@ -14,6 +14,7 @@ import numpy as np
 
 from basin_bmp_sim.common.validation import finite
 from basin_bmp_sim.analysis.inventory_decisions import metric_value
+from basin_bmp_sim.analysis.inventory_summary import distribution
 
 
 def _add(moment, value):
@@ -192,6 +193,8 @@ def report(state, resolved, metrics, targets, budget, spatial, experiment, effec
         summary = _stats(e['pooled'])
         if 'sample' in e:
             sample = e['sample']
+            result.setdefault('distributions', {}).setdefault(name, {}).setdefault(loc, {})[quantity] = distribution(
+                sample, method='exact' if len(sample) == summary['n'] else 'uniform_reservoir_v1')
             summary['quantiles'] = {'method': 'exact' if len(sample) == summary['n'] else 'uniform_reservoir_v1',
                                     'sample_size': len(sample),
                                     **{f'p{p:02}': finite(np.quantile(sample, p/100), 'quantile') for p in (5, 50, 95)}}

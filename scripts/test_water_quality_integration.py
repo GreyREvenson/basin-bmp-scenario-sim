@@ -102,7 +102,7 @@ def test_end_to_end_water_quality_tutorial(tmp_path):
     evaluate_ensemble(example / 'evaluation.yaml', inv, ev)
     analysis = yaml.safe_load((example / 'analysis.yaml').read_text(encoding='utf-8'))
     options = dict(retention='summary', batch_size=2, budget_usd=analysis['budget_usd'],
-                   cost_effectiveness=analysis['cost_effectiveness'])
+                   cost_effectiveness=analysis['cost_effectiveness'], quantile_sample_size=32)
     stream_ensemble(example / 'standalone_strategy.yaml', example / 'evaluation.yaml', stream,
                     detail_ids=[1], **options)
     stream_ensemble(example / 'standalone_strategy_limited.yaml', example / 'evaluation.yaml', limited, **options)
@@ -122,6 +122,8 @@ def test_end_to_end_water_quality_tutorial(tmp_path):
     assert a['implementation']['n_inventories'] == 12
     assert a['evaluated_implementation']['n_inventories'] == b['evaluated_implementation']['n_inventories'] == 3
     assert a['decisions']['n_evaluations'] == 12
+    assert a['trajectories'] == b['trajectories']
+    assert b['distributions']['TN_export']['1']['change']['sample_size'] == 12
     for key in ('targets', 'within_budget', 'joint_budget_all_targets'):
         assert a['decisions'][key] == b['decisions'][key]
     for metric, locations in a['metrics'].items():

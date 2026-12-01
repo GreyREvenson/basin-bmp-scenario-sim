@@ -24,6 +24,7 @@ from basin_bmp_sim.common.io import _UniqueConfigLoader
 from basin_bmp_sim.common.json_io import decode_json
 from basin_bmp_sim.common.paths import replace_with_windows_retry, validate_output_paths
 from basin_bmp_sim.common.validation import fields, finite, integer, text
+from basin_bmp_sim.analysis import trajectories
 from basin_bmp_sim.execution.evaluate_inventory import _snapshot_assets
 from basin_bmp_sim.execution.analyze_inventory import _objective
 from basin_bmp_sim.execution.generate_inventory import _source_hash
@@ -54,6 +55,7 @@ class _Worker:
         self.strategy = StandaloneStrategy(resolved)
         self.metrics = parse_metrics(config['metrics'])
         self.seed = config['evaluation_base_seed']
+        self.attributed_impacts = config.get('trajectory') is not None
         parameters = config.get('parameters', {})
         self.experiment = parse_experiment(config['experiment'], parameters) if 'experiment' in config else None
         module, name = config['factory'].split(':')
@@ -81,7 +83,8 @@ class _Worker:
         for o, model in enumerate(self.models, 1):
             for r in range(1, (self.experiment.replicates if self.experiment else 1)+1):
                 kwargs = {'seed_override': experiment_evaluation_seed(self.seed, o, i, r)} if self.experiment else {}
-                row = evaluate_inventory(inventory, model, self.metrics, self.seed, **kwargs)
+                row = evaluate_inventory(inventory, model, self.metrics, self.seed,
+                                         attributed_impacts=self.attributed_impacts, **kwargs)
                 if self.experiment:
                     row.update(parameter_set_id=o, replicate_id=r)
                 row['inventory_sha256'] = digest
@@ -151,12 +154,13 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
     raw_strategy, strategy_hash = _read_yaml(source)
     config, evaluation_hash = _read_yaml(evaluation)
     fields(config, {'schema_version', 'evaluation_base_seed', 'factory', 'metrics'},
-           {'parameters', 'input_files', 'experiment', 'targets'}, 'evaluation configuration')
+           {'parameters', 'input_files', 'experiment', 'targets', 'trajectory'}, 'evaluation configuration')
     if integer(config['schema_version'], 'schema_version') != EVALUATION_SCHEMA_VERSION:
         raise ValueError('Unsupported evaluation configuration schema')
     seed = integer(config['evaluation_base_seed'], 'evaluation_base_seed', high=2**64-1)
     metrics = parse_metrics(config['metrics'])
     targets = parse_targets(config.get('targets', []), metrics)
+    trajectory_config = trajectories.parse_trajectory(config.get('trajectory'), metrics, targets)
     effectiveness = _objective(cost_effectiveness, metrics, effectiveness=True) if cost_effectiveness is not None else None
     metric_names = {m.name for m in metrics}
     retained = sorted(metric_names if retain_metrics is None else {text(m, 'retained metric') for m in retain_metrics})
@@ -291,13 +295,16 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
                                 raise ValueError('Evaluator RNG policy changed during streaming execution')
                             streaming_summary.update(state, inventory, rows, metrics, targets, budget, spatial,
                                                      [p['cps'] for p in resolved['practices']], quantile_sample_size, effectiveness)
+                            if trajectory_config is not None:
+                                for row in rows:
+                                    trajectories.update(state.setdefault('trajectories', {}), trajectory_config, inventory, row, targets)
                             keep_detail = retention == 'detailed' or i in detailed
                             if keep_detail:
                                 db.execute('INSERT INTO inventories VALUES (?,?)', (i, _json(inventory)))
                             if retention != 'summary' or keep_detail:
                                 db.executemany('INSERT INTO evaluations VALUES (?,?,?,?)',
                                     ((i, row.get('parameter_set_id',1), row.get('replicate_id',1),
-                                      _json(row if keep_detail else {**row, 'values': {k: v for k,v in row['values'].items() if k in retained}}))
+                                      _json(row if keep_detail else {**{k: v for k,v in row.items() if k != 'bmp_impacts'}, 'values': {k: v for k,v in row['values'].items() if k in retained}}))
                                      for row in rows))
                         try:
                             changed = snapshot() != provenance
@@ -330,6 +337,8 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
             if any(_file_content_sha256(out / name) != digest for name,digest in copy_hashes.items()):
                 raise ValueError('Streaming configuration snapshot changed')
             summary = streaming_summary.report(state, resolved, metrics, targets, budget, spatial, experiment, effectiveness)
+            if trajectory_config is not None:
+                summary['trajectories'] = trajectories.report(state['trajectories'], trajectory_config, targets)
             summary.update(schema_version=1, kind='bmp_streaming_summary', metrics_schema=identity['metrics'])
             _publish(out / 'summary.json', summary)
             db.execute("UPDATE checkpoint SET status='complete' WHERE id=1")

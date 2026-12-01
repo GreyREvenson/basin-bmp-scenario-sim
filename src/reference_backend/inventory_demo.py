@@ -26,24 +26,38 @@ def create_evaluator(parameters, input_files):
             or any(not math.isfinite(v) or v < 0 for v in (baseline, increment, sd))):
         raise ValueError("Illustrative parameters must be finite and nonnegative; parcel areas positive")
 
-    def evaluate(inventory, rng):
+    def calculate(inventory, rng, attributed=False):
         fractions = dict.fromkeys(areas, 0.0)
+        impacts = []
+        draw = max(0.0, float(rng.normal(increment, sd))) if sd else increment
         for placement in inventory["placements"]:
             if placement["pid"] not in areas:
                 raise ValueError("Unknown illustrative host parcel")
+            before = sum(areas[pid] * f for pid, f in fractions.items()) if attributed else 0.
             for treatment in placement["design"]["treated"]:
                 pid = treatment["pid"]
                 if pid not in areas:
                     raise ValueError("Unknown illustrative treated parcel")
                 fractions[pid] = max(fractions[pid], treatment["fraction"])
+            if attributed:
+                after = sum(areas[pid] * f for pid, f in fractions.items())
+                impacts.append({"placement_id": placement["placement_id"], "changes": {"recharge_volume": {"basin": 10 * draw * (after - before)}}})
         treated_area = {pid: areas[pid] * fractions[pid] for pid in areas}
-        draw = max(0.0, float(rng.normal(increment, sd))) if sd else increment
         # 1 mm across 1 ha = 10 m³.
         baseline_volume = 10 * baseline * sum(areas.values())
-        return {"recharge_volume": {"basin": {"baseline": baseline_volume,
+        values = {"recharge_volume": {"basin": {"baseline": baseline_volume,
                                                "scenario": baseline_volume + 10 * draw * sum(treated_area.values())}},
                 "treated_area_proxy": {pid: {"scenario": area} for pid, area in treated_area.items()}}
 
+        return (values, impacts) if attributed else values
+
+    def evaluate(inventory, rng):
+        return calculate(inventory, rng)
+
+    def evaluate_with_impacts(inventory, rng):
+        return calculate(inventory, rng, attributed=True)
+
+    evaluate.evaluate_with_impacts = evaluate_with_impacts
     evaluate.metric_specs = [
         {"name": "recharge_volume", "unit": "m3", "spatial_support": "study_area",
          "location_ids": ["basin"], "temporal_support": "illustrative year", "paired_baseline": True},

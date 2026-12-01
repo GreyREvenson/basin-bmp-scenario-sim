@@ -95,7 +95,7 @@ def _outlet_loads(ctx, rates):
     return delivered
 
 
-def evaluate_annual_inventory(cfg, shared, inventory, rng, logger, *, feedlot_practice_codes=None):
+def evaluate_annual_inventory(cfg, shared, inventory, rng, logger, *, feedlot_practice_codes=None, attributed_impacts=False):
     """Evaluate one fixed inventory with a newly initialized scientific context."""
     validate_inventory(inventory)
     # Prepared data are read-only; mutable realization arrays belong to ctx.
@@ -117,6 +117,7 @@ def evaluate_annual_inventory(cfg, shared, inventory, rng, logger, *, feedlot_pr
     plans = [_physical_placement(ctx, record, afo_hosts) for record in inventory['placements']]
     model = AnnualModelRealization.initialize(ctx, logger)
     baseline = _outlet_loads(ctx, model.baseline_load_rates)
+    impacts = []
     for record, (choice, design) in zip(inventory["placements"], plans):
         identity = (choice.pid, choice.cps, "feature", record["feature_id"]) if "feature_id" in record else (choice.pid, choice.cps, "parcel")
         efficiencies, failed, scale = sample_bmp_response(ctx, choice.cps, identity=identity)
@@ -125,11 +126,19 @@ def evaluate_annual_inventory(cfg, shared, inventory, rng, logger, *, feedlot_pr
             pending = model.apply_placement(placement, inventory['realization_id'])
         # No economic sampling: complete the scientific accounting transaction.
         # Its internal cost record is discarded, not exposed as an inventory cost.
+        if attributed_impacts:
+            previous = {p: {oid: model.delivered_reductions[p][oid] for oid in ctx.outlet_oids}
+                        for p in ctx.pollutants}
         model.complete_placement(pending, 0.0)
+        if attributed_impacts:
+            impacts.append({'placement_id': record['placement_id'], 'changes': {
+                f'{p}_export': {str(oid): previous[p][oid] - model.delivered_reductions[p][oid]
+                                for oid in ctx.outlet_oids} for p in ctx.pollutants}})
     scenario = _outlet_loads(ctx, model.load_rates)
-    return {f'{pol}_export': {str(oid): {'baseline': baseline[pol][oid],
+    values = {f'{pol}_export': {str(oid): {'baseline': baseline[pol][oid],
                                          'scenario': scenario[pol][oid]}
                               for oid in ctx.outlet_oids} for pol in ctx.pollutants}
+    return (values, impacts) if attributed_impacts else values
 
 
 def create_evaluator(parameters, input_files):
@@ -165,6 +174,11 @@ def create_evaluator(parameters, input_files):
         return evaluate_annual_inventory(cfg, shared, inventory, rng, logger,
                                          feedlot_practice_codes=feedlot_codes)
 
+    def evaluate_with_impacts(inventory, rng):
+        return evaluate_annual_inventory(cfg, shared, inventory, rng, logger,
+                                         feedlot_practice_codes=feedlot_codes, attributed_impacts=True)
+
+    evaluate.evaluate_with_impacts = evaluate_with_impacts
     evaluate.rng_policy = POLICY
     evaluate.metric_specs = [
         {"name": f"{p}_export", "unit": "kg/yr", "spatial_support": "outlet",

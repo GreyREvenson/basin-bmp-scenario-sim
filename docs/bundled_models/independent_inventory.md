@@ -119,3 +119,7 @@ An ordinary full-host infield feedlot placement is still a valid source marker w
 ## Limitations
 
 The independent adapter supports the bundled animal feeding operation (AFO) formulations under the source-targeting and physical-design restrictions described above. The adapter returns annual outlet exports, not all native parcel, pathway, BMP, AFO or trajectory diagnostics. It relies on the existing simplified physical design families and annual scientific assumptions; the general core can instead evaluate an inventory with a continuous, dynamic or non-water-quality model through a user-defined evaluator. Independent evaluation is serial. Neither the independent nor the coupled scientific formulations are calibrated by this software integration.
+
+## Graphical reporting
+
+See [graphical reporting and optional BMP-level attribution](../graphical_reporting.md) for the reporting CLI, cumulative implementation-response trajectories, and their assumptions. Attributed prefix changes are not necessarily independently simulated partial-inventory responses.

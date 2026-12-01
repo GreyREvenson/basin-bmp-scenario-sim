@@ -79,7 +79,8 @@ def evaluation_seed(base_seed: int, realization_id: int) -> int:
 
 
 def evaluate_inventory(inventory: dict, evaluator: Callable, metrics: tuple[MetricSpec, ...],
-                       evaluation_base_seed: int, *, seed_override: int | None = None) -> dict:
+                       evaluation_base_seed: int, *, seed_override: int | None = None,
+                       attributed_impacts: bool = False) -> dict:
     """Evaluate a fresh copy of an inventory and enforce the declared response schema.
 
     The evaluator is responsible for using matched environmental conditions for
@@ -95,7 +96,13 @@ def evaluate_inventory(inventory: dict, evaluator: Callable, metrics: tuple[Metr
     integer(evaluation_base_seed, "evaluation_base_seed", high=2**64-1)
     seed = (evaluation_seed(evaluation_base_seed, inventory["realization_id"])
             if seed_override is None else integer(seed_override, "evaluation seed", high=2**64-1))
-    raw = evaluator(deepcopy(inventory), np.random.default_rng(seed))
+    if attributed_impacts:
+        method = getattr(evaluator, 'evaluate_with_impacts', None)
+        if not callable(method):
+            raise ValueError('Evaluator does not support BMP impact attribution')
+        raw, impacts = method(deepcopy(inventory), np.random.default_rng(seed))
+    else:
+        raw = evaluator(deepcopy(inventory), np.random.default_rng(seed))
     fields(raw, {m.name for m in metrics}, set(), "metric results")
     values = {}
     for spec in metrics:
@@ -108,7 +115,43 @@ def evaluate_inventory(inventory: dict, evaluator: Callable, metrics: tuple[Metr
             if spec.paired_baseline:
                 entry["change"] = finite(entry["scenario"] - entry["baseline"], "scenario minus baseline")
             result[location] = entry
-    return {"schema_version": EVALUATION_SCHEMA_VERSION, "kind": "bmp_inventory_evaluation",
+    result = {"schema_version": EVALUATION_SCHEMA_VERSION, "kind": "bmp_inventory_evaluation",
             "realization_id": inventory["realization_id"], "inventory_seed": inventory["seed"],
             "evaluation_seed": seed, "bmp_count": inventory["bmp_count"],
             "total_cost_usd": inventory["total_cost_usd"], "values": values}
+    if attributed_impacts:
+        result['bmp_impacts'] = validate_impacts(impacts, inventory, metrics, values)
+    return result
+
+
+def validate_impacts(impacts, inventory, metrics, values):
+    """Signed scenario-minus-baseline contributions, in physical placement order.
+
+    All paired metrics must reconcile; unpaired metrics have no change contract.
+    Tolerance accounts for cancellation when subtracting large baseline loads.
+    """
+    import math
+    paired = {m.name: m for m in metrics if m.paired_baseline}
+    if not paired:
+        raise ValueError('BMP impact attribution requires paired metrics')
+    rows = list_value(impacts, 'BMP impacts')
+    if len(rows) != len(inventory['placements']):
+        raise ValueError('BMP impacts must cover every placement')
+    clean = []
+    for row, placement in zip(rows, inventory['placements']):
+        fields(row, {'placement_id', 'changes'}, set(), 'BMP impact')
+        if integer(row['placement_id'], 'impact placement ID', 1) != placement['placement_id']:
+            raise ValueError('BMP impact placement order mismatch')
+        fields(row['changes'], set(paired), set(), 'BMP impact metrics')
+        changes = {name: {loc: finite(value, 'BMP impact change') for loc, value in
+                          fields(row['changes'][name], set(m.location_ids), set(), 'BMP impact locations').items()}
+                   for name, m in paired.items()}
+        clean.append({'placement_id': placement['placement_id'], 'changes': changes})
+    for name, m in paired.items():
+        for loc in m.location_ids:
+            entry = values[name][loc]
+            summed = math.fsum(row['changes'][name][loc] for row in clean)
+            tolerance = 1e-9 + 1e-12 * max(abs(entry['baseline']), abs(entry['scenario']))
+            if not math.isclose(summed, entry['change'], rel_tol=1e-9, abs_tol=tolerance):
+                raise ValueError(f'BMP impacts do not reconcile with paired change: {name}/{loc}')
+    return clean

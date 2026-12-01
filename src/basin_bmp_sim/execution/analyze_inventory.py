@@ -12,7 +12,7 @@ import sqlite3
 import yaml
 
 from basin_bmp_sim.analysis.inventory_decisions import decision_summary, implementation_summary, metric_value
-from basin_bmp_sim.analysis.inventory_summary import statistics, summarize_metric_values
+from basin_bmp_sim.analysis.inventory_summary import statistics, summarize_metric_values, distribution
 from basin_bmp_sim.analysis.pareto import pareto_flags
 from basin_bmp_sim.analysis.uncertainty_experiment import parse_targets
 from basin_bmp_sim.common.io import _UniqueConfigLoader
@@ -21,7 +21,7 @@ from basin_bmp_sim.common.paths import validate_output_paths
 from basin_bmp_sim.common.validation import fields, finite, integer, list_value, text
 from basin_bmp_sim.domain.inventory import validate_inventory
 from basin_bmp_sim.execution.inventory_artifacts import inventory_source
-from basin_bmp_sim.interfaces.inventory_evaluation import parse_metrics, evaluation_seed, EVALUATION_SEED_POLICY
+from basin_bmp_sim.interfaces.inventory_evaluation import validate_impacts, parse_metrics, evaluation_seed, EVALUATION_SEED_POLICY
 from basin_bmp_sim.interfaces.uncertainty import parse_experiment, experiment_evaluation_seed, EXPERIMENT_SEED_POLICY
 
 
@@ -106,7 +106,7 @@ def _load_evaluations(root, inventories, hashes, inventory_digest):
     for name, (i,o,r) in grid.items():
         row = decode_json(_verified(root / name, file_hashes[name]))
         required = {'schema_version','kind','realization_id','inventory_seed','evaluation_seed','bmp_count','total_cost_usd','values','inventory_sha256'}
-        fields(row, required | ({'parameter_set_id','replicate_id'} if exp else set()), set(), 'evaluation record')
+        fields(row, required | ({'parameter_set_id','replicate_id'} if exp else set()), {'bmp_impacts'}, 'evaluation record')
         inv = inventories[i]
         expected_seed = experiment_evaluation_seed(seed,o,i,r) if exp else evaluation_seed(seed,i)
         if (integer(row['schema_version'], 'schema') != 1 or row['kind'] != 'bmp_inventory_evaluation'
@@ -130,6 +130,10 @@ def _load_evaluations(root, inventories, hashes, inventory_digest):
                     finite(value, 'metric value')
                 if s.paired_baseline and entry['change'] != entry['scenario'] - entry['baseline']:
                     raise ValueError('Inconsistent paired change')
+        if ('bmp_impacts' in row) != (cfg.get('trajectory') is not None):
+            raise ValueError('Evaluation attribution declaration mismatch')
+        if 'bmp_impacts' in row:
+            validate_impacts(row['bmp_impacts'], inv, metrics, values)
         results.append(row)
     return results, metrics, digest, m
 
@@ -169,6 +173,10 @@ def _stream_row(name, root, cfg, budget, objectives):
            'evaluated_implementation': implementation, 'metrics_schema': [asdict(m) for m in metrics],
            'metrics': summary['metrics'], 'decisions': summary['decisions'], 'objective_means': means,
            'retention': manifest['retention']}
+    if 'distributions' in summary:
+        row['distributions'] = summary['distributions']
+    if 'trajectories' in summary:
+        row['trajectories'] = summary['trajectories']
     if manifest['experiment'] is not None:
         row.update(experiment=manifest['experiment'], sampled_parameters=manifest['sampled_parameters'],
                    decisions_by_parameter_set=summary['decisions_by_parameter_set'])
@@ -255,7 +263,15 @@ def analyze_strategies(config_path, output_path):
                        decisions=decision_summary(results, targets, budget, effectiveness),
                        metrics_schema=[asdict(m) for m in metrics],
                        metrics=summarize_metric_values(results, metrics))
+            row['distributions'] = {m.name: {loc: {q: distribution(
+                [r['values'][m.name][loc][q] for r in results], method='exact')
+                for q in (('scenario', 'baseline', 'change') if m.paired_baseline else ('scenario',))}
+                for loc in m.location_ids} for m in metrics}
+            evaluation_summary = decode_json(_verified(ev_dir / 'summary.json', manifest['summary_sha256']))
+            if 'trajectories' in evaluation_summary:
+                row['trajectories'] = evaluation_summary['trajectories']
             if 'experiment' in manifest:
+                row['uncertainty_metrics'] = evaluation_summary['metrics']
                 row['experiment'] = manifest['experiment']
                 outer_ids = sorted({r['parameter_set_id'] for r in results})
                 row['decisions_by_parameter_set'] = {str(o): decision_summary([r for r in results if r['parameter_set_id']==o], targets, budget, effectiveness) for o in outer_ids}

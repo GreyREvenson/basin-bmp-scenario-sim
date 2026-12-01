@@ -207,3 +207,7 @@ factory source. Failed execution leaves an incomplete manifest. Fingerprints det
 persistent changes, not edits made and reversed between checks. Undeclared external
 dependencies are not comprehensively fingerprinted. Keep inputs and code immutable;
 use only complete runs for ensemble analysis. See [run integrity](run_integrity.md).
+
+## Graphical reporting
+
+See [graphical reporting and optional BMP-level attribution](graphical_reporting.md) for the reporting CLI, cumulative implementation-response trajectories, and their assumptions. Attributed prefix changes are not necessarily independently simulated partial-inventory responses.

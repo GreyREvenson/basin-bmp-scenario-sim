@@ -54,12 +54,13 @@ python -m pip install -e ".[native]"
 basin-bmp-generate examples/east_fork/standalone_strategy.yaml outputs/east_fork_inventory --gis-tables
 basin-bmp-evaluate examples/east_fork/evaluation.yaml outputs/east_fork_inventory outputs/east_fork_evaluation
 basin-bmp-analyze examples/east_fork/analysis.yaml outputs/east_fork_decisions.json
+basin-bmp-plot outputs/east_fork_decisions.json outputs/east_fork_figures --metric TN_export
 ```
 
 For larger ensembles that do not require individual inventory retention, the same strategy and evaluation configuration can be streamed:
 
 ```bash
-basin-bmp-stream examples/east_fork/standalone_strategy.yaml examples/east_fork/evaluation.yaml outputs/east_fork_stream --retention summary --budget-usd 20000 --cost-effectiveness TN_export 1 decrease
+basin-bmp-stream examples/east_fork/standalone_strategy.yaml examples/east_fork/evaluation.yaml outputs/east_fork_stream --retention summary --budget-usd 20000 --cost-effectiveness TN_export 1 decrease --quantile-sample-size 64
 ```
 
 The tutorial also compares two streamed strategies directly. See the [annual model integration reference](docs/bundled_models/independent_inventory.md) for the optional bundled formulations, or integrate your own water-quality model.

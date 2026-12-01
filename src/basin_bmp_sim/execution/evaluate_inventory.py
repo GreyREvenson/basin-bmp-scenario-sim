@@ -12,6 +12,7 @@ import sys
 
 import yaml
 
+from basin_bmp_sim.analysis import trajectories
 from basin_bmp_sim.analysis.inventory_summary import summarize_evaluations
 from basin_bmp_sim.analysis.uncertainty_experiment import parse_targets, summarize_experiment, summarize_targets
 from basin_bmp_sim.interfaces.uncertainty import (
@@ -60,7 +61,7 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
     raw = source.read_bytes()
     config = yaml.load(raw.decode("utf-8-sig"), Loader=_UniqueConfigLoader)
     fields(config, {"schema_version", "evaluation_base_seed", "factory", "metrics"},
-           {"parameters", "input_files", "experiment", "targets"}, "evaluation configuration")
+           {"parameters", "input_files", "experiment", "targets", "trajectory"}, "evaluation configuration")
     if integer(config["schema_version"], "schema_version") != EVALUATION_SCHEMA_VERSION:
         raise ValueError("Unsupported evaluation configuration schema")
     seed = integer(config["evaluation_base_seed"], "evaluation_base_seed", high=2**64-1)
@@ -73,6 +74,8 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
         raise ValueError("parameters and input_files must be mappings")
     experiment = parse_experiment(config["experiment"], parameters) if "experiment" in config else None
     targets = parse_targets(config.get("targets", []), metrics)
+    trajectory_config = trajectories.parse_trajectory(config.get("trajectory"), metrics, targets)
+    trajectory_state = {}
     assets = {text(k, "asset label"): (source.parent / text(v, "asset path")).resolve(strict=True)
               for k, v in inputs.items()}
     root, out = Path(inventory_dir).resolve(strict=True), Path(output_dir).resolve()
@@ -142,12 +145,15 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
             for r in range(1, replicates + 1):
                 if experiment:
                     result = evaluate_inventory(inventory, evaluator, metrics, seed,
-                                                seed_override=experiment_evaluation_seed(seed, o, i, r))
+                                                seed_override=experiment_evaluation_seed(seed, o, i, r),
+                                                attributed_impacts=trajectory_config is not None)
                     result.update(parameter_set_id=o, replicate_id=r)
                     path = out / f"evaluation_{i}_{o}_{r}.json"
                 else:
-                    result = evaluate_inventory(inventory, evaluator, metrics, seed)
+                    result = evaluate_inventory(inventory, evaluator, metrics, seed,
+                                                attributed_impacts=trajectory_config is not None)
                     path = out / f"evaluation_{i}.json"
+                trajectories.update(trajectory_state, trajectory_config, inventory, result, targets)
                 result["inventory_sha256"] = hashes[filename]
                 write_json(path, result)
                 result_hashes[path.name] = _file_content_sha256(path)
@@ -158,6 +164,8 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
         summary = summarize_evaluations(results, metrics)
         if targets:
             summary["targets"] = summarize_targets(results, targets)
+    if trajectory_config is not None:
+        summary["trajectories"] = trajectories.report(trajectory_state, trajectory_config, targets)
     summary["metrics_schema"] = manifest["metrics"]
     write_json(out / "summary.json", summary)
     summary_hash = _file_content_sha256(out / "summary.json")

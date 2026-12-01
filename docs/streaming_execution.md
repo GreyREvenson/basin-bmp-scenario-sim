@@ -66,3 +66,7 @@ Append `--resume` to the original command to recover. Do not edit the database o
 Summary retention does not store one record per evaluation. Memory scales with prepared strategy and model state (per worker and parameter set), metric/support and spatial domains, optional reservoirs, and one batch of inventory-by-parameter/repetition results. Reduce batch size, worker count or reservoir size for large experiments. Compact/detailed SQLite storage grows with retained records, without creating a file per evaluation. Rehashing assets per batch adds I/O; larger batches reduce overhead but increase memory and recomputation after interruption.
 
 This runner addresses independent fixed-inventory experiments, not a complete out-of-core redesign of coupled execution or the existing decoupled analysis CLI. Large-scale performance benchmarking and exact external-storage quantiles remain outstanding. More simulations reduce Monte Carlo sampling error, not epistemic or structural uncertainty itself.
+
+## Graphical reporting
+
+See [graphical reporting and optional BMP-level attribution](graphical_reporting.md) for the reporting CLI, cumulative implementation-response trajectories, and their assumptions. Attributed prefix changes are not necessarily independently simulated partial-inventory responses.

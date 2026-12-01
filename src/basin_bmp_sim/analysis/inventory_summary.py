@@ -55,3 +55,17 @@ def summarize_inventory_attributes(results):
     return {"bmp_count": statistics([r["bmp_count"] for r in results]),
             "total_cost_usd": {"known": len(costs), "unknown": len(results) - len(costs),
                                "known_cost_statistics": statistics(costs) if costs else None}}
+
+
+def distribution(values, *, method):
+    """Fixed-size histogram of observed values or a uniform reservoir."""
+    a = np.asarray(values, dtype=float)
+    lo, hi = float(a.min()), float(a.max())
+    # Constant ensembles (including large values) are represented by a point mass.
+    if lo == hi:
+        return {"method": method, "sample_size": len(values), "edges": [lo, hi], "counts": [len(values)]}
+    edges = np.unique(np.linspace(0., 1., 21) * hi + (1. - np.linspace(0., 1., 21)) * lo)
+    counts, edges = np.histogram(a, bins=edges)
+    return {"method": method, "sample_size": len(values),
+            "edges": [finite(x, "histogram edge") for x in edges],
+            "counts": [int(x) for x in counts]}
