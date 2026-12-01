@@ -2,7 +2,7 @@
 
 [Core documentation](../index.md) | [Project overview](../../readme.md)
 
-The optional annual scientific implementations model parcel and outlet pollutant loads. These are the bundled scientific models for the framework’s original water-quality application. They can be used in feedback-dependent sequential implementation through the annual BMI contract, or for non-AFO fixed physical inventories through the independent evaluation adapter. Install `python -m pip install -e ".[native]"` and consult the [East Fork examples](../../examples/east_fork/readme.md) to run them. The statistical model takes supplied parcel loads and uncertainty distributions; the PLET/RUSLE model estimates annual loads with hydrology, concentrations and optional erosion calculations. Neither is a continuous watershed solver.
+The optional annual scientific implementations model parcel and outlet pollutant loads. These are the bundled scientific models for the framework’s original water-quality application. They can be used in feedback-dependent sequential implementation through the annual BMI contract, or for compatible fixed physical inventories, including animal feeding operation configurations through the independent evaluation adapter. Install `python -m pip install -e ".[native]"` and consult the [East Fork examples](../../examples/east_fork/readme.md) to run them. The statistical model takes supplied parcel loads and uncertainty distributions; the PLET/RUSLE model estimates annual loads with hydrology, concentrations and optional erosion calculations. Neither is a continuous watershed solver.
 
 | Reference | Purpose |
 |---|---|

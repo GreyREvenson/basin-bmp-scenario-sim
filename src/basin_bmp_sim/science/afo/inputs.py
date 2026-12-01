@@ -1,6 +1,7 @@
 """Read and validate animal feeding operation data."""
 
 from __future__ import annotations
+from contextlib import closing
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 import sqlite3
@@ -118,7 +119,7 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
     package = Path(path)
     if not package.is_file():
         raise FileNotFoundError(f"AFO GeoPackage not found: {package}")
-    with sqlite3.connect(package) as conn:
+    with closing(sqlite3.connect(package.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         operations = _read_table(conn, "afo_operations")
         animals = _read_table(conn, "afo_animals")
         fields = _read_table(conn, "afo_manure_fields", optional=True)
@@ -441,7 +442,7 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
         # HUC12 keys are resolved from the canonical parcel_huc12 table.
         mapping = {}
         if parcel_path is not None:
-            with sqlite3.connect(parcel_path) as con:
+            with closing(sqlite3.connect(Path(parcel_path).resolve().as_uri() + "?mode=ro", uri=True)) as con:
                 names = {x[0] for x in con.execute("SELECT name FROM sqlite_master")}
                 if "parcel_huc12" in names:
                     cols = {info[1] for info in con.execute("PRAGMA table_info(parcel_huc12)")}

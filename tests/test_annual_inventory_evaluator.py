@@ -66,7 +66,7 @@ def test_statistical_baseline_and_sequential_effect(tmp_path):
     assert result == adapter.evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(1), logger)
 
 
-@pytest.mark.parametrize('problem', ['unknown_pid', 'wrong_family', 'wrong_area', 'empty_treatment', 'unknown_cps', 'afo'])
+@pytest.mark.parametrize('problem', ['unknown_pid', 'wrong_family', 'wrong_area', 'empty_treatment', 'unknown_cps', 'undeclared_feedlot'])
 def test_reject_incompatible_inventory(problem, tmp_path):
     shared, cfg, _ = _case('statistical_multi', tmp_path)
     inventory = _inventory((340,))
@@ -82,7 +82,7 @@ def test_reject_incompatible_inventory(problem, tmp_path):
     elif problem == 'unknown_cps':
         placement['cps'] = 8001
     else:
-        shared['afo_inputs'] = {'method': 'mass_based'}
+        shared['feedlot_bmp_cps'] = {340}
     with pytest.raises(ValueError):
         adapter.evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(1), logging.getLogger('annual-test'))
 
@@ -165,3 +165,58 @@ def test_wetland_upstream_treatment_and_delivery(tmp_path):
     shared['parcel_up_idxs'] = [[], []]
     with pytest.raises(ValueError, match='upstream treatment'):
         adapter.evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(3), logger)
+
+
+def test_afo_factory_through_ensemble_runner(inputs, tmp_path):
+    """Load file-backed AFO parameters and explicitly declare source targeting."""
+    import json
+    import pandas as pd
+    import yaml
+    from basin_bmp_sim.execution.generate_inventory import generate_inventories
+    from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
+    from test_afo_mass import _mass_package
+    from test_afo_manure_bmp_coupling import _with_recovery
+
+    cfg, paths, _, _ = inputs
+    cfg.pop('huc_parameters')
+    afo = _with_recovery(_mass_package(tmp_path), collection=.5, cps=340)
+    cfg.update(animal_operations=str(afo), manure_loading={'method': 'mass_based'},
+               feedlot_bmp_cps=[340], pollutants=['TN', 'TP'],
+               pollutant_load_rate_pathway_fractions={'surface': .5, 'subsurface': .5})
+    write_tables(paths['domain'], input_pollutant_load_rate=[
+        {'pollutant': pol, 'value': 15.} for pol in cfg['pollutants']])
+    pd.DataFrame([{'cps': 340, 'pollutant': pol, 'pathway': 'surface', 'value': .5}
+                  for pol in cfg['pollutants']]).to_csv(cfg['bmp_efficiency'], index=False)
+    model = tmp_path / 'afo_model.yaml'
+    model.write_text(yaml.safe_dump(cfg), encoding='utf-8')
+    assets = {'model_config': str(model), **{key: cfg[key] for key in (
+        'domain', 'parcels', 'outlets', 'bmp_efficiency', 'animal_operations')}}
+    with pytest.raises(ValueError, match='feedlot_practice_codes'):
+        adapter.create_evaluator({}, assets)
+    with pytest.raises(ValueError, match='Undeclared annual scientific input animal_operations'):
+        adapter.create_evaluator({'feedlot_practice_codes': [340]},
+                                 {k: v for k, v in assets.items() if k != 'animal_operations'})
+    strategy = tmp_path / 'strategy.yaml'
+    strategy.write_text(yaml.safe_dump({
+        'schema_version': 1, 'base_seed': 33, 'n_realizations': 1, 'max_placements': 1,
+        'practices': [{'cps': 340, 'weight': 1,
+                       'cost_components': [{'unit': 'usd/project', 'statistics': {'value': 123}}]}],
+        'parcels': [{'pid': '1', 'area_ha': .81, 'perim_m': 360., 'weight': 1, 'eligible_cps': [340]}],
+    }), encoding='utf-8')
+    inventory_dir = tmp_path / 'inventories'
+    generate_inventories(strategy, inventory_dir)
+    evaluation = tmp_path / 'evaluation.yaml'
+    evaluation.write_text(yaml.safe_dump({
+        'schema_version': 1, 'evaluation_base_seed': 123,
+        'factory': 'basin_bmp_sim.interfaces.annual_inventory_evaluator:create_evaluator',
+        'input_files': assets, 'parameters': {'feedlot_practice_codes': [340]},
+        'metrics': [{'name': f'{p}_export', 'unit': 'kg/yr', 'spatial_support': 'outlet',
+                     'location_ids': ['A'], 'temporal_support': 'annual', 'paired_baseline': True}
+                    for p in cfg['pollutants']],
+    }), encoding='utf-8')
+    out = tmp_path / 'evaluated'
+    manifest = evaluate_ensemble(evaluation, inventory_dir, out)
+    assert json.loads(manifest.read_text())['status'] == 'complete'
+    result = json.loads((out / 'evaluation_1.json').read_text())
+    assert result['total_cost_usd'] == 123.
+    assert result['values']['TN_export']['A']['baseline'] > 0

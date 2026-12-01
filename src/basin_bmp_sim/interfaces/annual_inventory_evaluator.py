@@ -13,7 +13,7 @@ from pathlib import Path
 
 from basin_bmp_sim.bmp.practice_registry import design_family
 from basin_bmp_sim.common.io import read_config
-from basin_bmp_sim.common.validation import fields, finite
+from basin_bmp_sim.common.validation import fields, finite, integer, list_value
 from basin_bmp_sim.config.loading import load_and_validate_all
 from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
 from basin_bmp_sim.config.validation.configuration import validate_config
@@ -33,13 +33,25 @@ from basin_bmp_sim.science.prepared_inputs import PreparedModelInputs
 from basin_bmp_sim.science.routing.outlet_delivery import _accumulate_delivered_bmp_reductions
 
 
-def _physical_placement(ctx, record):
+def _validate_feedlot_practices(configured, declared, afo_inputs):
+    """Require explicit agreement on source targeting for fixed inventories."""
+    codes = [integer(c, 'feedlot_practice_codes entry', low=1)
+             for c in list_value(declared, 'feedlot_practice_codes')]
+    if len(set(codes)) != len(codes) or set(codes) != set(configured):
+        raise ValueError('feedlot_practice_codes must exactly match configured feedlot_bmp_cps')
+    if codes and not afo_inputs:
+        raise ValueError('Feedlot inventory evaluation requires configured AFO inputs')
+    if any(design_family(c) != 'infield' for c in codes):
+        raise ValueError('Feedlot inventory evaluation requires full-host infield design')
+
+
+def _physical_placement(ctx, record, afo_hosts):
     """Translate IDs without resampling; enforce native treatment semantics."""
     pid, cps = record['pid'], record['cps']
     if cps not in ctx.bmp_cps:
         raise ValueError(f'Inventory CPS {cps} is not configured in the annual model')
-    if cps in ctx.feedlot_bmp_cps:
-        raise ValueError('Standalone feedlot-specific designs are not supported by the annual evaluator')
+    if cps in ctx.feedlot_bmp_cps and pid not in afo_hosts:
+        raise ValueError(f'Feedlot inventory placement requires an AFO host parcel: {pid}')
     d = record['design']
     family = design_family(cps)
     if d['family'] != family:
@@ -100,15 +112,17 @@ def _outlet_loads(ctx, rates):
     return delivered
 
 
-def evaluate_annual_inventory(cfg, shared, inventory, rng, logger):
+def evaluate_annual_inventory(cfg, shared, inventory, rng, logger, *, feedlot_practice_codes=None):
     """Evaluate one fixed inventory with a newly initialized scientific context."""
     validate_inventory(inventory)
     # Prepared data are read-only; mutable realization arrays belong to ctx.
     ctx = ScenarioModelContext(deepcopy(cfg), shared, logger, seed=0)
     ctx.rng = rng
-    if ctx.afo_inputs or ctx.feedlot_bmp_cps:
-        raise ValueError('Annual independent inventory evaluation does not yet support AFO inputs')
-    plans = [_physical_placement(ctx, record) for record in inventory['placements']]
+    _validate_feedlot_practices(ctx.feedlot_bmp_cps,
+                                [] if feedlot_practice_codes is None else feedlot_practice_codes,
+                                ctx.afo_inputs)
+    afo_hosts = {str(op['pid']) for op in (ctx.afo_inputs or {}).get('operations', [])}
+    plans = [_physical_placement(ctx, record, afo_hosts) for record in inventory['placements']]
     model = AnnualModelRealization.initialize(ctx, logger)
     baseline = _outlet_loads(ctx, model.baseline_load_rates)
     for choice, design in plans:
@@ -131,7 +145,7 @@ def create_evaluator(parameters, input_files):
     referenced by it must be declared as an evaluation asset so the core runner
     can fingerprint it and protect it against output-path collisions.
     """
-    fields(parameters, set(), {'bmp_fail_rate', 'bmp_fail_reduction'}, 'annual evaluator parameters')
+    fields(parameters, set(), {'bmp_fail_rate', 'bmp_fail_reduction', 'feedlot_practice_codes'}, 'annual evaluator parameters')
     if 'model_config' not in input_files:
         raise ValueError('Annual evaluator requires input_files.model_config')
     source = Path(input_files['model_config']).resolve(strict=True)
@@ -144,15 +158,17 @@ def create_evaluator(parameters, input_files):
             raise ValueError(f'Undeclared annual scientific input {label}: {path}')
     cfg = normalize_config(cfg)
     resolve_config_paths(cfg, source)
-    cfg.update(parameters)
+    feedlot_codes = parameters.get('feedlot_practice_codes', [])
+    cfg.update({k: v for k, v in parameters.items() if k != 'feedlot_practice_codes'})
     validate_config(cfg)
-    if cfg.get('animal_operations') is not None or cfg.get('feedlot_bmp_cps'):
-        raise ValueError('Annual independent inventory evaluation does not yet support AFO inputs')
+    _validate_feedlot_practices(cfg.get('feedlot_bmp_cps') or [], feedlot_codes,
+                                cfg.get('animal_operations'))
     logger = logging.getLogger('basin_bmp.inventory.annual')
     prepared = PreparedModelInputs(cfg, load_and_validate_all(cfg, logger), logger)
     shared = prepared._shared_payload()
 
     def evaluate(inventory, rng):
-        return evaluate_annual_inventory(cfg, shared, inventory, rng, logger)
+        return evaluate_annual_inventory(cfg, shared, inventory, rng, logger,
+                                         feedlot_practice_codes=feedlot_codes)
 
     return evaluate

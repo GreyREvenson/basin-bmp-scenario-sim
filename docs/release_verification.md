@@ -24,7 +24,13 @@ python -m pytest tests
 python -m pytest scripts/test_documentation.py
 ```
 
-The documentation checks intentionally depend on the example files and must not be added to the ordinary test suite. The fixed-inventory annual evaluator tests use synthetic inputs and generated GeoPackages to exercise both bundled formulations with the same inventory. For annual BMI contract, real data, portability, certification and full-package checks, see [annual release verification](bundled_models/release_verification.md). Preserve numerical regression fixtures when modifying code without intending scientific changes.
+The documentation checks intentionally depend on the example files and must not be added to the ordinary test suite. The fixed-inventory annual evaluator tests use synthetic inputs and generated GeoPackages to exercise both bundled formulations with the same inventory, including AFO source targeting, signed recovery changes, and controlled equivalence to coupled scientific responses. The following separate opt-in test exercises representative annual model inputs on the distributed East Fork landscape:
+
+```bash
+python -m pytest scripts/test_water_quality_integration.py
+```
+
+It checks finite paired outlet predictions for fixed inventories in statistical, PLET/RUSLE, and all three supported AFO configurations. This is a small smoke experiment, not a full-size ensemble or scientific validation. For annual BMI contract, real data, portability, certification and full-package checks, see [annual release verification](bundled_models/release_verification.md). Preserve numerical regression fixtures when modifying code without intending scientific changes.
 
 ## Scientific validation and release considerations
 

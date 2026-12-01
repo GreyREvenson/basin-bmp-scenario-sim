@@ -75,7 +75,7 @@ See the [complete documentation index](docs/index.md).
 
 ## Coupled scientific evaluation (optional)
 
-Some strategies require scientific feedback before selecting the next BMP. The framework also provides an annual, sequential BMI coupling path with bundled statistical and PLET/RUSLE pollutant models and an external annual backend interface. Install the optional dependencies with `python -m pip install -e ".[native]"`. The bundled annual models also evaluate fixed standalone inventories through an optional [water-quality evaluator](docs/bundled_models/independent_inventory.md) for non-AFO configurations. The coupled path remains appropriate for feedback-dependent implementation and AFO-specific recovery; neither path defines the core framework. See [bundled scientific implementations](docs/bundled_models/index.md) for scientific assumptions, configurations and examples.
+Some strategies require scientific feedback before selecting the next BMP. The framework also provides an annual, sequential BMI coupling path with bundled statistical and PLET/RUSLE pollutant models and an external annual backend interface. Install the optional dependencies with `python -m pip install -e ".[native]"`. The bundled annual models also evaluate fixed standalone inventories through an optional [water-quality evaluator](docs/bundled_models/independent_inventory.md) (including compatible animal feeding operation configurations). The coupled path remains appropriate for feedback-dependent implementation; neither path defines the core framework. See [bundled scientific implementations](docs/bundled_models/index.md) for scientific assumptions, configurations and examples.
 
 ## Scope and reproducibility
 

@@ -61,3 +61,7 @@ Check `run_manifest.json` for `complete` before using the outputs. Consult the
 [input/output reference](../../docs/bundled_models/input_output_reference.md) for units and
 file meanings. For selected-backend JSON ensembles, point the startup manifest
 at one of these YAML files and follow the [backend guide](../../docs/bundled_models/backend_bmi.md).
+
+## Fixed-inventory water-quality integration smoke tests
+
+With the development and native extras installed, run `python -m pytest scripts/test_water_quality_integration.py` to evaluate identical field BMP inventories in the two bundled models and identical feedlot BMP inventories in all three AFO configurations. The checks use the complete hydrologic domain and its clipped metric parcel areas, but only two BMP implementations per inventory. They are separate from the ordinary tests and are not calibrated predictions. For your own independent runs, follow the [AFO fixed-inventory guide](../../docs/bundled_models/independent_inventory.md#animal-feeding-operations-and-feedlot-practices), including explicit source-targeting declarations and cost limitations.

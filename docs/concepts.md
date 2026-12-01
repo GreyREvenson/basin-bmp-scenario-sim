@@ -24,7 +24,7 @@ The generator samples a parcel then an eligible practice within the parcel, with
 | Independent evaluation | Scientific consequences do not determine the next placement | Inventory ensemble and scientific responses |
 | Coupled evaluation | Scientific responses influence the ongoing implementation transaction | Sequential annual scientific and implementation records |
 
-The independent contract is not tied to pollutants or an annual timestep. A model may resolve much finer scales internally, then report agreed scalar metrics. The currently available coupled BMI contract is specifically annual and pollutant-based. It is not a general replacement for the independent interface. The bundled annual models can evaluate fixed physical inventories through the [annual water-quality adapter](bundled_models/independent_inventory.md) for non-AFO configurations; the coupled BMI replay contract remains separate.
+The independent contract is not tied to pollutants or an annual timestep. A model may resolve much finer scales internally, then report agreed scalar metrics. The currently available coupled BMI contract is specifically annual and pollutant-based. It is not a general replacement for the independent interface. The bundled annual models can evaluate fixed physical inventories through the [annual water-quality adapter](bundled_models/independent_inventory.md) including compatible animal feeding operation configurations; the coupled BMI replay contract remains separate.
 
 ## Uncertainty is a scientific interpretation
 
