@@ -71,7 +71,7 @@ def validate_config(cfg: Dict[str, Any]) -> None:
             )
 
     allowed_top_level = {
-        "domain", "parcels", "plet_forcing", "huc_parameters", "outlets", "pollutants", "cps",
+        "domain", "parcels", "huc_parameters", "outlets", "pollutants", "cps",
         "animal_operations", "feedlot_bmp_cps", "manure_loading",
         "bmp_efficiency", "bmp_cost", "bmp_sel", "n_scenarios",
         "bmp_limit_n", "bmp_limit_usd", "parallel", "random_seed",
@@ -88,12 +88,9 @@ def validate_config(cfg: Dict[str, Any]) -> None:
     from basin_bmp_sim.science.formulations.formulation_registry import validate_formulation_selection
     validate_formulation_selection(cfg)
 
-    if ci_get(cfg, "plet_forcing") is not None and ci_get(cfg, "huc_parameters") is not None:
-        raise ValueError("Specify huc_parameters or the deprecated plet_forcing alias, not both")
-    for key in ("huc_parameters", "plet_forcing"):
-        value = ci_get(cfg, key)
-        if value is not None and (not isinstance(value, (str, Path)) or not str(value).strip()):
-            raise ValueError(f"{key} must be one GeoPackage path")
+    value = ci_get(cfg, "huc_parameters")
+    if value is not None and (not isinstance(value, (str, Path)) or not str(value).strip()):
+        raise ValueError("huc_parameters must be one GeoPackage path")
 
     if isinstance(load_generation, dict):
         allowed_load_generation = {

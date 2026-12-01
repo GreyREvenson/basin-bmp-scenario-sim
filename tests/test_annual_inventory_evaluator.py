@@ -190,6 +190,9 @@ def test_afo_factory_through_ensemble_runner(inputs, tmp_path):
         {'pollutant': pol, 'value': 15.} for pol in cfg['pollutants']])
     pd.DataFrame([{'cps': 340, 'pollutant': pol, 'pathway': 'surface', 'value': .5}
                   for pol in cfg['pollutants']]).to_csv(cfg['bmp_efficiency'], index=False)
+    # Fixed-inventory recovery is scientific; native dimensions and cost inputs are not.
+    write_tables(afo, afo_feedlot_bmp_cost_dimensions=[{'invalid_column': 'ignored'}])
+    cfg.update(bmp_cost='missing_cost.csv', bmp_sel='missing_selection.csv')
     model = tmp_path / 'afo_model.yaml'
     model.write_text(yaml.safe_dump(cfg), encoding='utf-8')
     assets = {'model_config': str(model), **{key: cfg[key] for key in (

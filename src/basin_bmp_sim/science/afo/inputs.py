@@ -101,7 +101,8 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
                     excretion_factors_path: str | Path | None = None,
                     runoff_adjusted_export: bool = False,
                     reference_runoff_mm: float | None = None,
-                    feedlot_bmp_cps: Sequence[int] = ()) -> dict[str, Any]:
+                    feedlot_bmp_cps: Sequence[int] = (),
+                    include_cost_dimensions: bool = True) -> dict[str, Any]:
     """Load, validate and prepare AFO inputs for repeated realizations."""
     if not isinstance(runoff_adjusted_export, bool):
         raise ValueError("manure_loading.runoff_adjusted_export must be boolean")
@@ -128,7 +129,8 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
         eligibility = _read_table(conn, "afo_field_eligibility", optional=mode != "statistical")
         hydrology = _read_table(conn, "afo_hydrology", optional=mode != "statistical")
         recovery = _read_table(conn, "afo_feedlot_manure_effects", optional=True)
-        cost_dimensions = _read_table(conn, "afo_feedlot_bmp_cost_dimensions", optional=True)
+        cost_dimensions = (_read_table(conn, "afo_feedlot_bmp_cost_dimensions", optional=True)
+                           if include_cost_dimensions else pd.DataFrame())
     operation_columns = ["afo_id", "pid", "feedlot_area_ha", "paved_pct", "allocation"]
     excretion_factors = {}
     if method == "concentration_increment":

@@ -121,8 +121,9 @@ class PreparedModelInputs:
 
             # Parcel selection probabilities
             sel = self.data[DATA_PARCEL_P]
-            self.parcel_selection_ids = sel["pid"].astype(str).tolist()
-            self.parcel_selection_probs = sel["probability"].astype(float).values
+            self.parcel_selection_ids = [] if sel is None else sel["pid"].astype(str).tolist()
+            self.parcel_selection_probs = (np.empty(0, dtype=float) if sel is None
+                                           else sel["probability"].astype(float).values)
             self.selection_source_idxs = [self.pid_to_index[pid] for pid in self.parcel_selection_ids]
             # parcel selection weights define only the BMP-placement universe.  Hydrologic
             # state remains indexed to every modeled parcel so upstream parcels
@@ -220,9 +221,13 @@ class PreparedModelInputs:
 
 
             # BMP selection probabilities (possibly via costs or explicit table)
-            bmp_probs = _get_bmp_selection_probs(self)
-            self.bmp_cps = bmp_probs["cps"].astype(int).tolist()
-            self.bmp_selection_probs = bmp_probs["probability"].astype(float).to_numpy()
+            if sel is None:
+                # Fixed inventories supply every choice; no probability table exists.
+                self.bmp_selection_probs = np.empty(0, dtype=float)
+            else:
+                bmp_probs = _get_bmp_selection_probs(self)
+                self.bmp_cps = bmp_probs["cps"].astype(int).tolist()
+                self.bmp_selection_probs = bmp_probs["probability"].astype(float).to_numpy()
 
             # One-line summary (now VERBOSE)
             self.logger.verbose(

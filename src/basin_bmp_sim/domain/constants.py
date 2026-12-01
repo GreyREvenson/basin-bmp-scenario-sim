@@ -56,7 +56,6 @@ PLET_REQUIRED_PARAMETERS = frozenset({"land_cover"})
 # Config keys
 CFG_DOMAIN = "domain"
 CFG_PARCELS = "parcels"
-CFG_PLET_FORCING = "plet_forcing"
 CFG_HUC_PARAMETERS = "huc_parameters"
 CFG_OUTLETS = "outlets"
 CFG_POLLUTANTS = "pollutants"
@@ -84,7 +83,6 @@ PLET_HYDROLOGY_LABEL = "plet_hydrology_inputs"
 CONFIG_PATH_KEYS = (
     CFG_DOMAIN,
     CFG_PARCELS,
-    CFG_PLET_FORCING,
     CFG_HUC_PARAMETERS,
     CFG_OUTLETS,
     "animal_operations",

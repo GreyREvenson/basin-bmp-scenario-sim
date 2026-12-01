@@ -14,7 +14,7 @@ from basin_bmp_sim.bmp.practice_registry import design_family
 from basin_bmp_sim.common.io import read_config
 from basin_bmp_sim.common.validation import fields, integer, list_value
 from basin_bmp_sim.config.loading import load_and_validate_all
-from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
+from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths, scientific_config
 from basin_bmp_sim.config.validation.configuration import validate_config
 from basin_bmp_sim.domain.inventory import validate_inventory, validate_design_dimensions
 from basin_bmp_sim.domain.landscape import fingerprint_upstream
@@ -117,7 +117,7 @@ def create_evaluator(parameters, input_files):
     if 'model_config' not in input_files:
         raise ValueError('Annual evaluator requires input_files.model_config')
     source = Path(input_files['model_config']).resolve(strict=True)
-    cfg = read_config(source)
+    cfg = scientific_config(read_config(source))
     assets = [Path(p).resolve(strict=True) for p in input_files.values()]
     for label, path in scientific_input_references(cfg, source.parent):
         if label == 'bundled_afo_excretion_factors':
@@ -132,7 +132,7 @@ def create_evaluator(parameters, input_files):
     _validate_feedlot_practices(cfg.get('feedlot_bmp_cps') or [], feedlot_codes,
                                 cfg.get('animal_operations'))
     logger = logging.getLogger('basin_bmp.inventory.annual')
-    prepared = PreparedModelInputs(cfg, load_and_validate_all(cfg, logger), logger)
+    prepared = PreparedModelInputs(cfg, load_and_validate_all(cfg, logger, include_strategy=False), logger)
     shared = prepared._shared_payload()
 
     def evaluate(inventory, rng):

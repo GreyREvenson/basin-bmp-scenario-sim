@@ -197,6 +197,7 @@ def _sort_input_table(df: pd.DataFrame, keys: Sequence[str]) -> pd.DataFrame:
 def _validate_input_package_schema(
     cfg: Dict[str, Any], load_mode: str, logger: Any,
     *, input_tables: Optional[Mapping[str, pd.DataFrame]] = None,
+    include_strategy: bool = True,
 ) -> None:
     """Reject unknown input tables and require mode-specific tables."""
     raw_package = ci_get(cfg, CFG_PARCELS)
@@ -251,6 +252,8 @@ def _validate_input_package_schema(
             )
 
         editable_tables = (set(KNOWN_INPUT_TABLES) | {GPKG_PARCEL_DOWN_TABLE, GPKG_PARCEL_OUTLETS_TABLE, GPKG_PARCEL_HUC12_TABLE, "parcel_huc"}) & table_names
+        if not include_strategy:
+            editable_tables.discard("input_selection_weight")
         for table_name in sorted(editable_tables):
             info = read_geopackage_table_info(package, table_name)
             metadata = {row["name"].lower(): row for row in info}
@@ -359,18 +362,7 @@ def _read_gpkg_input_table(
     identifier_cols = [column for column in (COL_PID, COL_PID_DOWN, COL_OID) if column in frame.columns]
     if identifier_cols:
         spec = INPUT_VARIABLE_SPECS.get(table_name)
-        # Schema-v3 renamed ``wildcard_allowed`` to ``default_row_allowed``
-        # when parcel defaults changed from pid="*" to pid IS NULL. Accept
-        # either registry attribute so a partially updated working tree does
-        # not crash with AttributeError.
-        allow_default = bool(
-            spec
-            and getattr(
-                spec,
-                "default_row_allowed",
-                getattr(spec, "wildcard_allowed", False),
-            )
-        )
+        allow_default = bool(spec and spec.default_row_allowed)
         frame = _normalize_identifier_columns(
             frame,
             identifier_cols,

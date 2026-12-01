@@ -131,7 +131,7 @@ In **either** load mode, select one optional HUC parameter GeoPackage:
 huc_parameters: ../hucs/huc12s_plet_deterministic.gpkg
 ```
 
-The directory is not scanned: the YAML path selects one package at one HUC level. Canonical packages use a `hucs` polygon layer and text `huc_id`; existing `huc12` layers and keys are also supported. The old `plet_forcing` key is accepted with a deprecation warning; supplying both keys is an error.
+The directory is not scanned: the YAML path selects one package at one HUC level. Canonical packages use a `hucs` polygon layer and text `huc_id`; existing `huc12` layers and keys are also supported. Select the package with `huc_parameters`.
 
 The existing `domain:` GeoPackage may contain the same `input_*` tables, with the spatial key omitted. Its boundary (which may be multipart) represents one run-wide domain; no additional YAML setting or per-parcel domain mapping is needed.
 

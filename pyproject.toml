@@ -11,7 +11,7 @@ requires-python = ">=3.10"
 authors = [
   { name = "USEPA" }
 ]
-license = { text = "Apache-2.0" }
+license = { text = "MIT" }
 dependencies = [
   "numpy",
   "pandas>=2.2",
@@ -35,6 +35,9 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 addopts = "-q"
 python_files = ["test_*.py"]
+
+[tool.setuptools]
+license-files = ["license.md"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

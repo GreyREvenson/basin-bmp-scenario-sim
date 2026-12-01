@@ -115,3 +115,29 @@ def parse_percent_keys(cols: Iterable[Any]) -> Dict[int, Any]:
             p = int(m.group(1))
             percents[p] = c
     return percents
+
+def concat_input_rows(frames):
+    """Append sparse input tables with explicit missing-column dtypes.
+
+    Preserve populated columns, row order and entirely missing columns. Where
+    populated data have a common nullable dtype, align all-NA placeholders to
+    that dtype before concatenation (rather than letting pandas infer a dtype
+    from placeholder objects). Plain integral and boolean columns are left to
+    pandas because their NumPy dtypes cannot represent a missing value.
+    """
+    frames = list(frames)
+    columns = list(dict.fromkeys(c for frame in frames for c in frame.columns))
+    copies = [frame.copy() for frame in frames]
+    for column in columns:
+        populated = [f[column] for f in copies if column in f and f[column].notna().any()]
+        if not populated:
+            continue
+        dtype = populated[0].dtype
+        if any(s.dtype != dtype for s in populated):
+            continue
+        if not (pd.api.types.is_float_dtype(dtype) or pd.api.types.is_extension_array_dtype(dtype)):
+            continue
+        for f in copies:
+            if column in f and f[column].isna().all():
+                f[column] = pd.Series(index=f.index, dtype=dtype)
+    return pd.concat(copies, ignore_index=True, sort=False)

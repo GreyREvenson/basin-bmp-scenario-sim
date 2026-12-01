@@ -7,9 +7,10 @@ from basin_bmp_sim.science.plet_classification import normalize_plet_hsg, normal
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Union, Tuple
 import pandas as pd
+from basin_bmp_sim.common.utils import concat_input_rows
 from basin_bmp_sim.domain.constants import (
     CFG_PARCELS,
-    CFG_PLET_FORCING,
+    CFG_HUC_PARAMETERS,
     LOAD_PLET_INPUTS,
     LOAD_CONCENTRATIONS,
     COL_PID,
@@ -445,7 +446,7 @@ def _load_plet_huc12_layer(cfg: Dict[str, Any], logger: Any) -> pd.DataFrame:
     variables are stored in separate ``input_*`` attribute tables in the same
     GeoPackage so they can use the standard fixed-value/distribution schema.
     """
-    package = ci_get(cfg, CFG_PLET_FORCING)
+    package = ci_get(cfg, CFG_HUC_PARAMETERS)
     if package is None:
         return pd.DataFrame(columns=[COL_HUC12])
     package = Path(package)
@@ -499,7 +500,7 @@ def _assemble_huc12_plet_parameter_source(
     Every numeric HUC12-scale PLET variable uses the same distribution schema
     as parcel inputs. One row describes one HUC12/parameter combination.
     """
-    package = ci_get(cfg, CFG_PLET_FORCING)
+    package = ci_get(cfg, CFG_HUC_PARAMETERS)
     if package is None:
         return None
 
@@ -550,7 +551,7 @@ def _assemble_huc12_plet_parameter_source(
 
     if not frames:
         return None
-    return pd.concat(frames, ignore_index=True, sort=False)
+    return concat_input_rows(frames)
 
 
 def _merge_huc12_plet_parameters(
@@ -642,7 +643,7 @@ def _merge_huc12_plet_concentrations(
     """Apply HUC12/land-cover concentrations beneath parcel-specific rows."""
     from basin_bmp_sim.science.plet_classification import normalize_plet_land_cover
 
-    package = ci_get(cfg, CFG_PLET_FORCING)
+    package = ci_get(cfg, CFG_HUC_PARAMETERS)
     if package is None:
         return parcel_source
     existing = set(list_geopackage_tables(package))
@@ -669,7 +670,7 @@ def _merge_huc12_plet_concentrations(
     if not frames:
         return parcel_source
 
-    huc_rows = pd.concat(frames, ignore_index=True)
+    huc_rows = concat_input_rows(frames)
     mapping = parcel_huc12.set_index(COL_PID)[COL_HUC12].astype(str)
     # The spatial layer is the authority for valid HUC identifiers, including
     # those not currently assigned to a modeled parcel.

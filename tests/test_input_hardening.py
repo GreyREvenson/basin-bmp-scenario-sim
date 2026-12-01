@@ -13,7 +13,7 @@ from shapely.geometry import Point, box
 
 from basin_bmp_sim.config import loading as input_config
 import basin_bmp_sim.config.table_sources as input_tables
-from basin_bmp_sim.common.landscape_geometry import ensure_metric_crs
+from basin_bmp_sim.common.landscape_geometry import ensure_metric_crs, reproject_geometry
 from basin_bmp_sim.config.table_sources import _merge_csvs, _normalize_integer_identifier_value, _validate_input_package_schema
 from basin_bmp_sim.config.loading import _load_cps
 from basin_bmp_sim.config.plet_loading import _load_plet_hydrology_lookup
@@ -121,7 +121,7 @@ def test_projected_feet_are_reprojected_to_metric_analysis_crs() -> None:
         {"id": [1]}, geometry=[Point(-82.95, 39.98)], crs="EPSG:4326"
     )
     # Ohio South State Plane uses US survey feet.
-    feet = geographic.to_crs("EPSG:3735")
+    feet = reproject_geometry(geographic, "EPSG:3735")
     assert feet.crs.is_projected
     assert any("foot" in axis.unit_name.lower() for axis in feet.crs.axis_info)
 
@@ -246,11 +246,11 @@ def test_load_parcels_recovers_pid_when_reader_hides_feature_id(
     assert parcels["pid"].iloc[:5].tolist() == [1, 2, 3, 4, 5]
 
 
-def test_gpkg_reader_accepts_legacy_registry_wildcard_field(monkeypatch, tmp_path) -> None:
-    """A partially updated tree must not crash on the old registry field name."""
+def test_gpkg_reader_accepts_declared_null_defaults(monkeypatch, tmp_path) -> None:
+    """The canonical registry permits NULL defaults for declared variables."""
     from types import SimpleNamespace
 
-    fake_spec = SimpleNamespace(wildcard_allowed=True, key_columns=("pid",))
+    fake_spec = SimpleNamespace(default_row_allowed=True, key_columns=("pid",))
     monkeypatch.setitem(table_sources.INPUT_VARIABLE_SPECS, "input_fake", fake_spec)
     monkeypatch.setattr(
         input_tables,

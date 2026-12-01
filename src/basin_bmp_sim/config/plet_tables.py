@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Sequence
 import numpy as np
 import pandas as pd
+from basin_bmp_sim.common.utils import concat_input_rows
 from basin_bmp_sim.domain.constants import COL_PID
 from basin_bmp_sim.science.plet_defaults import _plet_parameter_defaults
 
@@ -45,5 +46,5 @@ def _append_parameter_defaults(
         row["_default_applied"] = True
         rows.append(row)
     if rows:
-        out = pd.concat([out, pd.DataFrame(rows, columns=out.columns)], ignore_index=True)
+        out = concat_input_rows([out, pd.DataFrame(rows, columns=out.columns)])
     return out

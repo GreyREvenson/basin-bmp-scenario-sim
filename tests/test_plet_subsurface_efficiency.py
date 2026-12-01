@@ -196,6 +196,8 @@ def test_plet_missing_surface_row_is_error() -> None:
     logger = _ListLogger()
     df = _base_efficiency_table()
     df = df[df["pollutant"] != "TN"].copy()
+    for column in ("value", "mean", "sd", "min", "p05", "p50", "p95", "max"):
+        df[column] = pd.to_numeric(df[column], errors="raise").astype(float)
     df = pd.concat(
         [
             df,
@@ -207,13 +209,13 @@ def test_plet_missing_surface_row_is_error() -> None:
                         "pollutant": "TN",
                         "pathway": "subsurface",
                         "value": np.float64(0.0),
-                                "mean": pd.NA,
-                        "sd": pd.NA,
-                        "min": pd.NA,
-                        "p05": pd.NA,
-                        "p50": pd.NA,
-                        "p95": pd.NA,
-                        "max": pd.NA,
+                        "mean": np.nan,
+                        "sd": np.nan,
+                        "min": np.nan,
+                        "p05": np.nan,
+                        "p50": np.nan,
+                        "p95": np.nan,
+                        "max": np.nan,
                         "unit": "fraction",
                         "notes": pd.NA,
                     }

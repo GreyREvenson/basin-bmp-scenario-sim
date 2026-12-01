@@ -4,6 +4,31 @@ from pathlib import Path
 from basin_bmp_sim.common.io import list_geopackage_tables, read_geodataframe, read_geopackage_integer_ids
 
 
+def reproject_geometry(gdf, target_crs):
+    """Reproject a frame, using scalar coordinates for a single point.
+
+    Some pyproj/NumPy combinations dispatch a one-element coordinate array
+    through a deprecated scalar conversion. Points need no array conversion.
+    Polygon and multi-feature transformations retain the GeoPandas path.
+    """
+    if gdf.crs is None:
+        raise ValueError("Spatial inputs must declare a CRS")
+    from pyproj import CRS, Transformer
+    target = CRS.from_user_input(target_crs)
+    if gdf.crs == target:
+        return gdf.copy()
+    if len(gdf) == 1:
+        point = gdf.geometry.iloc[0]
+        if point is not None and point.geom_type == "Point" and not point.is_empty:
+            from shapely.geometry import Point
+            import geopandas as gpd
+            project = Transformer.from_crs(gdf.crs, target, always_xy=True)
+            geometry = gpd.GeoSeries([Point(project.transform(*point.coords[0]))],
+                                      index=gdf.index, name=gdf.geometry.name, crs=target)
+            return gdf.set_geometry(geometry, crs=target)
+    return gdf.to_crs(target)
+
+
 def ensure_metric_crs(gdf, logger):
     """Return geometry in a projected CRS whose linear units are meters.
 
@@ -33,7 +58,7 @@ def ensure_metric_crs(gdf, logger):
     if est is None:
         raise ValueError(f"Could not determine a metric analysis CRS from input CRS {crs}")
     logger.info(f"Reprojecting analysis geometry from {crs} to metric CRS: {est}")
-    return gdf.to_crs(est)
+    return reproject_geometry(gdf, est)
 
 
 def read_domain(path: Path, logger):

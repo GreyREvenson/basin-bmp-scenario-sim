@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 import geopandas as gpd
 import numpy as np
 import pandas as pd
-from basin_bmp_sim.common.landscape_geometry import read_domain, prepare_parcel_geometry, read_parcel_layer
+from basin_bmp_sim.common.landscape_geometry import read_domain, prepare_parcel_geometry, read_parcel_layer, reproject_geometry
 from basin_bmp_sim.domain.parcel_graph import validate_acyclic_downstream_map
 from basin_bmp_sim.domain.constants import (
     CFG_DELIVERY_RATIOS,
@@ -308,7 +308,7 @@ def _load_outlet_loc(cfg: Dict[str, Any], domain: gpd.GeoDataFrame, logger: Any)
     if not outlet_path.exists():
         raise FileNotFoundError(f"Outlets GeoPackage not found: {outlet_path}")
     try:
-        outlet_loc = read_geodataframe(outlet_path, layer=GPKG_OUTLETS_LAYER).to_crs(domain.crs)
+        outlet_loc = reproject_geometry(read_geodataframe(outlet_path, layer=GPKG_OUTLETS_LAYER), domain.crs)
     except Exception as exc:
         raise ValueError(
             f"Outlets GeoPackage must contain spatial layer '{GPKG_OUTLETS_LAYER}': {outlet_path}"

@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from basin_bmp_sim.common.logging import log_scope  # installs Logger.verbose
+from basin_bmp_sim.common.validation import fields as _fields, integer as _integer, finite, list_value
 from basin_bmp_sim.domain.constants import (
     CFG_BUFFER_DEPTH_FT, CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS,
     DEFAULT_BUFFER_DEPTH_FT, OUTPUT_LINEAR_LENGTH,
@@ -31,22 +32,11 @@ from basin_bmp_sim.domain.inventory import INVENTORY_SCHEMA_VERSION, validate_in
 SEED_POLICY = "numpy-seedsequence-spawn-uint64-v1"
 
 
-def _fields(value, required, optional, label):
-    if not isinstance(value, dict) or set(required) - value.keys() or value.keys() - set(required) - set(optional):
-        raise ValueError(f"{label}: missing or unknown fields; required={sorted(required)}, optional={sorted(optional)}")
-    return value
-
-
-def _integer(value, label, low=0, high=None):
-    if type(value) is not int or value < low or (high is not None and value > high):
-        raise ValueError(f"{label}: invalid integer")
-    return value
-
-
 def _number(value, label, *, positive=False):
-    if type(value) not in (int, float) or not math.isfinite(value) or value < 0 or (positive and value == 0):
-        raise ValueError(f"{label}: expected a finite {'positive' if positive else 'nonnegative'} number")
-    return float(value)
+    result = finite(value, label, nonnegative=True)
+    if positive and result == 0:
+        raise ValueError(f"{label}: expected a finite positive number")
+    return result
 
 
 def _pid(value):
@@ -58,9 +48,7 @@ def _pid(value):
 
 
 def _rows(value, label, *, empty=False):
-    if not isinstance(value, list) or (not empty and not value):
-        raise ValueError(f"{label}: expected {'a' if empty else 'a nonempty'} list")
-    return value
+    return list_value(value, label, nonempty=not empty)
 
 
 def _cost_components(value, cps, family):

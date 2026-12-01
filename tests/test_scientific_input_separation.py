@@ -1,0 +1,74 @@
+"""Fixed physical inventories require scientific inputs, not strategy data."""
+import copy
+import logging
+
+import numpy as np
+import pandas as pd
+import pytest
+import yaml
+
+from basin_bmp_sim.common.utils import concat_input_rows
+from basin_bmp_sim.config.loading import load_and_validate_all
+from basin_bmp_sim.config.settings import scientific_config
+from basin_bmp_sim.interfaces.annual_inventory_evaluator import create_evaluator
+from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
+from basin_bmp_sim.science.prepared_inputs import PreparedModelInputs
+from test_input_scopes import inputs, write_tables, plet_domain_tables, Logger
+
+
+@pytest.mark.parametrize('mode', ['statistical', 'plet_rusle'])
+def test_fixed_inventory_ignores_invalid_strategy_inputs(inputs, tmp_path, mode):
+    cfg, paths, _, _ = inputs
+    cfg.pop('huc_parameters')
+    cfg['load_generation'] = {'mode': mode}
+    write_tables(paths['domain'], input_pollutant_load_rate=[{'pollutant': 'TN', 'value': 15.}],
+                 **plet_domain_tables())
+    clean = tmp_path / 'clean.yaml'
+    clean.write_text(yaml.safe_dump(cfg), encoding='utf-8')
+    assets = {key: cfg[key] for key in ('domain', 'parcels', 'outlets', 'bmp_efficiency')}
+    evaluator = create_evaluator({}, {**assets, 'model_config': str(clean)})
+    inv = StandaloneStrategy({
+        'schema_version': 1, 'base_seed': 33, 'n_realizations': 1,
+        'max_placements': 1, 'practices': [{'cps': 340, 'weight': 1}],
+        'parcels': [{'pid': '1', 'area_ha': .81, 'perim_m': 360., 'weight': 1,
+                     'eligible_cps': [340]}],
+    }).generate(1, 33)
+    expected = evaluator(inv, np.random.default_rng(42))
+    # Both parcel and scoped strategy tables are invalid, but the scientific
+    # tables and physical landscape remain valid.
+    write_tables(paths['parcels'], input_selection_weight=[{'pid': 9999, 'value': -1}])
+    write_tables(paths['domain'], input_selection_weight=[{'value': -2}])
+    write_tables(paths['outlets'], outlet_stats=[{'oid': 'unknown', 'pollutant': 'TN', 'mean': -1}])
+    cfg.update(bmp_cost='missing_cost.csv', bmp_sel='missing_selection.csv',
+               bmp_sel_prob_via_costs=True, bmp_limit_n=0, bmp_limit_usd=0, n_scenarios=0,
+               parallel={'n_jobs': 0})
+    dirty = tmp_path / 'dirty.yaml'
+    dirty.write_text(yaml.safe_dump(cfg), encoding='utf-8')
+    result = create_evaluator({}, {**assets, 'model_config': str(dirty)})(inv, np.random.default_rng(42))
+    assert result == expected
+    data = load_and_validate_all(copy.deepcopy(cfg), Logger(), include_strategy=False)
+    prepared = PreparedModelInputs(scientific_config(cfg), data, logging.getLogger(__name__))
+    assert len(prepared.parcel_ids) == 5
+    assert not prepared.parcel_selection_ids
+    assert prepared.bmp_selection_probs.size == 0
+    assert data['bmp_cost'] is None and data['bmp_selection_table'] is None
+    # Coupled mode still requires valid strategy data.
+    cfg.update(n_scenarios=1, parallel={'n_jobs': 1})
+    with pytest.raises(ValueError, match='input_selection_weight'):
+        load_and_validate_all(copy.deepcopy(cfg), Logger())
+
+
+def test_sparse_input_concat_preserves_nullable_columns_and_rows():
+    a = pd.DataFrame({'pid': pd.array([1], dtype='Int64'), 'value': [1.5],
+                      'mean': [np.nan], 'parameter': ['x']})
+    b = pd.DataFrame({'pid': [pd.NA], 'value': [pd.NA], 'mean': [2.], 'parameter': ['y']})
+    with __import__('warnings').catch_warnings():
+        __import__('warnings').simplefilter('error', FutureWarning)
+        joined = concat_input_rows([a, b])
+    assert list(joined.columns) == list(a.columns)
+    assert str(joined.pid.dtype) == 'Int64'
+    assert joined.value.dtype == np.dtype('float64')
+    assert joined['mean'].dtype == np.dtype('float64')
+    assert joined.parameter.tolist() == ['x', 'y']
+    assert pd.isna(joined.iloc[1].pid) and pd.isna(joined.iloc[1].value)
+    assert joined.iloc[1]['mean'] == 2.

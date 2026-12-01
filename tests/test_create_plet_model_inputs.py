@@ -639,7 +639,7 @@ def test_offline_end_to_end_preserves_existing_overrides(
             pass
 
     logger = Logger()
-    config = {"parcels": str(parcel_out), "plet_forcing": str(forcing)}
+    config = {"parcels": str(parcel_out), "huc_parameters": str(forcing)}
     layer = plet_loading._load_plet_huc12_layer(config, logger)
     huc_parameters = plet_loading._assemble_huc12_plet_parameter_source(config, layer, logger)
     parcel_parameters = table_sources._assemble_parcel_parameter_source(config, logger)

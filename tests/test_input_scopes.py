@@ -262,11 +262,11 @@ def test_unknown_table_and_unknown_parameter_huc_fail(inputs):
         resolve(cfg, parcels)
 
 
-def test_config_alias_conflict_and_new_relative_path(inputs):
+def test_removed_config_alias_and_relative_path(inputs):
     cfg, paths, _, _ = inputs
     cfg["plet_forcing"] = cfg["huc_parameters"]
     normalize_config(cfg)
-    with pytest.raises(ValueError, match="not both"):
+    with pytest.raises(ValueError, match="Unknown configuration key.*plet_forcing"):
         validate_config(cfg)
     relative = {"huc_parameters": "../hucs/custom.gpkg"}
     resolve_config_paths(relative, paths["domain"].parent / "config" / "run.yaml")
@@ -309,14 +309,14 @@ def test_statistical_huc_draws_are_shared_only_within_each_huc(inputs):
     assert values.loc[1] != values.loc[3]
 
 
-def test_legacy_huc12_alias_and_mapping_preserve_parameter_values(inputs):
+def test_huc12_mapping_preserves_parameter_values(inputs):
     cfg, paths, parcels, hucs = inputs
     legacy = paths["huc_parameters"].with_name("legacy.gpkg")
     hucs = hucs.rename(columns={"huc_id": "huc12"})
     hucs["huc12"] = ["050902021001", "050902031001"]
     hucs.to_file(legacy, layer="huc12", engine="pyogrio")
     cfg.pop("huc_parameters")
-    cfg["plet_forcing"] = str(legacy)
+    cfg["huc_parameters"] = str(legacy)
     write_tables(legacy, input_avg_rain_in=[
         {"huc12": "050902021001", "value": 0.6},
         {"huc12": "050902031001", "value": 0.7},
@@ -332,8 +332,6 @@ def test_legacy_huc12_alias_and_mapping_preserve_parameter_values(inputs):
     previous = previous[previous.pid.notna()].set_index("pid").value.to_dict()
     current = resolve(cfg, parcels)["input_avg_rain_in"].set_index("pid").value.to_dict()
     assert current == previous
-    cfg["huc_parameters"] = cfg.pop("plet_forcing")
-    assert resolve(cfg, parcels)["input_avg_rain_in"].set_index("pid").value.to_dict() == current
 
 
 def test_explicit_sample_group_and_unit_conversion_survive_inheritance(inputs):

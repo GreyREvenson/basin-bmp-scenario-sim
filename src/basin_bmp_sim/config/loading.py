@@ -43,7 +43,7 @@ from basin_bmp_sim.config.validation.statistical import (
     validate_statistical_load_rates,
 )
 from basin_bmp_sim.config.plet_tables import _append_parameter_defaults
-from basin_bmp_sim.config.settings import normalize_config
+from basin_bmp_sim.config.settings import normalize_config, scientific_config
 from basin_bmp_sim.config.table_sources import (
     _validate_explicit_references,
     _validate_input_package_schema,
@@ -108,8 +108,11 @@ def _load_cps(cfg: Dict[str, Any]) -> List[int]:
     return result
 
 
-def load_and_validate_all(cfg: Dict[str, Any], logger: Any) -> Dict[str, Any]:
-    """Load, validate, and assemble all scenario inputs.
+def load_and_validate_all(cfg: Dict[str, Any], logger: Any, *, include_strategy: bool = True) -> Dict[str, Any]:
+    """Load validated scientific inputs and optionally implementation inputs.
+
+    Fixed-inventory evaluation sets include_strategy=False: selection and cost
+    data are not read. Scientific coverage still uses the modeled domain.
 
     Parameters
     ----------
@@ -131,19 +134,24 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any) -> Dict[str, Any]:
     FileNotFoundError
         If a configured input file does not exist.
     """
-    normalize_config(cfg)
+    if include_strategy:
+        normalize_config(cfg)
+    else:
+        cfg = scientific_config(cfg)
     validate_config(cfg)
     logger.info("Loading and validating input datasets")
     with log_scope(logger=logger):
         domain = spatial_loading._load_domain(cfg, logger)
         parcels = spatial_loading._load_parcels(cfg, domain, logger)
         from basin_bmp_sim.config.scopes import load_scoped_input_tables
-        input_tables = load_scoped_input_tables(cfg, parcels, logger, _read_gpkg_input_table)
+        input_tables = load_scoped_input_tables(cfg, parcels, logger, _read_gpkg_input_table,
+                                                include_strategy=include_strategy)
         input_kwargs = {"input_tables": input_tables} if input_tables is not None else {}
 
         up = spatial_loading._load_parcel_graph(cfg, logger)
         out = spatial_loading._load_parcel_outlets(cfg, logger)
-        sel = spatial_loading._load_parcel_selection(cfg, parcels, logger, **input_kwargs)
+        sel = (spatial_loading._load_parcel_selection(cfg, parcels, logger, **input_kwargs)
+               if include_strategy else None)
 
         parcel_ids = [int(pid) for pid in parcels[COL_PID].tolist()]
         source_parcel_ids = [
@@ -181,7 +189,7 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any) -> Dict[str, Any]:
         cps = _load_cps(cfg)
         selection_path = ci_get(cfg, CFG_BMP_SEL)
         bmp_selection_table = (bmp_loading.load_bmp_selection_probabilities(selection_path, cps, logger)
-                               if selection_path else None)
+                               if include_strategy and selection_path else None)
 
         load_generation = ci_get(cfg, CFG_LOAD_GENERATION) or {}
         if not isinstance(load_generation, dict):
@@ -198,7 +206,7 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any) -> Dict[str, Any]:
                 "load_generation.pathway_mode has been removed; "
                 "plet_rusle mode always derives pathway loads from PLET/RUSLE inputs"
             )
-        _validate_input_package_schema(cfg, load_mode, logger, **input_kwargs)
+        _validate_input_package_schema(cfg, load_mode, logger, include_strategy=include_strategy, **input_kwargs)
 
 
         outlet_loc = spatial_loading._load_outlet_loc(cfg, domain, logger)
@@ -210,8 +218,10 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any) -> Dict[str, Any]:
                 "parcel_outlets references outlet IDs not found in outlets layer: "
                 f"{unknown_oids[:10]}"
             )
-        outlet_target = spatial_loading._load_optional_outlet_stats(cfg, COL_TARGET, logger)
-        outlet_mean = spatial_loading._load_optional_outlet_stats(cfg, COL_MEAN, logger)
+        outlet_target = (spatial_loading._load_optional_outlet_stats(cfg, COL_TARGET, logger)
+                         if include_strategy else None)
+        outlet_mean = (spatial_loading._load_optional_outlet_stats(cfg, COL_MEAN, logger)
+                       if include_strategy else None)
         for label, table in (("outlet_stats.target", outlet_target), ("outlet_stats.mean", outlet_mean)):
             if table is not None:
                 _validate_explicit_references(
@@ -240,9 +250,9 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any) -> Dict[str, Any]:
         if ci_get(cfg, CFG_BMP_EFFICIENCY) is None:
             raise ValueError("bmp_efficiency is required")
         bmp_eff = bmp_loading._load_bmp_efficiency(
-            cfg, cps, pollutants, logger, complete_legacy=False,
+            cfg, cps, pollutants, logger,
         )
-        bmp_cost = bmp_loading._load_bmp_cost(cfg, cps, logger)
+        bmp_cost = bmp_loading._load_bmp_cost(cfg, cps, logger) if include_strategy else None
 
         plet_inputs = None
         rusle_inputs = None
@@ -263,7 +273,7 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any) -> Dict[str, Any]:
 
             plet_inputs = _load_plet_parameter_table(
                 plet_source,
-                [int(pid) for pid in sel[COL_PID].tolist()],
+                [int(pid) for pid in sel[COL_PID].tolist()] if include_strategy else parcel_ids,
                 logger,
             )
             if plet_inputs is None:
@@ -376,6 +386,7 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any) -> Dict[str, Any]:
                 if "runoff_adjusted_export" in manure_cfg else False,
                 reference_runoff_mm=ci_get(manure_cfg, "reference_runoff_mm"),
                 feedlot_bmp_cps=feedlot_bmp_cps,
+                include_cost_dimensions=include_strategy,
             )
             # Reject incomplete feedlot length-based costing at input load time,
             # before a Monte Carlo worker ever selects the practice.

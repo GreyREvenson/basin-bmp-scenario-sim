@@ -7,6 +7,7 @@ from typing import Any, Callable, Mapping
 
 import geopandas as gpd
 import pandas as pd
+from basin_bmp_sim.common.utils import concat_input_rows
 
 from basin_bmp_sim.common.distributions import statistic_columns
 from basin_bmp_sim.config.schema import INPUT_VARIABLE_SPECS, KNOWN_INPUT_TABLES
@@ -194,6 +195,7 @@ def load_scoped_input_tables(
     parcels: gpd.GeoDataFrame,
     logger: Any,
     reader: Callable[..., pd.DataFrame],
+    *, include_strategy: bool = True,
 ) -> dict[str, pd.DataFrame] | None:
     """Resolve model input rows across parcel, domain, and HUC scopes.
 
@@ -209,7 +211,7 @@ def load_scoped_input_tables(
     ----------
     cfg : Mapping[str, Any]
         Model configuration containing ``parcels`` and ``domain`` paths, and
-        optionally ``huc_parameters`` (legacy ``plet_forcing``).
+        optionally ``huc_parameters``.
     parcels : geopandas.GeoDataFrame
         Modeled parcels with ``pid`` and geometry, optionally bearing
         ``attrs['source_pid_universe']`` for IDs outside the clipped domain.
@@ -242,12 +244,6 @@ def load_scoped_input_tables(
     HSG are resolved first so conditional parameter rows can be filtered.
     """
     huc_path = ci_get(cfg, "huc_parameters")
-    legacy_path = ci_get(cfg, "plet_forcing")
-    if huc_path is not None and legacy_path is not None:
-        raise ValueError("Specify huc_parameters or plet_forcing, not both")
-    if legacy_path is not None:
-        logger.warning("plet_forcing is deprecated; use huc_parameters")
-        huc_path = legacy_path
     domain_path = ci_get(cfg, "domain")
     domain_names = (
         _input_tables(domain_path)
@@ -318,6 +314,8 @@ def load_scoped_input_tables(
         KNOWN_INPUT_TABLES - {"input_land_cover", "input_hsg"}
     )
     for name in order:
+        if not include_strategy and name == "input_selection_weight":
+            continue
         spec = INPUT_VARIABLE_SPECS[name]
         scoped = name in domain_names or name in huc_names
         frames: list[pd.DataFrame] = []
@@ -430,7 +428,7 @@ def load_scoped_input_tables(
                 table = pd.concat([table[table.oid.notna()], defaults], ignore_index=True)
             frames.append(table)
         if scoped and frames:
-            merged = pd.concat(frames, ignore_index=True)
+            merged = concat_input_rows(frames)
             keys = ["pid"] + [c for c in spec.key_columns if c != "pid"]
             if "pathway" in merged:
                 keys.append("pathway")

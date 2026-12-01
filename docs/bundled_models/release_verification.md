@@ -131,8 +131,7 @@ The version in the wheel filename should match the version being reviewed.
 
 ## Evidence still required
 
-- Reconcile the package license metadata (`Apache-2.0`) with the MIT license
-  in the repository and contributor policy, with the maintainer before release.
+- Verify MIT package metadata and the included repository license in the wheel.
 - Collect **real** Windows and Linux reports with `bmipy` installed.
 - Review their consistency, the backend's actual scientific comparability and
   any integration failures; independently corroborate report provenance.

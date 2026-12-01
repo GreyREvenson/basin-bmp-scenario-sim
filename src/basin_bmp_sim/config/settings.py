@@ -164,3 +164,20 @@ def normalize_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
         if "n_jobs" not in parallel or parallel["n_jobs"] is None:
             parallel["n_jobs"] = 1
     return cfg
+
+
+def scientific_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Return the native configuration used for fixed-inventory evaluation.
+
+    Implementation strategy and driver settings do not determine the response
+    to a fixed physical inventory. Keep unknown keys so native validation still
+    diagnoses spelling errors, and retain scientific settings such as failure
+    probabilities, model formulation and AFO source definitions.
+    """
+    result = _normalized_keys(cfg)
+    for key in ("bmp_cost", "bmp_sel", "bmp_sel_prob_via_costs", "bmp_limit_n",
+                "bmp_limit_usd", "deterministic_parcel_order", "deterministic_bmp_type_order",
+                "deterministic_bmp_design_parameters", "buffer_depth_ft", "n_scenarios",
+                "parallel", "random_seed", "outputs"):
+        result.pop(key, None)
+    return normalize_config(result)

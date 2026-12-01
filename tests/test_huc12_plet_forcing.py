@@ -171,7 +171,7 @@ def test_huc12_concentrations_respect_parcel_overrides(tmp_path: Path) -> None:
         {"pid": 3, "parameter": "land_cover", "value": "forest"},
     ])
     out = plet_loading._merge_huc12_plet_concentrations(
-        {"plet_forcing": str(path)}, parcel_source, mapping, plet, [1, 2, 3], Logger()
+        {"huc_parameters": str(path)}, parcel_source, mapping, plet, [1, 2, 3], Logger()
     )
     surface = out[out.pathway == "surface"].set_index("pid")
     assert surface.loc[1, "mean"] == pytest.approx(1.4)
@@ -195,9 +195,9 @@ def test_huc12_hsg_and_rusle_tables_load_with_expected_keys(tmp_path: Path) -> N
             {"huc12": "050902021001", "land_cover": "forest", "mean": 100.0, "sd": 3.0},
         ]),
     })
-    layer = plet_loading._load_plet_huc12_layer({"plet_forcing": str(path)}, Logger())
+    layer = plet_loading._load_plet_huc12_layer({"huc_parameters": str(path)}, Logger())
     rows = plet_loading._assemble_huc12_plet_parameter_source(
-        {"plet_forcing": str(path)}, layer, Logger()
+        {"huc_parameters": str(path)}, layer, Logger()
     )
     assert rows[rows.parameter == "hsg"].iloc[0]["value"] == "C"
     assert set(rows[rows.parameter == "r"]["land_cover"]) == {"cropland", "forest"}
@@ -214,10 +214,10 @@ def test_huc12_hsg_rejects_distributions(tmp_path: Path) -> None:
     wbd.write_huc12_package(path, hucs, {
         "hsg": pd.DataFrame([{"huc12": "050902021001", "value": "B", "sd": 0.2}]),
     })
-    layer = plet_loading._load_plet_huc12_layer({"plet_forcing": str(path)}, Logger())
+    layer = plet_loading._load_plet_huc12_layer({"huc_parameters": str(path)}, Logger())
     with pytest.raises(ValueError, match="fixed HSG values"):
         plet_loading._assemble_huc12_plet_parameter_source(
-            {"plet_forcing": str(path)}, layer, Logger()
+            {"huc_parameters": str(path)}, layer, Logger()
         )
 
 
@@ -263,7 +263,7 @@ def test_plet_huc12_loader_requires_spatial_huc12_layer(tmp_path: Path) -> None:
             "input_avg_rain_in", con, index=False
         )
     with pytest.raises(table_sources.MissingInputTableError, match="spatial layer 'huc12'"):
-        plet_loading._load_plet_huc12_layer({"plet_forcing": str(path)}, Logger())
+        plet_loading._load_plet_huc12_layer({"huc_parameters": str(path)}, Logger())
 
 
 def _write_polygon_gpkg(path: Path, layer: str, schema: dict, features: list[dict]) -> None:
@@ -314,13 +314,13 @@ def test_create_parcel_huc12_uses_greatest_area_overlap(tmp_path: Path) -> None:
     assert registered == ("attributes",)
 
 
-def test_resolve_config_paths_resolves_plet_forcing(tmp_path: Path) -> None:
+def test_resolve_config_paths_resolves_huc_parameters(tmp_path: Path) -> None:
     cfg_path = tmp_path / "config" / "model.yaml"
     cfg_path.parent.mkdir(parents=True)
     cfg_path.write_text("n_scenarios: 1\n", encoding="utf-8")
-    cfg = {"plet_forcing": "../plet/plet_inputs.gpkg"}
+    cfg = {"huc_parameters": "../plet/plet_inputs.gpkg"}
     resolve_config_paths(cfg, cfg_path)
-    assert Path(cfg["plet_forcing"]) == (tmp_path / "plet" / "plet_inputs.gpkg").resolve()
+    assert Path(cfg["huc_parameters"]) == (tmp_path / "plet" / "plet_inputs.gpkg").resolve()
 
 
 def test_huc12_input_tables_are_loaded_separately_from_spatial_layer(tmp_path: Path) -> None:
@@ -343,9 +343,9 @@ def test_huc12_input_tables_are_loaded_separately_from_spatial_layer(tmp_path: P
     }
     wbd.write_huc12_package(path, hucs, tables)
 
-    layer = plet_loading._load_plet_huc12_layer({"plet_forcing": str(path)}, Logger())
+    layer = plet_loading._load_plet_huc12_layer({"huc_parameters": str(path)}, Logger())
     loaded = plet_loading._assemble_huc12_plet_parameter_source(
-        {"plet_forcing": str(path)}, layer, Logger()
+        {"huc_parameters": str(path)}, layer, Logger()
     )
     assert "avg_rain_in" not in layer.columns
     avg = loaded[loaded["parameter"] == "avg_rain_in"].iloc[0]
@@ -373,9 +373,9 @@ def test_huc12_fraction_units_are_validated_with_parameter_context(tmp_path: Pat
     }
     wbd.write_huc12_package(path, hucs, tables)
 
-    layer = plet_loading._load_plet_huc12_layer({"plet_forcing": str(path)}, Logger())
+    layer = plet_loading._load_plet_huc12_layer({"huc_parameters": str(path)}, Logger())
     loaded = plet_loading._assemble_huc12_plet_parameter_source(
-        {"plet_forcing": str(path)}, layer, Logger()
+        {"huc_parameters": str(path)}, layer, Logger()
     )
 
     rcor = loaded[loaded["parameter"] == "rain_correction_fraction"].iloc[0]
