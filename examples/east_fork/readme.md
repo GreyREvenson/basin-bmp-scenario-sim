@@ -10,15 +10,37 @@ new directory for every run; `--outputs` is resolved from the working directory.
 For independent generation and evaluation of identical water-quality BMP inventories with the statistical and PLET/RUSLE formulations, see the [fixed-inventory evaluation guide](../../docs/bundled_models/independent_inventory.md). The configurations below also support the coupled native workflow.
 
 
-## Generate physical BMP inventories without a scientific model
+## Uncertainty-informed water-quality planning tutorial
 
-With GIS dependencies installed, run from the repository root:
+This end-to-end example illustrates how a stakeholder could investigate the likelihood of meeting an annual nitrogen-load reduction objective within an implementation budget under uncertainty. The landscape contains real East Fork parcel geometry, but the scientific coefficients, selection rules, costs, failure probabilities and targets are illustrative. Do not interpret its numerical results as a calibrated watershed assessment or an actual adoption forecast.
 
-```console
+From the repository root, use new output directories:
+
+```bash
 basin-bmp-generate examples/east_fork/standalone_strategy.yaml outputs/east_fork_inventory --gis-tables
+basin-bmp-evaluate examples/east_fork/evaluation.yaml outputs/east_fork_inventory outputs/east_fork_evaluation
+basin-bmp-analyze examples/east_fork/analysis.yaml outputs/east_fork_decisions.json
 ```
 
-This uses the existing parcel GeoPackage, geometry, selection weights and drainage links to generate 12 illustrative inventories (up to 20 BMPs each), without initializing a pollutant model. Eligibility for cover crops is assumed across the domain for demonstration, not inferred from land use. See the [GIS workflow](../../docs/gis_workflow.md) for practical eligibility tables, geometry requirements and GIS join instructions.
+1. The strategy reads the full clipped parcel domain, physical dimensions, selection weights and downstream links. It generates 12 inventories with up to 20 cover crop implementations each. Explicit uniform practice eligibility is a demonstration assumption, not an inference from land use. Use a parcel-specific eligibility table for real planning studies.
+2. The evaluator uses the bundled statistical annual load formulation and paired modeled outlet predictions at outlet `1` (TN, TP and TSS in kg/yr). The same physical inventories are reused for two sampled failure-probability parameter sets and two conditional scientific repetitions. To keep the tutorial small, only inventory IDs 1–3 are evaluated: 3 × 2 × 2 = 12 evaluations. Remove `inventory_ids` and increase the experimental counts for substantive experiments.
+3. The decision report assesses an illustrative reduction in annual TN export of at least 100 kg/yr (`change <= -100`), a $20,000 implementation budget, their joint attainment, and cost per beneficial TN reduction. The target is relative to a paired modeled baseline, not an absolute regulatory load cap. To assess a specified absolute load target instead, use `quantity: scenario` and the appropriate threshold. The full generated ensemble and evaluated subset have distinct physical denominators.
+
+Read `run_manifest.json` for provenance and completion. The analysis report includes conditional target attainment by parameter set as well as pooled attainment. Failure-probability uncertainty is treated as epistemic for this experiment; individual failure events conditional on that probability are treated as aleatory. The placement distribution is conditional on the assumed strategy. The small sample sizes demonstrate software behavior, not reliable estimates of real-world probabilities or formal confidence intervals. See [uncertainty experiments](../../docs/uncertainty_experiments.md) for interpretation.
+
+### Streaming and comparing management strategies
+
+To investigate the same outcome without saving each inventory or evaluation, run:
+
+```bash
+basin-bmp-stream examples/east_fork/standalone_strategy.yaml examples/east_fork/evaluation.yaml outputs/east_fork_stream --retention summary --budget-usd 20000 --cost-effectiveness TN_export 1 decrease
+basin-bmp-stream examples/east_fork/standalone_strategy_limited.yaml examples/east_fork/evaluation.yaml outputs/east_fork_stream_limited --retention summary --budget-usd 20000 --cost-effectiveness TN_export 1 decrease
+basin-bmp-analyze examples/east_fork/stream_analysis.yaml outputs/east_fork_stream_comparison.json
+```
+
+The second strategy limits implementation to 10 BMPs. The evaluation assumptions, selected IDs and seed policies are the same. This enables a descriptive comparison of implementation costs, nitrogen and phosphorus outcomes, joint target/budget attainment, and nondominated mean cost/environmental trade-offs. Both streaming runs retain no individual records by default. The comparison uses their verified summaries, and the decision criteria must match those specified at simulation time. This is not optimization, a paired significance test, or a claim that the strategy with more BMPs is necessarily preferable. See [ensemble analysis](../../docs/ensemble_analysis.md) and [streaming execution](../../docs/streaming_execution.md).
+
+To compare scientific formulations, retain the original inventories and use a separate evaluation configuration with the PLET/RUSLE model YAML and its scientific assets (see the [fixed-inventory guide](../../docs/bundled_models/independent_inventory.md)). The original inventories and the compatible scientific landscape must remain unchanged. For physical GIS outputs and preparation details, see the [GIS workflow](../../docs/gis_workflow.md).
 
 ## Native examples
 
@@ -64,4 +86,4 @@ at one of these YAML files and follow the [backend guide](../../docs/bundled_mod
 
 ## Fixed-inventory water-quality integration smoke tests
 
-With the development and native extras installed, run `python -m pytest scripts/test_water_quality_integration.py` to evaluate identical field BMP inventories in the two bundled models and identical feedlot BMP inventories in all three AFO configurations. The checks use the complete hydrologic domain and its clipped metric parcel areas, but only two BMP implementations per inventory. They are separate from the ordinary tests and are not calibrated predictions. For your own independent runs, follow the [AFO fixed-inventory guide](../../docs/bundled_models/independent_inventory.md#animal-feeding-operations-and-feedlot-practices), including explicit source-targeting declarations and cost limitations.
+With the development and native extras installed, run `python -m pytest scripts/test_water_quality_integration.py` to evaluate identical field BMP inventories in the two bundled models and identical feedlot BMP inventories in all three AFO configurations. The checks use the complete hydrologic domain and its clipped metric parcel areas, with 20 field BMP implementations or two feedlot implementations per inventory. The full tutorial test also checks streaming and decoupled results and the summary-only strategy comparison. They are separate from the ordinary tests and are not calibrated predictions. For your own independent runs, follow the [AFO fixed-inventory guide](../../docs/bundled_models/independent_inventory.md#animal-feeding-operations-and-feedlot-practices), including explicit source-targeting declarations and cost limitations.

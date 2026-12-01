@@ -1,10 +1,16 @@
 # Basin BMP Scenario Simulation Framework
 
-A model-agnostic framework for stochastic generation, scientific evaluation and uncertainty analysis of spatially explicit best management practice (BMP) implementation scenarios, developed primarily for watershed water-quality management.
+A model-agnostic framework for uncertainty analysis and probabilistic assessment of watershed best management practice (BMP) implementation strategies.
+
+## Scientific motivation
+
+Watershed water-quality planning is inherently uncertain. The locations, types, designs, costs and extent of future BMP implementation are rarely known with certainty. The environmental benefits of individual practices also vary across landscapes and environmental conditions, and predictions of their collective watershed-scale effects are subject to substantial scientific uncertainty. A single prescribed implementation scenario and a single prediction of its effects can therefore provide an incomplete basis for management decisions.
+
+The framework was developed to help watershed managers, researchers and other stakeholders explicitly account for these uncertainties and assess **the likelihood of achieving water-quality targets** under alternative BMP implementation strategies. By evaluating ensembles of plausible, spatially explicit implementations, users can examine distributions of predicted pollutant loads and costs, the probability of meeting environmental objectives within available resources, and the robustness of decisions to uncertain implementation and scientific assumptions. The framework supports investigation of uncertainty sources as well as propagation of uncertainty into predicted outcomes.
 
 ## Generate, evaluate, inform
 
-The framework was developed to support watershed water-quality planning: where and which BMPs might be implemented, how much implementation might cost, how pollutant loads (such as nitrogen, phosphorus and sediment) might respond, and how likely a strategy is to achieve water-quality objectives. It represents individual BMP implementations across a landscape and generates ensembles of plausible inventories under user-defined implementation strategies. Scientific models evaluate the environmental consequences of those inventories.
+Model independence is an enabling design choice: different scientific models can evaluate the consequences of the same individual BMP implementations, allowing the user to select the scientific formulation and uncertainty representation appropriate to the study.
 
 The **physical BMP inventory**, rather than a particular environmental model, is the common experimental input. An inventory identifies each implementation, its host spatial unit, physical design, treated units and optional cost. Use the inventory directly for implementation studies or evaluate the same inventory with alternative models.
 
@@ -41,7 +47,22 @@ Requires Python 3.10 or newer. From the repository root, install the core framew
 python -m pip install -e .
 ```
 
-For water-quality studies, see [independent evaluation with the bundled annual pollutant models](docs/bundled_models/independent_inventory.md) and the [East Fork watershed examples](examples/east_fork/readme.md). The bundled models require the optional `native` installation extra. You can also integrate your own water-quality model without using the bundled formulations.
+For the primary water-quality use case, install the optional native dependencies and follow the [complete East Fork planning tutorial](examples/east_fork/readme.md#uncertainty-informed-water-quality-planning-tutorial). It reads the distributed watershed GeoPackages, generates individual BMP inventories, evaluates annual outlet loads with a bundled scientific model, and compares strategies under uncertain implementation and BMP performance. The distributed scientific inputs and decision thresholds are illustrative, not a calibrated assessment or recommended regulatory targets.
+
+```bash
+python -m pip install -e ".[native]"
+basin-bmp-generate examples/east_fork/standalone_strategy.yaml outputs/east_fork_inventory --gis-tables
+basin-bmp-evaluate examples/east_fork/evaluation.yaml outputs/east_fork_inventory outputs/east_fork_evaluation
+basin-bmp-analyze examples/east_fork/analysis.yaml outputs/east_fork_decisions.json
+```
+
+For larger ensembles that do not require individual inventory retention, the same strategy and evaluation configuration can be streamed:
+
+```bash
+basin-bmp-stream examples/east_fork/standalone_strategy.yaml examples/east_fork/evaluation.yaml outputs/east_fork_stream --retention summary --budget-usd 20000 --cost-effectiveness TN_export 1 decrease
+```
+
+The tutorial also compares two streamed strategies directly. See the [annual model integration reference](docs/bundled_models/independent_inventory.md) for the optional bundled formulations, or integrate your own water-quality model.
 
 To learn the core workflow without native dependencies, run the included small, synthetic [independent workflow tutorial](examples/independent/readme.md):
 

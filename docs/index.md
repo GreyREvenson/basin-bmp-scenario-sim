@@ -2,7 +2,7 @@
 
 [Project overview](../readme.md)
 
-The framework was developed for water-quality BMP implementation planning and separates physical implementation from scientific evaluation and decision support. The independent interface is generalizable to other environmental management problems. For water-quality applications, start with the [annual inventory evaluation guide](bundled_models/independent_inventory.md) or [East Fork watershed examples](../examples/east_fork/readme.md). For a minimal demonstration of the general core workflow, see the [runnable independent workflow tutorial](../examples/independent/readme.md), then use the references below.
+The framework was developed to help stakeholders assess the likelihood of meeting water-quality targets amid substantial uncertainty in BMP implementation and predicted watershed-scale response and separates physical implementation from scientific evaluation and decision support. The independent interface is generalizable to other environmental management problems. For water-quality applications, start with the [annual inventory evaluation guide](bundled_models/independent_inventory.md) or [East Fork watershed examples](../examples/east_fork/readme.md). For a minimal demonstration of the general core workflow, see the [runnable independent workflow tutorial](../examples/independent/readme.md), then use the references below.
 
 ## Core framework
 

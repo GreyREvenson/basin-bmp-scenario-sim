@@ -83,3 +83,56 @@ def test_fixed_inventory_on_full_watershed(name, afo, inventories):
         for row in locations.values():
             assert all(math.isfinite(v) and v >= 0 for v in row.values())
     assert any(row['baseline'] > 0 for locations in result.values() for row in locations.values())
+
+
+def test_end_to_end_water_quality_tutorial(tmp_path):
+    """Exercise the shipped GIS, crossed evaluation, streaming and decision configurations."""
+    import json
+    import sqlite3
+    from contextlib import closing
+    import yaml
+    from basin_bmp_sim.execution.generate_inventory import generate_inventories
+    from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
+    from basin_bmp_sim.execution.stream_inventory import stream_ensemble, iter_retained_evaluations
+    from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
+
+    example = ROOT / 'examples/east_fork'
+    inv, ev, stream, limited = [tmp_path / name for name in ('inv', 'ev', 'stream', 'limited')]
+    generate_inventories(example / 'standalone_strategy.yaml', inv, gis_tables=True)
+    evaluate_ensemble(example / 'evaluation.yaml', inv, ev)
+    analysis = yaml.safe_load((example / 'analysis.yaml').read_text(encoding='utf-8'))
+    options = dict(retention='summary', batch_size=2, budget_usd=analysis['budget_usd'],
+                   cost_effectiveness=analysis['cost_effectiveness'])
+    stream_ensemble(example / 'standalone_strategy.yaml', example / 'evaluation.yaml', stream,
+                    detail_ids=[1], **options)
+    stream_ensemble(example / 'standalone_strategy_limited.yaml', example / 'evaluation.yaml', limited, **options)
+    retained = list(iter_retained_evaluations(stream))
+    assert len(retained) == 4
+    for row in retained:
+        path = ev / f"evaluation_{row['realization_id']}_{row['parameter_set_id']}_{row['replicate_id']}.json"
+        assert row == json.loads(path.read_text(encoding='utf-8'))
+    with closing(sqlite3.connect(limited / 'stream.sqlite')) as db:
+        for table in ('inventories', 'evaluations'):
+            assert db.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0] == 0
+    analysis['strategies'] = [{'name': 'decoupled', 'inventory_dir': 'inv', 'evaluation_dir': 'ev'},
+                              {'name': 'streamed', 'stream_dir': 'stream'}]
+    path = tmp_path / 'analysis.yaml'
+    path.write_text(yaml.safe_dump(analysis), encoding='utf-8')
+    a, b = json.loads(analyze_strategies(path, tmp_path / 'report.json').read_text())['strategies']
+    assert a['implementation']['n_inventories'] == 12
+    assert a['evaluated_implementation']['n_inventories'] == b['evaluated_implementation']['n_inventories'] == 3
+    assert a['decisions']['n_evaluations'] == 12
+    for key in ('targets', 'within_budget', 'joint_budget_all_targets'):
+        assert a['decisions'][key] == b['decisions'][key]
+    for metric, locations in a['metrics'].items():
+        for loc, quantities in locations.items():
+            for quantity, stats in quantities.items():
+                assert stats['mean'] == pytest.approx(b['metrics'][metric][loc][quantity]['pooled']['mean'])
+    config = yaml.safe_load((example / 'stream_analysis.yaml').read_text(encoding='utf-8'))
+    for entry, folder in zip(config['strategies'], ('stream', 'limited')):
+        entry['stream_dir'] = folder
+    path.write_text(yaml.safe_dump(config), encoding='utf-8')
+    report = json.loads(analyze_strategies(path, tmp_path / 'comparison.json').read_text())
+    assert set(report['pareto_nondominated']) == {'up_to_20_placements', 'up_to_10_placements'}
+    assert any(report['pareto_nondominated'].values())
+    assert report['strategies'][1]['evaluated_implementation']['bmp_count']['mean'] == 10

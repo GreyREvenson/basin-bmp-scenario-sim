@@ -39,7 +39,7 @@ For balanced crossed experiments, pooled and conditional statistics and four des
 
 Optional pooled 5th, 50th and 95th percentiles use a bounded, reproducible reservoir. They are exact when all observations fit, approximate otherwise, and do not consume scientific RNG. The method and sample size are reported. Conditional and cost quantiles are not computed online.
 
-Summary-only results cannot answer arbitrary new questions: specify targets, budgets and cost-effectiveness before running. Compact mode retains scalar values for later analysis; detailed mode or selected IDs retain physical inventories. The existing `basin-bmp-analyze` CLI still reads decoupled directories, not streaming SQLite runs. Online decisions are in `summary.json`. Verified retained records can be read incrementally:
+Summary-only results cannot answer arbitrary new questions: specify targets, budgets and cost-effectiveness before running. Compact mode retains scalar values for later analysis; detailed mode or selected IDs retain physical inventories. The `basin-bmp-analyze` CLI accepts a `stream_dir` strategy entry and uses the verified published summary, including summary-only runs. Targets, budget and cost-effectiveness must match the run. Online decisions are in `summary.json`. Verified retained records can be read incrementally:
 
 ```python
 from basin_bmp_sim.execution.stream_inventory import (
@@ -51,7 +51,7 @@ for inventory in iter_retained_inventories('outputs/stream'):
     pass  # process retained physical realizations
 ```
 
-Read the manifest before analysis: retained metric or inventory subsets are not complete ensembles. For flexible comparison through the existing analysis CLI, retain decoupled directories.
+Read the manifest before analysis: retained metric or inventory subsets are not complete ensembles. For new post hoc decision criteria through the analysis CLI, retain decoupled directories; streaming summary comparisons use the original criteria.
 
 ## Parallelism and recovery
 
@@ -65,4 +65,4 @@ Append `--resume` to the original command to recover. Do not edit the database o
 
 Summary retention does not store one record per evaluation. Memory scales with prepared strategy and model state (per worker and parameter set), metric/support and spatial domains, optional reservoirs, and one batch of inventory-by-parameter/repetition results. Reduce batch size, worker count or reservoir size for large experiments. Compact/detailed SQLite storage grows with retained records, without creating a file per evaluation. Rehashing assets per batch adds I/O; larger batches reduce overhead but increase memory and recomputation after interruption.
 
-This runner addresses independent fixed-inventory experiments, not a complete out-of-core redesign of coupled execution or the existing decoupled analysis CLI. Large real-data performance benchmarking, automated comparisons of streamed strategies and exact external-storage quantiles remain outstanding. More simulations reduce Monte Carlo sampling error, not epistemic or structural uncertainty itself.
+This runner addresses independent fixed-inventory experiments, not a complete out-of-core redesign of coupled execution or the existing decoupled analysis CLI. Large-scale performance benchmarking and exact external-storage quantiles remain outstanding. More simulations reduce Monte Carlo sampling error, not epistemic or structural uncertainty itself.

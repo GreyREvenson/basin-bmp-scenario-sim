@@ -21,3 +21,21 @@ jobs:
       - run: python -m pip freeze
       - run: python -m pytest tests
       - run: python -m pytest scripts/test_documentation.py
+  core-wheel:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip wheel --no-deps -w dist .
+      - run: python -c "import glob, subprocess, sys; subprocess.check_call([sys.executable, '-m', 'pip', 'install', glob.glob('dist/*.whl')[0]])"
+      - run: python -m pip check
+      - run: basin-bmp-generate examples/independent/strategy.yaml outputs/inventories
+      - run: basin-bmp-evaluate examples/independent/experiment.yaml outputs/inventories outputs/experiment
+      - run: basin-bmp-analyze examples/independent/analysis.yaml outputs/decision_report.json
+      - run: basin-bmp-stream examples/independent/strategy.yaml examples/independent/experiment.yaml outputs/stream --retention summary --workers 2

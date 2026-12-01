@@ -358,6 +358,46 @@ def _verified_database(output_dir):
     return path
 
 
+def load_streaming_summary(output_dir):
+    """Read a completed summary and its verified run identity without retaining rows.
+
+    Compare the published manifest with the transactional checkpoint metadata,
+    not just the hashes supplied by the manifest itself. Original input files
+    need not still exist; the immutable configuration snapshots are verified.
+    """
+    root = Path(output_dir).resolve(strict=True)
+    raw = (root / 'run_manifest.json').read_bytes()
+    manifest = decode_json(raw)
+    path = _verified_database(root)
+    summary = decode_json((root / 'summary.json').read_bytes())
+    with closing(sqlite3.connect(path.as_uri()+'?mode=ro', uri=True)) as db:
+        checkpoint = db.execute('SELECT fingerprint,metadata,next_index,status,rng_policy FROM checkpoint WHERE id=1').fetchone()
+    if checkpoint is None:
+        raise ValueError('Missing streaming checkpoint')
+    fingerprint, metadata, count, status, policy = checkpoint
+    identity = decode_json(metadata)
+    expected = {**identity, 'status': 'complete', 'completed_inventories': count,
+                'completed_evaluations': identity['requested_evaluations'],
+                'evaluator_rng_policy': decode_json(policy), 'fingerprint': fingerprint,
+                'summary_sha256': manifest['summary_sha256'], 'database_sha256': manifest['database_sha256']}
+    if (status != 'complete' or fingerprint != _hash(identity) or manifest != expected
+            or count != identity['requested_inventories']
+            or summary.get('kind') != 'bmp_streaming_summary'
+            or summary.get('schema_version') != 1
+            or summary.get('metrics_schema') != identity['metrics']
+            or summary.get('n_inventories') != count
+            or summary.get('n_evaluations') != identity['requested_evaluations']):
+        raise ValueError('Streaming manifest, summary and checkpoint identity differ')
+    copies = identity['configuration_sha256']
+    if set(copies) != {'strategy.yaml', 'evaluation.yaml', 'resolved_strategy.yaml'} or any(
+            _file_content_sha256(root / name) != digest for name, digest in copies.items()):
+        raise ValueError('Streaming configuration snapshot differs')
+    _verified_database(root)
+    if (root / 'run_manifest.json').read_bytes() != raw:
+        raise ValueError('Streaming manifest changed during analysis')
+    return manifest, summary, sha256(raw).hexdigest()
+
+
 def iter_retained_evaluations(output_dir):
     """Read retained scalar records, possibly a user-selected metric or inventory subset."""
     with closing(sqlite3.connect(_verified_database(output_dir).as_uri()+'?mode=ro', uri=True)) as db:

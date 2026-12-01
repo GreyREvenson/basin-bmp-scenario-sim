@@ -89,7 +89,9 @@ experiment:
       description: Conditional failure events for the sampled probability
 ```
 
-The outer draw overrides the model YAML's failure probability, remains fixed within its parameter set and may be varied across the same inventories. The bounds and classification must be justified in real studies. Other uncertain scientific inputs are supplied through the native scientific input tables, not arbitrary YAML overrides. ### Named scientific random streams
+The outer draw overrides the model YAML's failure probability, remains fixed within its parameter set and may be varied across the same inventories. The bounds and classification must be justified in real studies. Other uncertain scientific inputs are supplied through the native scientific input tables, not arbitrary YAML overrides.
+
+### Named scientific random streams
 
 The independent annual evaluator uses `annual-named-science-v1` (recorded as `evaluator_rng_policy` in the evaluation manifest). It draws a root from the supplied evaluation RNG and derives separate streams for environmental parameter/group draws, hydrology, surface and groundwater concentrations, statistical pollutant loads, animal populations and days, animal excretion, manure allocation, management, export and AFO hydrology. Existing shared `sample_group` and inherited-hydrology semantics remain in force. Animal rows of the same operation and species are distinguished by their within-group row order; keep this order stable for matched experiments.
 

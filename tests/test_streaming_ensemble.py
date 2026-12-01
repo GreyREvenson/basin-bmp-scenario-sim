@@ -180,3 +180,74 @@ def test_cost_effectiveness_and_unknown_budget(tmp_path):
     assert _summary(out)['decisions'] == decision_summary(rows,cfg['targets'],100,objective)
     assert _summary(out)['decisions']['within_budget']['unknown'] == len(rows)
     assert not list(runner.iter_retained_inventories(out))
+
+
+def test_analyze_streaming_summary_without_retained_records(tmp_path):
+    from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
+
+    s, e, cfg = _write(tmp_path, True)
+    first = tmp_path / 'first'
+    second = tmp_path / 'second'
+    runner.stream_ensemble(s, e, first, retention='summary', budget_usd=100)
+    runner.stream_ensemble(s, e, second, retention='summary', budget_usd=100)
+    assert _counts(first) == (0, 0)
+    analysis = {'schema_version': 1, 'strategies': [{'name': 'a', 'stream_dir': 'first'},
+                {'name': 'b', 'stream_dir': 'second'}], 'targets': cfg['targets'], 'budget_usd': 100,
+                'objectives': [{'metric': 'recharge_volume', 'location': 'basin',
+                                'quantity': 'scenario', 'direction': 'increase'}],
+                'scientific_comparability_confirmed': True}
+    path = tmp_path / 'analysis.yaml'
+    path.write_text(yaml.safe_dump(analysis))
+    report = json.loads(analyze_strategies(path, tmp_path / 'report.json').read_text())
+    assert report['pareto_nondominated'] == {'a': True, 'b': True}
+    for row in report['strategies']:
+        assert row['evaluated_implementation']['n_inventories'] == 4
+        assert row['decisions'] == _summary(first)['decisions']
+        assert row['decisions_by_parameter_set'] == _summary(first)['decisions_by_parameter_set']
+        assert 'implementation' not in row  # no claim about unselected inventories
+    analysis['budget_usd'] = 101
+    path.write_text(yaml.safe_dump(analysis))
+    with pytest.raises(ValueError, match='must match'):
+        analyze_strategies(path, tmp_path / 'bad.json')
+    assert not (tmp_path / 'bad.json').exists()
+
+
+def test_analyze_streaming_and_decoupled(tmp_path):
+    from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
+
+    s, e, cfg = _write(tmp_path, True)
+    inv, ev, out = [tmp_path / p for p in ('inv', 'ev', 'stream')]
+    generate_inventories(s, inv)
+    evaluate_ensemble(e, inv, ev)
+    runner.stream_ensemble(s, e, out, retention='summary', budget_usd=100)
+    path = tmp_path / 'analysis.yaml'
+    path.write_text(yaml.safe_dump({'schema_version': 1, 'strategies': [
+        {'name': 'decoupled', 'inventory_dir': 'inv', 'evaluation_dir': 'ev'},
+        {'name': 'streaming', 'stream_dir': 'stream'}], 'targets': cfg['targets'], 'budget_usd': 100,
+        'objectives': [{'metric': 'recharge_volume', 'location': 'basin',
+                        'quantity': 'scenario', 'direction': 'increase'}],
+        'scientific_comparability_confirmed': True}))
+    report = json.loads(analyze_strategies(path, tmp_path / 'report.json').read_text())
+    a, b = report['strategies']
+    assert a['implementation']['n_inventories'] == 7
+    assert a['evaluated_implementation']['n_inventories'] == b['evaluated_implementation']['n_inventories'] == 4
+    assert a['decisions'] == b['decisions']
+    assert report['pareto_significant_digits'] == 12
+    assert report['pareto_nondominated'] == {'decoupled': True, 'streaming': True}
+
+
+def test_summary_reader_rejects_changed_manifest_and_config(tmp_path):
+    s, e, _ = _write(tmp_path)
+    out = tmp_path / 'stream'
+    runner.stream_ensemble(s, e, out, retention='summary')
+    p = out / 'run_manifest.json'
+    original = p.read_bytes()
+    manifest = json.loads(original)
+    manifest['budget_usd'] = 100
+    p.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match='identity differ'):
+        runner.load_streaming_summary(out)
+    p.write_bytes(original)
+    (out / 'evaluation.yaml').write_text('changed')
+    with pytest.raises(ValueError, match='snapshot differs'):
+        runner.load_streaming_summary(out)
