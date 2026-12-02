@@ -54,11 +54,7 @@ targets:
 
 The adapter emits a metric named `<pollutant>_export` for **each** configured pollutant (using the model's normalized pollutant name), with paired baseline and scenario values at **all** configured outlet IDs. Declare exactly those names and locations, canonical `unit: kg/yr`, `spatial_support: outlet`, `temporal_support: annual`, and `paired_baseline: true`. The adapter independently declares these semantics and the runner rejects mismatches before evaluation; it does not convert units. The example target means a reduction of at least 100 kg/year relative to the paired modeled baseline. It is illustrative, not a recommended target.
 
-```bash
-basin-bmp-generate strategy.yaml outputs/inventories
-basin-bmp-evaluate evaluation_statistical.yaml outputs/inventories outputs/statistical
-basin-bmp-evaluate evaluation_plet.yaml outputs/inventories outputs/plet
-```
+For a single-model study, use the [two-command study interface](../study_execution.md). To evaluate identical retained inventories across multiple scientific formulations, follow [advanced commands](../advanced_commands.md#reuse-identical-inventories).
 
 Use the same metrics, evaluation seed and experiment design in both evaluation YAMLs when planning a matched structural comparison. Change the model YAML and its declared scientific assets as needed. A seed alone does not establish matched physical forcing between different formulations.
 

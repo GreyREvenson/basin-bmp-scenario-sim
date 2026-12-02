@@ -1,0 +1,43 @@
+# East Fork comparison run using PLET/RUSLE load generation
+verbose: True
+random_seed: 42
+
+outputs: ../../outputs/run_plet_deterministic
+domain: domain.gpkg
+parcels: parcels.gpkg
+huc_parameters: huc_parameters.gpkg
+outlets: outlets.gpkg
+bmp_efficiency: bmp_efficiency.csv
+bmp_cost: bmp_cost.csv
+
+pollutants: ["TN", "TP", "TSS"]
+cps: [340, 329, 590, 412, 656, 313]
+
+# Illustrative AFO sources; background loads are assumed to exclude these sources.
+# Feedlot CPS 313 is available for fixed-inventory scientific evaluation.
+# Native selection excludes it because no feedlot cost estimates are supplied.
+animal_operations: animal_operations.gpkg
+feedlot_bmp_cps: [313]
+bmp_sel: field_practice_weights.csv
+manure_loading:
+  method: mass_based
+  surface_pathway: surface
+  excretion_factors: excretion_factors.csv
+
+load_generation:
+  mode: plet_rusle
+
+n_scenarios: 10
+bmp_limit_n: 500
+buffer_depth_ft: 35
+
+parallel:
+  n_jobs: 10
+
+bmp_sel_prob_via_costs: False
+bmp_fail_rate: 0.0
+bmp_fail_reduction: 0.0
+
+deterministic_parcel_order: True
+deterministic_bmp_type_order: True
+deterministic_bmp_design_parameters: True

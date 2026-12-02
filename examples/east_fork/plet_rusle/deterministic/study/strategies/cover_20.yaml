@@ -1,0 +1,27 @@
+# Fixed design and cost parameters; placement remains stochastic.
+schema_version: 1
+base_seed: 42
+n_realizations: 3
+max_placements: 20
+practices:
+- cps: 340
+  weight: 1
+  cost_components:
+  - unit: usd/ha
+    statistics:
+      value: 40.0
+  - unit: usd/ha
+    statistics:
+      value: 25.0
+  - unit: usd/ha
+    statistics:
+      value: 30.0
+parcel_source:
+  path: ../../parcels.gpkg
+  parcel_table: parcels
+  domain_path: ../../domain.gpkg
+  weight_table: input_selection_weight
+  downstream_table: parcel_down
+  default_eligible_cps:
+  - 340
+deterministic_design: true

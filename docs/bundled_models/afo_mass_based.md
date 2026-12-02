@@ -9,7 +9,7 @@ for baseline double counting. The pre-existing `concentration_increment` mode
 remains available for PLET/RUSLE, with no changes to its equations or input tables.
 
 ```yaml
-animal_operations: ../afo/afo_mass_example_generated.gpkg
+animal_operations: animal_operations.gpkg
 manure_loading:
   method: mass_based
   surface_pathway: surface # must be one of the statistical-mode pathways
@@ -539,48 +539,13 @@ The example's 5% TN and 2% TP export fractions are illustrative, not calibrated.
 
 ## Executable examples
 
-From the repository root:
+All four primary East Fork model configurations include mass-based AFO loading (Option A). Run the associated studies with the two commands described in the [East Fork guide](../../examples/east_fork/readme.md). The PLET/RUSLE and statistical parameterizations each contain an `animal_operations.gpkg` with operations, animals, explicit receiving fields and `afo_manure_management`. The statistical package additionally includes `afo_field_eligibility` and `afo_hydrology`. Its domain-default annual precipitation supports direct feedlot runoff; Option A does not require receiving-field runoff. Option B requires annual receiving-field runoff inputs for statistical mode and a positive reference runoff depth.
 
-```bash
-basin-bmp-sim examples/east_fork/inputs/config/east_fork_afo_mass_demo.yaml --outputs outputs/afo_mass_example
-```
-
-The supplied PLET-specific `afo_mass_example_generated.gpkg` contains
-only four AFO input tables: operations, animals, explicit receiving fields,
-and `afo_manure_management`. It deliberately omits the manure-concentration
-table and the statistical-only field-eligibility/hydrology tables. The
-example livestock locations and TN/TP export fractions are **illustrative
-only**. Do not interpret the outputs as measurements of manure in East Fork.
-
-The [statistical-mode example](../../examples/east_fork/inputs/config/east_fork_afo_mass_statistical_demo.yaml)
-uses the synthetic statistical parcel package and a **separate**
-`afo_mass_statistical_example.gpkg`. This adds only `afo_field_eligibility`
-and `afo_hydrology` to the four mass-based tables. Its single domain-default
-hydrology row includes annual precipitation; feedlot runoff is derived
-internally for direct feedlot loading. It intentionally omits `annual_runoff_mm`, because the
-default Option A does not use runoff to calculate manure-field export. To
-use Option B with this statistical example, supply receiving-field annual
-runoff inputs and configure the positive reference runoff depth.
-
-Run the default statistical (Option A) example with:
-
-```bash
-basin-bmp-sim examples/east_fork/inputs/config/east_fork_afo_mass_statistical_demo.yaml --outputs outputs/afo_statistical_example
-```
-
-It explicitly sets `manure_loading.surface_pathway: surface` and partitions
-aggregate background loads into `surface: 0.30` and `subsurface: 0.70`,
-matching the two pathways in the AFO demo BMP efficiency CSV. These **30%/70%
-pathway shares are demonstration assumptions, not an empirically established
-partition for East Fork**. The fractions apply to background loads only; AFO
-nutrient and direct-feedlot loads are added to the selected surface pathway.
-The example assumes that background rates exclude these additional sources;
-that exclusion is not independently verified by the demonstration. PLET
-climate/HUC parameters are not required for this statistical example.
+The statistical model retains the supplied background pathway fractions: 30% surface, 40% shallow subsurface and 30% deep subsurface. These illustrative fractions are not empirically established. Manure and direct-feedlot loads enter the surface pathway; background rates are assumed to exclude the sources added here. The fixed scientific input sets use reference mean excretion factors and a fixed median field count, while the stochastic sets retain the supplied uncertainty. The feedlot CPS 313 efficiencies are fixed illustrative values in each primary efficiency table. Native field selection excludes CPS 313 because no feedlot costs are supplied; the fixed-inventory scientific adapter can evaluate explicit facility interventions. No example is a verified AFO inventory or calibrated nutrient budget.
 
 ## Example input package reference
 
-The three example AFO GeoPackages are intentionally distinct. In each,
+The mass-based packages and the alternative PLET concentration-increment package retain distinct method-specific tables. In each,
 `afo_operations` is a **POINT feature layer** at the geometric centroid of its
 host parcel (using `pid` and the relevant example parcels GeoPackage). The
 model still uses the **PID**, not this illustrative geometry, for calculations.

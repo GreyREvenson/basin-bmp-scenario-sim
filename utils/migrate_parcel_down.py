@@ -81,7 +81,7 @@ def main() -> None:
             parser.error('--east-fork cannot be combined with positional parcels or --reference-csv')
         repo=Path(__file__).resolve().parents[1]
         source=repo/'utils/data/east_fork_whitebox_parcel_down.csv'
-        targets=sorted((repo/'examples/east_fork/inputs/parcels').glob('*.gpkg'))
+        targets=sorted((repo/'examples/east_fork').glob('*/*/parcels.gpkg'))
         if len(targets)!=4:
             raise ValueError(f'Expected exactly 4 East Fork parcels GeoPackages, found {len(targets)}')
     else:

@@ -1,0 +1,33 @@
+# Study-wide execution and reporting settings; targets are in evaluation.yaml.
+schema_version: 1
+workflow: streaming
+evaluation: evaluation.yaml
+strategies:
+- name: mixed_100
+  strategy: strategies/mixed_100.yaml
+- name: mixed_300
+  strategy: strategies/mixed_300.yaml
+- name: cover_300
+  strategy: strategies/cover_300.yaml
+streaming:
+  retention: summary
+  workers: 2
+  batch_size: 8
+  quantile_sample_size: 1000
+analysis:
+  budget_usd: 600000
+  cost_effectiveness:
+    metric: TN_export
+    location: '1'
+    quantity: change
+    direction: decrease
+  objectives:
+  - metric: TN_export
+    location: '1'
+    quantity: scenario
+    direction: decrease
+  - metric: TP_export
+    location: '1'
+    quantity: scenario
+    direction: decrease
+  scientific_comparability_confirmed: true

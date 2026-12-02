@@ -18,7 +18,7 @@ For matched structural comparisons, the Python function `analysis.uncertainty_ex
 
 ## Analyze completed runs
 
-Use `basin-bmp-analyze analysis.yaml report.json` (or `python -m basin_bmp_sim.execution.analyze_inventory analysis.yaml report.json`). This command reads completed, hash-verified decoupled inventories/evaluations or streaming summaries (including summary-only runs). It does not rerun a scientific model or import native scientific dependencies. Paths in the YAML are relative to the YAML file; the report must be a new file outside the input directories. It works with inline and GeoPackage-backed strategies, using their saved resolved physical inputs rather than reopening the original landscape.
+Use `basin-bmp-report outputs/study` for a completed study, or the [lower-level analyzer](advanced_commands.md#analysis-and-figures) for explicitly selected existing runs. The analyzer reads completed, hash-verified decoupled inventories/evaluations or streaming summaries (including summary-only runs). It does not rerun a scientific model or import native scientific dependencies. Paths in the YAML are relative to the YAML file; the report must be a new file outside the input directories. It works with inline and GeoPackage-backed strategies, using their saved resolved physical inputs rather than reopening the original landscape.
 
 For a physical-only analysis, specify `schema_version: 1` and `strategies` containing one or more `{name, inventory_dir}` mappings. An optional `budget_usd` can also be used without scientific evaluation. For environmental outcomes, add `evaluation_dir` to each strategy:
 

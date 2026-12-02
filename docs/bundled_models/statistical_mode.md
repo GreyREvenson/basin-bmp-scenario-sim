@@ -83,14 +83,14 @@ receiving fields additionally require `afo_hydrology.annual_runoff_mm` and
 `manure_loading.reference_runoff_mm` must be positive. The configured
 `manure_loading.surface_pathway` (default `surface`) must match an active
 statistical pathway, and the baseline must exclude the modeled manure/
-feedlot loads. The [statistical AFO demo](../../examples/east_fork/inputs/config/east_fork_afo_mass_statistical_demo.yaml)
+feedlot loads. The [primary statistical example](../../examples/east_fork/statistical/deterministic/model.yaml)
 sets this key explicitly and supplies matching background pathway fractions.
 See [Mass-based AFO loading](afo_mass_based.md)
 for inputs, hierarchy and equations. The `concentration_increment`
 AFO method is PLET-only.
 
-The checked-in statistical AFO demonstration uses its own minimal
-`examples/east_fork/inputs/afo/afo_mass_statistical_example.gpkg`. For default
+The checked-in primary statistical examplenstration uses its own minimal
+`examples/east_fork/statistical/deterministic/animal_operations.gpkg`. For default
 Option A it supplies annual precipitation only (feedlot runoff is calculated),
 but no annual receiving-field runoff. The separate PLET example has no statistical AFO tables.
 See [AFO example GeoPackage reference](afo_example_geopackage_reference.md).

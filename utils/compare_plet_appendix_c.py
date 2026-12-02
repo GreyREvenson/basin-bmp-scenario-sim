@@ -25,7 +25,7 @@ See the canonical implementation and tests in the snapshot.
 
 Usage
 -----
-python compare_plet_appendix_c_independent.py --base-config examples/east_fork/inputs/config/east_fork_plet.yaml
+python utils/compare_plet_appendix_c.py --base-config examples/east_fork/plet_rusle/deterministic/model.yaml
 """
 
 from __future__ import annotations
@@ -556,6 +556,12 @@ def main() -> None:
 
     base_cfg = normalize_config(_load_yaml(base_cfg_path))
     resolve_config_paths(base_cfg, base_cfg_path)
+    # This diagnostic compares background field equations, not AFO additions.
+    feedlot_codes = set(base_cfg.pop("feedlot_bmp_cps", []) or [])
+    base_cfg["cps"] = [c for c in base_cfg["cps"] if c not in feedlot_codes]
+    base_cfg.pop("animal_operations", None)
+    base_cfg.pop("manure_loading", None)
+    base_cfg.pop("bmp_sel", None)
 
     out_dir = Path(args.out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)

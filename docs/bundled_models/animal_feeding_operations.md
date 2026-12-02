@@ -78,7 +78,7 @@ inventory for East Fork.
 ```yaml
 load_generation:
   mode: plet_rusle
-animal_operations: ../afo/afo_example.gpkg
+animal_operations: ../reference/afo_concentration.gpkg
 cps: [313, 590]
 feedlot_bmp_cps: [313]
 ```
@@ -243,22 +243,15 @@ factors, inappropriate concentration coverage, and impossible field counts.
 
 ## Repeatable demonstration
 
-`examples/east_fork/inputs/config/east_fork_afo_demo.yaml` references the
-**concentration-increment** `afo_example.gpkg` and a small example efficiency table.
-This file contains no mass-based management/hydrology inputs, BOD equivalence
-factor (BOD is not in the demonstration pollutants), or dummy geometry layer;
-its `afo_operations` feature layer shows two synthetic host parcel centroids.
-The two mass-based demos use distinct, purpose-specific GeoPackages; see
-[the example GeoPackage reference](afo_example_geopackage_reference.md). Run:
+The primary East Fork configurations use mass-based AFO loading. To use the alternative concentration-increment method, copy the deterministic PLET/RUSLE parameterization directory to a sibling directory within `plet_rusle/` and make these changes in its `model.yaml`:
 
-```bash
-basin-bmp-sim examples/east_fork/inputs/config/east_fork_afo_demo.yaml --outputs outputs/afo_concentration_example
+```yaml
+animal_operations: ../reference/afo_concentration.gpkg
+manure_loading:
+  method: concentration_increment
 ```
 
-The demonstration assigns AFOs to example East Fork parcel IDs *solely to
-exercise the software*. It is **not** evidence those locations contain feedlots
-or receive manure, and its manure concentration increments have not been
-calibrated or validated. Replace them with vetted project data before interpreting results.
+Replace the entire existing `manure_loading` mapping (remove `excretion_factors`); keep `feedlot_bmp_cps: [313]` and the combined efficiency table. In `study/evaluation.yaml`, change `input_files.animal_operations` to `../../reference/afo_concentration.gpkg` and remove `input_files.excretion_factors`. Execute the copied study with `basin-bmp-run` and `basin-bmp-report` as shown in the [East Fork guide](../../examples/east_fork/readme.md). This alternative input package contains two synthetic host points and concentration increments, not calibrated inputs or surveyed facilities. Its original sampled receiving-field count is retained; this alternative is not a strictly deterministic mass-based parameterization. See the [GeoPackage reference](afo_example_geopackage_reference.md).
 
 ## Source-method references
 

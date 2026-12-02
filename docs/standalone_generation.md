@@ -10,17 +10,7 @@ Use this workflow to study implementation uncertainty alone, generate inventorie
 
 ## Run a strategy
 
-Install the package (`python -m pip install -e .`) and run:
-
-```console
-basin-bmp-generate strategy.yaml output_inventory
-```
-
-The equivalent module invocation is:
-
-```console
-python -m basin_bmp_sim.execution.generate_inventory strategy.yaml output_inventory
-```
+For a complete study, use `basin-bmp-run` and `basin-bmp-report` with a [study configuration](study_execution.md). For inventory-only generation without a scientific evaluator, use the [individual generation command](advanced_commands.md#decoupled-execution) instead.
 
 Save the following as `strategy.yaml`. All numbers are illustrative, not recommended cost or adoption estimates.
 

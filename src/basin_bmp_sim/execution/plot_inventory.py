@@ -9,7 +9,7 @@ import sys
 from basin_bmp_sim.common.json_io import decode_json, write_json
 from basin_bmp_sim.common.paths import validate_output_paths
 
-KINDS = ('trajectory', 'distribution', 'budget', 'variance', 'tradeoff', 'effectiveness', 'conditional')
+KINDS = ('trajectory', 'distribution', 'budget', 'variance', 'tradeoff', 'effectiveness', 'conditional', 'envelope', 'threshold', 'heatmap')
 _COMPONENTS = {'between_parameter_sets': 'Parameter sets', 'between_inventories': 'Inventories',
                'parameter_inventory_interaction': 'Interaction', 'within_combination': 'Within combination'}
 
@@ -35,11 +35,16 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
     # Import lazily; generation, evaluation and analysis remain dependency-light.
     from matplotlib.figure import Figure
     from matplotlib.backends.backend_svg import FigureCanvasSVG
+    from matplotlib.ticker import FuncFormatter, PercentFormatter
     import numpy as np
 
     rows = report['strategies']
     out.mkdir(parents=True)
     index = []
+    skipped = []
+
+    def skip(kind, reason, **details):
+        skipped.append(dict(kind=kind, reason=reason, **details))
 
     def selected(name, loc):
         return (metric is None or name == metric) and (location is None or loc == location)
@@ -54,6 +59,10 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
 
     def save(fig, ax, kind, title, xlabel, ylabel, **details):
         ax.set(title=title, xlabel=xlabel, ylabel=ylabel)
+        if 'USD' in xlabel:
+            ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f'${v/1e6:g}M' if abs(v) >= 1e6 else f'${v/1000:g}k' if abs(v) >= 1000 else f'${v:g}'))
+        if ylabel in ('Empirical attainment fraction', 'Observed fraction', 'Fraction in bin'):
+            ax.yaxis.set_major_formatter(PercentFormatter(1))
         ax.grid(alpha=.18)
         filename = f'{len(index)+1:04d}_{kind}.svg'
         fig.savefig(out / filename, format='svg', metadata={'Date': None})
@@ -88,17 +97,82 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
                                  label(name, loc, 'change', unit(row, name)), strategy=strategy,
                                  metric=name, location=loc, axis=axis, interpretation=tr['interpretation'],
                                  sample_selection='Earliest evaluation IDs, not a random sample')
+        for grid in (tr or {}).get('response_grids', []):
+            name, loc = grid['metric'], grid['location']
+            if not selected(name, loc):
+                continue
+            benefit = 'Reduction' if grid['direction'] == 'decrease' else 'Increase'
+            if 'envelope' in kinds:
+                for axis, data in grid['axes'].items():
+                    for q, points in data['responses'].items():
+                        if not any(p['quantiles'] is not None for p in points):
+                            skip('envelope', 'No defined values', strategy=strategy, metric=name, location=loc, quantity=q, axis=axis)
+                            continue
+                        fig, ax = figure()
+                        x = data['x']
+                        y = np.asarray([p['quantiles'] if p['quantiles'] is not None else [np.nan]*5 for p in points])
+                        ax.fill_between(x, y[:,0], y[:,4], alpha=.15, color='C0', label='5th–95th percentile')
+                        ax.fill_between(x, y[:,1], y[:,3], alpha=.28, color='C0', label='25th–75th percentile')
+                        ax.plot(x, y[:,2], color='C0', label='Median', marker='.' if len(x) < 8 else None)
+                        if q == 'percent_target':
+                            ax.axhline(100, linestyle='--', color='gray', label='Specified change target')
+                        ax.legend(loc='best', fontsize='small')
+                        ylabel = {'absolute': f'{benefit} ({unit(row,name)})', 'percent_baseline': f'{benefit} (% of paired baseline)', 'percent_target': f'{benefit} (% of target)'}[q]
+                        n_min = min(p['n_sample'] for p in points)
+                        n_max = max(p['n_sample'] for p in points)
+                        counts = f'{n_min}' if n_min == n_max else f'{n_min}–{n_max}'
+                        save(fig, ax, 'envelope', f'{strategy}: attributed {name} / {loc}\n{grid["envelope_method"]} (n={counts}/{grid["n_evaluations"]})',
+                             'BMP count (completed paths held at final value)' if axis == 'count' else 'Budget (USD; last affordable prefix)', ylabel,
+                             strategy=strategy, metric=name, location=loc, axis=axis, quantity=q, method=grid['envelope_method'],
+                             interpretation=tr['interpretation']+' Percentile bands describe outcome variability, not confidence intervals.',
+                             point_counts=[{k:p[k] for k in ('n_valid','n_sample')} for p in points])
+            thresholds = grid['thresholds_percent']
+            if thresholds:
+                budgets = grid['axes']['cost']['x']
+                lower = np.array([[p['fraction_lower'] for p in cells] for cells in grid['budget_attainment']])
+                upper = np.array([[p['fraction_upper'] for p in cells] for cells in grid['budget_attainment']])
+                if 'threshold' in kinds:
+                    fig, ax = figure()
+                    # Select a few representative budget levels for legibility; heatmap shows all.
+                    for j in np.unique(np.linspace(0,len(budgets)-1,min(6,len(budgets)),dtype=int)):
+                        line, = ax.plot(thresholds, lower[j], marker='.', label=f'${budgets[j]:,.0f}')
+                        if np.any(upper[j] != lower[j]):
+                            ax.fill_between(thresholds, lower[j], upper[j], color=line.get_color(), alpha=.15)
+                    ax.legend(title='Budget', fontsize='small')
+                    ax.set_ylim(-.03,1.03)
+                    save(fig, ax, 'threshold', f'{strategy}: {name} / {loc} attainment at attributed prefixes',
+                         f'Required {benefit.lower()} (% of paired baseline)', 'Empirical attainment fraction', strategy=strategy, metric=name, location=loc,
+                         interpretation='All evaluations; shading bounds undefined cost or baseline, not confidence intervals.')
+                if 'heatmap' in kinds:
+                    fig, ax = figure()
+                    im = ax.imshow(lower.T, origin='lower', aspect='auto', vmin=0, vmax=1, cmap='viridis')
+                    fig.colorbar(im, ax=ax, format=PercentFormatter(1), label='Empirical attainment (lower bound)' if np.any(upper != lower) else 'Empirical attainment fraction')
+                    ax.set_xticks(range(len(budgets)), [f'${b:,.0f}' for b in budgets], rotation=40, ha='right')
+                    ax.set_yticks(range(len(thresholds)), [f'{t:g}%' for t in thresholds])
+                    if len(budgets)*len(thresholds) <= 100:
+                        for j,b in enumerate(budgets):
+                            for k,t in enumerate(thresholds):
+                                lo, hi = lower[j,k], upper[j,k]
+                                txt = f'{lo:.0%}' if lo == hi else f'{lo:.0%}–{hi:.0%}'
+                                ax.text(j,k,txt,ha='center',va='center',fontsize=7,color='white' if lo < .55 else 'black')
+                    save(fig, ax, 'heatmap', f'{strategy}: {name} / {loc} attainment at attributed prefixes',
+                         'Implementation budget (discrete grid)', f'Required {benefit.lower()} (% of paired baseline)', strategy=strategy, metric=name, location=loc,
+                         interpretation='All evaluations; cells show empirical fractions or bounds for undefined cost/baseline. Not optimized or independently simulated prefixes.', bounds=grid['budget_attainment'])
         if 'distribution' in kinds:
             for name, locations in row.get('distributions', {}).items():
                 for loc, quantities in locations.items():
                     if not selected(name, loc):
                         continue
                     for q, h in quantities.items():
-                        fig, ax = figure()
                         edges, counts = h['edges'], h['counts']
                         if edges[0] == edges[-1]:
-                            ax.vlines(edges[0], 0, 1, linewidth=3)
-                            ax.scatter(edges[0], 1)
+                            skip('distribution', 'Constant retained observations; no distribution to plot', strategy=strategy, metric=name, location=loc, quantity=q, value=edges[0], sample_size=h['sample_size'], method=h['method'])
+                            continue
+                        fig, ax = figure()
+                        small = 'observations' in h
+                        if small:
+                            values, frequencies = np.unique(h['observations'], return_counts=True)
+                            ax.scatter(values, frequencies/h['sample_size'])
                         else:
                             ax.stairs(np.asarray(counts)/h['sample_size'], edges, fill=True, alpha=.55)
                         for t in report.get('targets', []):
@@ -106,8 +180,8 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
                                 ax.axvline(t['threshold'], linestyle='--', label=t['name'])
                         if ax.get_legend_handles_labels()[0]:
                             ax.legend()
-                        save(fig, ax, 'distribution', f'{strategy}: {h["method"]} histogram (n={h["sample_size"]})',
-                             label(name, loc, q, unit(row, name)), 'Fraction in bin', strategy=strategy,
+                        save(fig, ax, 'distribution', f'{strategy}: {h["method"]} {"observations" if small else "histogram"} (n={h["sample_size"]})',
+                             label(name, loc, q, unit(row, name)), 'Observed fraction' if small else 'Fraction in bin', strategy=strategy,
                              metric=name, location=loc, quantity=q, histogram_method=h['method'])
         if 'variance' in kinds:
             for name, locations in row.get('uncertainty_metrics', row.get('metrics', {})).items():
@@ -117,12 +191,17 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
                     for q, stats in quantities.items():
                         if 'variance' not in stats:
                             continue
-                        fig, ax = figure()
                         components = stats['variance']['components']
-                        ax.bar([_COMPONENTS[k] for k in components], list(components.values()))
+                        total = sum(components.values())
+                        if total <= 0:
+                            skip('variance', 'Zero total descriptive variance', strategy=strategy, metric=name, location=loc, quantity=q)
+                            continue
+                        fig, ax = figure()
+                        ax.bar([_COMPONENTS[k] for k in components], [100*v/total for v in components.values()])
+                        ax.set_ylim(0,105)
                         ax.tick_params(axis='x', labelrotation=20)
-                        save(fig, ax, 'variance', f'{strategy}: descriptive finite-ensemble variance',
-                             label(name, loc, q, unit(row, name)), f'Variance ({unit(row, name)})²',
+                        save(fig, ax, 'variance', f'{strategy}: descriptive variance shares ({len(row.get("decisions_by_parameter_set", {}))} parameter sets)',
+                             label(name, loc, q, unit(row, name)), 'Share of total variance (%)',
                              strategy=strategy, metric=name, location=loc, quantity=q)
         if 'conditional' in kinds:
             conditional = row.get('decisions_by_parameter_set', {})
@@ -130,11 +209,26 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
                 if not conditional or not selected(t['metric'], t['location']):
                     continue
                 ids = sorted(conditional, key=int)
+                values = [conditional[i]['targets'][t['name']]['fraction_lower'] for i in ids]
+                if len(ids) < 2 or all(v == values[0] for v in values):
+                    skip('conditional', 'Parameter sets do not discriminate attainment', strategy=strategy, target=t, fractions=values)
+                    continue
                 fig, ax = figure()
-                ax.bar(ids, [conditional[i]['targets'][t['name']]['fraction_lower'] for i in ids])
-                ax.set_ylim(0, 1.05)
+                draws = row.get('sampled_parameters') or row.get('experiment', {}).get('sampled_parameters', {})
+                keysets = [set(draws.get(i, {})) for i in ids]
+                single = len(keysets[0]) == 1 and all(k == keysets[0] for k in keysets)
+                param = next(iter(keysets[0])) if single else None
+                if single and all(isinstance(draws[i][param], (int, float)) and not isinstance(draws[i][param], bool) for i in ids):
+                    x = [draws[i][param] for i in ids]
+                    ax.scatter(x, values)
+                    xlabel = f'Sampled {param}'
+                else:
+                    ax.bar(ids, values)
+                    xlabel = 'Parameter set ID'
+                ax.set_ylim(-.03, 1.05)
                 save(fig, ax, 'conditional', f'{strategy}: {t["name"]} by parameter set',
-                     'Parameter set ID', 'Empirical attainment fraction', strategy=strategy, target=t)
+                     xlabel, 'Empirical attainment fraction', strategy=strategy, target=t,
+                     evaluations_per_set={i:conditional[i]['n_evaluations'] for i in ids})
 
     if 'budget' in kinds:
         import json
@@ -160,7 +254,8 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
             save(fig, ax, 'budget', f'{target["name"]}: attainment at attributed prefixes',
                  'Budget (USD)', 'Empirical attainment fraction', target=target,
                  strategies=[r['name'] for r, _, _ in group],
-                 interpretation=tr['interpretation'] + ' Shading shows unknown-cost bounds, not confidence intervals.')
+                 interpretation=tr['interpretation'] + ' Shading shows unknown-cost bounds, not confidence intervals.',
+                 non_discriminating_strategies=[r['name'] for r, tr, t in group if all(v['fraction_lower'] == v['fraction_upper'] == tr['budget_attainment'][t['name']][0]['fraction_lower'] for v in tr['budget_attainment'][t['name']])])
 
     def cost(row):
         c = row.get('evaluated_implementation', {}).get('total_cost_usd', {})
@@ -173,27 +268,33 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
         for j, spec in enumerate(objectives):
             name, loc, q = (spec[k] for k in ('metric', 'location', 'quantity'))
             eligible = [r for r in rows if cost(r) is not None and 'objective_means' in r]
-            if not eligible or not selected(name, loc):
+            if not selected(name, loc):
+                continue
+            if len(eligible) < 2:
+                skip('tradeoff', 'At least two eligible strategies required', objective=spec)
                 continue
             fig, ax = figure()
             for r in eligible:
                 x, y = cost(r), r['objective_means'][j]
                 ax.scatter(x, y, marker='o' if frontier.get(r['name']) else 'x')
                 ax.annotate(r['name'], (x, y), xytext=(4, 4), textcoords='offset points')
+            ax.margins(x=.15, y=.12)
             save(fig, ax, 'tradeoff', 'Strategy objectives (circle = full-space nondominated)',
                  'Mean implementation cost (USD)', label(name, loc, q, unit(eligible[0], name)), objective=spec)
         for t in report.get('targets', []):
             if not selected(t['metric'], t['location']):
                 continue
             eligible = [r for r in rows if cost(r) is not None and t['name'] in r.get('decisions', {}).get('targets', {})]
-            if not eligible:
+            if len(eligible) < 2:
+                skip('tradeoff', 'At least two eligible strategies required', target=t)
                 continue
             fig, ax = figure()
             for r in eligible:
                 x, y = cost(r), r['decisions']['targets'][t['name']]['fraction_lower']
                 ax.scatter(x, y)
                 ax.annotate(r['name'], (x, y), xytext=(4, 4), textcoords='offset points')
-            ax.set_ylim(-.03, 1.03)
+            ax.margins(x=.15)
+            ax.set_ylim(-.03, 1.08)
             save(fig, ax, 'tradeoff', f'Strategy cost versus attainment: {t["name"]}',
                  'Mean implementation cost (USD)', 'Empirical attainment fraction', target=t)
     if 'effectiveness' in kinds:
@@ -201,17 +302,19 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
         if spec and selected(spec['metric'], spec['location']):
             eligible = [(r, r.get('decisions', {}).get('cost_effectiveness', {}).get('cost_per_beneficial_unit')) for r in rows]
             eligible = [(r, s) for r, s in eligible if s is not None]
-            if eligible:
+            if len(eligible) >= 2:
                 fig, ax = figure()
                 ax.bar([r['name'] for r, s in eligible], [s['mean'] for r, s in eligible])
                 ax.tick_params(axis='x', labelrotation=20)
                 save(fig, ax, 'effectiveness', 'Mean cost per beneficial unit (known costs, positive benefits only)',
                      'Strategy', f'USD / {unit(eligible[0][0], spec["metric"])}', definition=spec,
                      included_evaluations={r['name']: s['n'] for r,s in eligible})
+            else:
+                skip('effectiveness', 'At least two eligible strategies required', definition=spec)
     if source.read_bytes() != raw:
         raise ValueError('Decision report changed during plotting')
     write_json(out / 'plot_index.json', {'schema_version': 1, 'kind': 'bmp_decision_plots',
-        'report_sha256': sha256(raw).hexdigest(), 'plots': index,
+        'report_sha256': sha256(raw).hexdigest(), 'plots': index, 'skipped': skipped,
         'interpretation': 'Descriptive results, not confidence intervals. Missing plots indicate unavailable or unselected data.'})
     return out / 'plot_index.json'
 

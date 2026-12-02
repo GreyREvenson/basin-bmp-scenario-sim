@@ -46,15 +46,7 @@ metrics:
     temporal_support: implementation snapshot
 ```
 
-```console
-basin-bmp-evaluate evaluation.yaml output_inventory output_evaluation
-```
-
-The equivalent module invocation is:
-
-```console
-python -m basin_bmp_sim.execution.evaluate_inventory evaluation.yaml output_inventory output_evaluation
-```
+Use the evaluation YAML in a [study configuration](study_execution.md) and execute `basin-bmp-run` followed by `basin-bmp-report`. To evaluate previously saved inventories without regeneration, see [advanced commands](advanced_commands.md#reuse-identical-inventories).
 
 The demonstration estimates baseline recharge volume as total study area times
 baseline recharge depth (1 mm over 1 ha = 10 m³), and adds an illustrative

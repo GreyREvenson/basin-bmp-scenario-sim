@@ -4,28 +4,14 @@ Uncertainty-informed water-quality planning often requires the distribution of p
 
 ## Run an experiment
 
-Use the existing [strategy configuration](standalone_generation.md) and [evaluation configuration](inventory_evaluation.md), including optional [crossed experiments and targets](uncertainty_experiments.md). From the repository root:
+Use the [study configuration](study_execution.md), with `workflow: streaming`. For example:
 
 ```bash
-basin-bmp-stream examples/independent/strategy.yaml examples/independent/experiment.yaml outputs/stream --retention summary --workers 2 --batch-size 4 --budget-usd 2000 --quantile-sample-size 64
+basin-bmp-run examples/independent/study.yaml outputs/independent_study
+basin-bmp-report outputs/independent_study
 ```
 
-Alternatively, run `python -m basin_bmp_sim.execution.stream_inventory` with the same arguments. This tutorial uses an illustrative recharge proxy, not a calibrated model.
-
-| Option | Meaning |
-|---|---|
-| `--retention summary` | Online statistics, optional quantile samples and predefined decisions; no individual records by default. |
-| `--retention compact` (default) | Also retain scalar evaluation records, IDs, seeds, cost and inventory hash in SQLite. |
-| `--retain-metric NAME` | Compact mode: retain only selected metric names (repeatable); online summaries still cover all declared metrics. |
-| `--retention detailed` | Also retain complete physical inventories and all declared scalar evaluation records; no additional native model state or diagnostics. |
-| `--detail-id ID` | Retain an individual inventory and all its scalar evaluations regardless of retention mode (repeatable). |
-| `--workers N` | Process workers; default 1. |
-| `--batch-size N` | Maximum inventories per checkpoint batch; default 16. |
-| `--budget-usd AMOUNT` | Budget attainment criterion, distinct from physical generation budget. |
-| `--cost-effectiveness METRIC LOCATION DIRECTION` | Cost per beneficial paired change, direction `increase` or `decrease`. |
-| `--quantile-sample-size N` | Optional bounded pooled reservoir per metric/location/quantity; default 0 (no percentiles). |
-| `--no-spatial` | Omit spatial occurrence counters. |
-| `--resume` | Continue the same scientific and retention settings; worker count and batch size may change. |
+Control retention, worker count, batch size, quantile reservoir and selected detailed realizations in the study's `streaming` mapping; define budget and cost effectiveness in `analysis`. See [advanced commands](advanced_commands.md#streaming-execution) for the equivalent single-strategy command and flag mapping. This tutorial uses an illustrative recharge proxy, not a calibrated model.
 
 If `experiment.inventory_ids` is specified, only those inventories are generated and included in the physical denominator. Each selected inventory is evaluated for every parameter set and repetition. Physical costs and implementation are counted once per inventory; scientific outcomes and joint decisions count each evaluation.
 
@@ -39,7 +25,7 @@ For balanced crossed experiments, pooled and conditional statistics and four des
 
 Optional pooled 5th, 50th and 95th percentiles use a bounded, reproducible reservoir. They are exact when all observations fit, approximate otherwise, and do not consume scientific RNG. The method and sample size are reported. Conditional and cost quantiles are not computed online.
 
-Summary-only results cannot answer arbitrary new questions: specify targets, budgets and cost-effectiveness before running. Compact mode retains scalar values for later analysis; detailed mode or selected IDs retain physical inventories. The `basin-bmp-analyze` CLI accepts a `stream_dir` strategy entry and uses the verified published summary, including summary-only runs. Targets, budget and cost-effectiveness must match the run. Online decisions are in `summary.json`. Verified retained records can be read incrementally:
+Summary-only results cannot answer arbitrary new questions: specify targets, budgets and cost-effectiveness before running. Compact mode retains scalar values for later analysis; detailed mode or selected IDs retain physical inventories. The [lower-level analyzer](advanced_commands.md#analysis-and-figures) accepts a `stream_dir` strategy entry and uses the verified published summary, including summary-only runs. Targets, budget and cost-effectiveness must match the run. Online decisions are in `summary.json`. Verified retained records can be read incrementally:
 
 ```python
 from basin_bmp_sim.execution.stream_inventory import (

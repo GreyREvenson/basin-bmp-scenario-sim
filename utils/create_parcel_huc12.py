@@ -8,7 +8,7 @@ for QA at HUC boundaries.
 Example
 -------
 python utils/create_parcel_huc12.py \
-    examples/east_fork/inputs/parcels/parcels.gpkg \
+    examples/east_fork/plet_rusle/deterministic/parcels.gpkg \
     path/to/wbd_huc12.gpkg --huc12-layer WBDHU12
 """
 

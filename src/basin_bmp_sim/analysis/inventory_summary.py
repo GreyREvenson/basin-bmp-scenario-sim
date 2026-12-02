@@ -68,4 +68,5 @@ def distribution(values, *, method):
     counts, edges = np.histogram(a, bins=edges)
     return {"method": method, "sample_size": len(values),
             "edges": [finite(x, "histogram edge") for x in edges],
-            "counts": [int(x) for x in counts]}
+            "counts": [int(x) for x in counts],
+            **({"observations": sorted(float(x) for x in a)} if len(a) <= 20 else {})}

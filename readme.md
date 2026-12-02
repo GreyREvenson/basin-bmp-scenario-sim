@@ -47,32 +47,27 @@ Requires Python 3.10 or newer. From the repository root, install the core framew
 python -m pip install -e .
 ```
 
-For the primary water-quality use case, install the optional native dependencies and follow the [complete East Fork planning tutorial](examples/east_fork/readme.md#uncertainty-informed-water-quality-planning-tutorial). It reads the distributed watershed GeoPackages, generates individual BMP inventories, evaluates annual outlet loads with a bundled scientific model, and compares strategies under uncertain implementation and BMP performance. The distributed scientific inputs and decision thresholds are illustrative, not a calibrated assessment or recommended regulatory targets.
+For the primary water-quality use case, install the optional native dependencies and follow the [stochastic East Fork planning demonstration](examples/east_fork/readme.md#stochastic-water-quality-planning-demonstration). It compares three implementation strategies with stochastic pollutant generation, BMP performance, costs and uncertain failure probabilities. It produces percentile envelopes and probability-of-attainment curves and heatmaps. The distributed scientific inputs and decision thresholds are illustrative, not a calibrated assessment or recommended regulatory targets.
+
+The full demonstration executes 3,000 scientific evaluations. Use the [small software smoke test](examples/east_fork/readme.md#uncertainty-informed-water-quality-planning-tutorial) if you only want to check installation and the end-to-end workflow. Its six evaluations across two strategies are deliberately not a scientific uncertainty demonstration.
 
 ```bash
 python -m pip install -e ".[native]"
-basin-bmp-generate examples/east_fork/standalone_strategy.yaml outputs/east_fork_inventory --gis-tables
-basin-bmp-evaluate examples/east_fork/evaluation.yaml outputs/east_fork_inventory outputs/east_fork_evaluation
-basin-bmp-analyze examples/east_fork/analysis.yaml outputs/east_fork_decisions.json
-basin-bmp-plot outputs/east_fork_decisions.json outputs/east_fork_figures --metric TN_export
+basin-bmp-run examples/east_fork/statistical/stochastic/study/study.yaml outputs/east_fork_study
+basin-bmp-report outputs/east_fork_study
 ```
 
-For larger ensembles that do not require individual inventory retention, the same strategy and evaluation configuration can be streamed:
-
-```bash
-basin-bmp-stream examples/east_fork/standalone_strategy.yaml examples/east_fork/evaluation.yaml outputs/east_fork_stream --retention summary --budget-usd 20000 --cost-effectiveness TN_export 1 decrease --quantile-sample-size 64
-```
-
-The tutorial also compares two streamed strategies directly. See the [annual model integration reference](docs/bundled_models/independent_inventory.md) for the optional bundled formulations, or integrate your own water-quality model.
+The first command executes all three configured strategies. The second analyzes the verified completed runs and generates all applicable figures under `outputs/east_fork_study/report/`. The [study execution guide](docs/study_execution.md) explains both streaming and decoupled modes, retention, resume and reporting. The [East Fork guide](examples/east_fork/readme.md) explains how to reduce the example's size or use the small six-evaluation, two-strategy smoke study. See the [annual model integration reference](docs/bundled_models/independent_inventory.md) for the optional bundled formulations, or integrate your own water-quality model.
 
 To learn the core workflow without native dependencies, run the included small, synthetic [independent workflow tutorial](examples/independent/readme.md):
 
 ```bash
-basin-bmp-generate examples/independent/strategy.yaml outputs/inventories
-basin-bmp-evaluate examples/independent/evaluation.yaml outputs/inventories outputs/evaluation
-basin-bmp-evaluate examples/independent/experiment.yaml outputs/inventories outputs/experiment
-basin-bmp-analyze examples/independent/analysis.yaml outputs/decision_report.json
+python -m pip install -e ".[reporting]"
+basin-bmp-run examples/independent/study.yaml outputs/independent_study
+basin-bmp-report outputs/independent_study
 ```
+
+For specialized experiments, see [decomposing the study commands](docs/advanced_commands.md). The four East Fork model/parameterization directories include illustrative animal feeding operation inputs.
 
 For real landscapes, read parcel dimensions, eligibility, weights and drainage directly from a GeoPackage and optionally export normalized GIS join tables. See the [GIS workflow](docs/gis_workflow.md) and runnable East Fork example.
 
@@ -90,6 +85,8 @@ To connect your own model, supply a Python factory returning a callable `evaluat
 | Generate inventories, strategy schema and cost assumptions | [BMP scenario generation](docs/standalone_generation.md) |
 | Connect scientific models, metrics and paired baselines | [Independent evaluation](docs/inventory_evaluation.md) |
 | Aleatory, epistemic and structural uncertainty | [Controlled uncertainty experiments](docs/uncertainty_experiments.md) |
+| Run and report a complete multi-strategy study | [Study execution](docs/study_execution.md) |
+| Run individual execution and reporting stages | [Advanced commands](docs/advanced_commands.md) |
 | Large ensembles and output retention | [Streaming execution](docs/streaming_execution.md) |
 | Analyze outcomes and compare strategies | [Ensemble interpretation](docs/ensemble_analysis.md) |
 | Reproducibility, manifests and verification | [Run integrity](docs/run_integrity.md), [developer verification](docs/release_verification.md) |

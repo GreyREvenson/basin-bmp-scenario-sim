@@ -1,0 +1,18 @@
+schema_version: 1
+workflow: streaming
+evaluation: evaluation.yaml
+strategies:
+- name: cover_20
+  strategy: strategies/cover_20.yaml
+streaming:
+  retention: summary
+  workers: 1
+  batch_size: 2
+  quantile_sample_size: 64
+analysis:
+  budget_usd: 20000
+  cost_effectiveness:
+    metric: TN_export
+    location: '1'
+    quantity: change
+    direction: decrease

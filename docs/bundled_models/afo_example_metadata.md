@@ -1,6 +1,6 @@
 # AFO example GeoPackages: spatial points and in-row notes
 
-The three East Fork AFO GeoPackages contain **synthetic examples**, not a
+The primary and alternative East Fork AFO GeoPackages contain **synthetic examples**, not a
 survey of livestock operations or calibrated nutrient coefficients. The
 `afo_operations` points are visual examples anchored to parcels, **not actual
 facility coordinates**. A method citation explains how a model input is used;
@@ -8,9 +8,9 @@ it does **not** establish that the example number is realistic.
 
 | Example package | Application | AFO point layer | Other input tables |
 |---|---|---|---|
-| `afo_example.gpkg` | PLET concentration increment | `afo_operations` | `afo_animals`, `afo_manure_fields`, `afo_manure_concentration_increments` |
-| `afo_mass_example_generated.gpkg` | Mass-based PLET, Option A | `afo_operations` | `afo_animals`, `afo_manure_fields`, `afo_manure_management` |
-| `afo_mass_statistical_example.gpkg` | Mass-based statistical, Option A | `afo_operations` | `afo_animals`, `afo_manure_fields`, `afo_manure_management`, `afo_field_eligibility`, `afo_hydrology` |
+| `afo_concentration.gpkg` | PLET concentration increment | `afo_operations` | `afo_animals`, `afo_manure_fields`, `afo_manure_concentration_increments` |
+| `plet_rusle/{deterministic,stochastic}/animal_operations.gpkg` | Mass-based PLET, Option A | `afo_operations` | `afo_animals`, `afo_manure_fields`, `afo_manure_management` |
+| `statistical/{deterministic,stochastic}/animal_operations.gpkg` | Mass-based statistical, Option A | `afo_operations` | `afo_animals`, `afo_manure_fields`, `afo_manure_management`, `afo_field_eligibility`, `afo_hydrology` |
 
 ## Spatial example geometry
 
@@ -18,8 +18,8 @@ it does **not** establish that the example number is realistic.
 operation has a point at the *geometric centroid* of its host `pid` polygon in
 the corresponding configured parcels GeoPackage:
 
-- PLET examples: `parcels_ex2dot1_plet_based_load_gen_deterministic.gpkg`, spatial layer `parcels`.
-- Statistical example: `parcels_ex1dot1_lit_based_load_gen_deterministic.gpkg`, spatial layer `parcels`.
+- PLET examples: `plet_rusle/deterministic/parcels.gpkg`, spatial layer `parcels`.
+- Statistical example: `statistical/deterministic/parcels.gpkg`, spatial layer `parcels`.
 
 For example, `AFO_DEMO_01` is placed at the centroid of **pid 1**, and
 `AFO_DEMO_02` at **pid 3**. The geographic point is **only for locating the

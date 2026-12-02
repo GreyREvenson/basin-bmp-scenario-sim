@@ -22,21 +22,21 @@ from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
 from basin_bmp_sim.science.prepared_inputs import PreparedModelInputs
 
 ROOT = Path(__file__).resolve().parents[1]
-CONFIG = ROOT / 'examples/east_fork/inputs/config'
+CONFIG = ROOT / 'examples/east_fork'
 LOGGER = logging.getLogger(__name__)
 
-CASES = [
-    ('east_fork_ex1dot1_lit_based_load_gen_lit_based_bmp_eff.yaml', False),
-    ('east_fork_ex2dot1_plet_based_load_gen_plet_based_bmp_eff.yaml', False),
-    ('east_fork_afo_mass_statistical_demo.yaml', True),
-    ('east_fork_afo_mass_demo.yaml', True),
-    ('east_fork_afo_demo.yaml', True),
-]
+CASES = [(f'{formulation}/{mode}/model.yaml', feedlot, False)
+         for formulation in ('statistical', 'plet_rusle')
+         for mode in ('deterministic', 'stochastic')
+         for feedlot in (False, True)] + [('plet_rusle/deterministic/model.yaml', True, True)]
 
 
-def _config(name):
+def _config(name, concentration=False):
     path = CONFIG / name
     cfg = normalize_config(read_config(path))
+    if concentration:
+        cfg["animal_operations"] = str(CONFIG / "plet_rusle/reference/afo_concentration.gpkg")
+        cfg["manure_loading"] = {"method": "concentration_increment"}
     resolve_config_paths(cfg, path)
     validate_config(cfg)
     return cfg
@@ -52,7 +52,7 @@ def inventories(tmp_path_factory):
     from basin_bmp_sim.execution.generate_inventory import generate_inventories
     import json
     root = tmp_path_factory.mktemp('physical_inventories')
-    generate_inventories(ROOT / 'examples/east_fork/standalone_strategy.yaml', root)
+    generate_inventories(ROOT / 'examples/east_fork/statistical/deterministic/study/strategies/cover_20.yaml', root)
     result = {False: json.loads((root / 'inventory_1.json').read_text(encoding='utf-8'))}
     for afo, cps in [(True, 313)]:
         result[afo] = StandaloneStrategy({
@@ -66,16 +66,16 @@ def inventories(tmp_path_factory):
     return result
 
 
-@pytest.mark.parametrize('name,afo', CASES, ids=[name.removesuffix('.yaml') for name, _ in CASES])
-def test_fixed_inventory_on_full_watershed(name, afo, inventories):
-    cfg = _config(name)
+@pytest.mark.parametrize('name,afo,concentration', CASES, ids=[f'{name}-{"feedlot" if afo else "field"}{"-concentration" if concentration else ""}' for name, afo, concentration in CASES])
+def test_fixed_inventory_on_full_watershed(name, afo, concentration, inventories):
+    cfg = _config(name, concentration)
     shared = PreparedModelInputs(cfg, load_and_validate_all(cfg, LOGGER), LOGGER)._shared_payload()
     assert len(shared['parcel_ids']) > 1000
     inventory = inventories[afo]
     assert inventory['bmp_count'] == (2 if afo else 20)
     result = evaluate_annual_inventory(
         cfg, shared, inventory, np.random.default_rng(1234), LOGGER,
-        feedlot_practice_codes=[313] if afo else [],
+        feedlot_practice_codes=[313],
     )
     assert set(result) == {f'{p}_export' for p in shared['pollutants']}
     for locations in result.values():
@@ -86,7 +86,7 @@ def test_fixed_inventory_on_full_watershed(name, afo, inventories):
 
 
 def test_end_to_end_water_quality_tutorial(tmp_path):
-    """Exercise the shipped GIS, crossed evaluation, streaming and decision configurations."""
+    """Exercise the shipped GIS, fixed evaluation, streaming and decision configurations."""
     import json
     import sqlite3
     from contextlib import closing
@@ -96,18 +96,20 @@ def test_end_to_end_water_quality_tutorial(tmp_path):
     from basin_bmp_sim.execution.stream_inventory import stream_ensemble, iter_retained_evaluations
     from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
 
-    example = ROOT / 'examples/east_fork'
+    example = ROOT / 'examples/east_fork/statistical/deterministic/study'
     inv, ev, stream, limited = [tmp_path / name for name in ('inv', 'ev', 'stream', 'limited')]
-    generate_inventories(example / 'standalone_strategy.yaml', inv, gis_tables=True)
+    generate_inventories(example / 'strategies/cover_20.yaml', inv, gis_tables=True)
     evaluate_ensemble(example / 'evaluation.yaml', inv, ev)
-    analysis = yaml.safe_load((example / 'analysis.yaml').read_text(encoding='utf-8'))
+    study = yaml.safe_load((example / 'study.yaml').read_text(encoding='utf-8'))
+    analysis = dict(schema_version=1, targets=yaml.safe_load((example / 'evaluation.yaml').read_text(encoding='utf-8'))['targets'],
+                    **study['analysis'])
     options = dict(retention='summary', batch_size=2, budget_usd=analysis['budget_usd'],
                    cost_effectiveness=analysis['cost_effectiveness'], quantile_sample_size=32)
-    stream_ensemble(example / 'standalone_strategy.yaml', example / 'evaluation.yaml', stream,
+    stream_ensemble(example / 'strategies/cover_20.yaml', example / 'evaluation.yaml', stream,
                     detail_ids=[1], **options)
-    stream_ensemble(example / 'standalone_strategy_limited.yaml', example / 'evaluation.yaml', limited, **options)
+    stream_ensemble(example / 'strategies/cover_10.yaml', example / 'evaluation.yaml', limited, **options)
     retained = list(iter_retained_evaluations(stream))
-    assert len(retained) == 4
+    assert len(retained) == 1
     for row in retained:
         path = ev / f"evaluation_{row['realization_id']}_{row['parameter_set_id']}_{row['replicate_id']}.json"
         assert row == json.loads(path.read_text(encoding='utf-8'))
@@ -121,18 +123,17 @@ def test_end_to_end_water_quality_tutorial(tmp_path):
     a, b = json.loads(analyze_strategies(path, tmp_path / 'report.json').read_text())['strategies']
     assert a['implementation']['n_inventories'] == 12
     assert a['evaluated_implementation']['n_inventories'] == b['evaluated_implementation']['n_inventories'] == 3
-    assert a['decisions']['n_evaluations'] == 12
+    assert a['decisions']['n_evaluations'] == 3
     assert a['trajectories'] == b['trajectories']
-    assert b['distributions']['TN_export']['1']['change']['sample_size'] == 12
+    assert b['distributions']['TN_export']['1']['change']['sample_size'] == 3
     for key in ('targets', 'within_budget', 'joint_budget_all_targets'):
         assert a['decisions'][key] == b['decisions'][key]
     for metric, locations in a['metrics'].items():
         for loc, quantities in locations.items():
             for quantity, stats in quantities.items():
                 assert stats['mean'] == pytest.approx(b['metrics'][metric][loc][quantity]['pooled']['mean'])
-    config = yaml.safe_load((example / 'stream_analysis.yaml').read_text(encoding='utf-8'))
-    for entry, folder in zip(config['strategies'], ('stream', 'limited')):
-        entry['stream_dir'] = folder
+    config = dict(analysis, strategies=[dict(name=row['name'], stream_dir=folder)
+                                        for row, folder in zip(study['strategies'], ('stream', 'limited'))])
     path.write_text(yaml.safe_dump(config), encoding='utf-8')
     report = json.loads(analyze_strategies(path, tmp_path / 'comparison.json').read_text())
     assert set(report['pareto_nondominated']) == {'up_to_20_placements', 'up_to_10_placements'}

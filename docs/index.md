@@ -13,6 +13,8 @@ The framework was developed to help stakeholders assess the likelihood of meetin
 | [GIS workflow](gis_workflow.md) | GeoPackage ingestion, geometry, eligibility and GIS join tables |
 | [Independent scientific evaluation](inventory_evaluation.md) | Model factory, response schema, baselines, and Python API |
 | [Uncertainty and controlled experiments](uncertainty_experiments.md) | Classifications, sampling scopes, crossed and nested designs |
+| [Study execution](study_execution.md) | Primary two-command interface |
+| [Advanced commands](advanced_commands.md) | Decompose study execution, analyze and plot existing runs |
 | [Streaming execution](streaming_execution.md) | Configurable retention, online statistics, parallelism and restart |
 | [Graphical reporting](graphical_reporting.md) | Attributed cumulative trajectories, budget curves, distributions, variance and strategy trade-offs |
 | [Ensemble analysis](ensemble_analysis.md) | Summary statistics, targets, contrasts and interpretation |
@@ -23,3 +25,5 @@ The framework was developed to help stakeholders assess the likelihood of meetin
 ## Optional scientific implementations
 
 The [bundled annual models and BMI reference](bundled_models/index.md) documents the bundled water-quality formulations, their scientific equations, inputs and outputs, [fixed-inventory evaluation](bundled_models/independent_inventory.md), feedback-dependent BMI execution and technical verification. No bundled annual model is required for the core independent workflow.
+
+For the two-command interface to run all strategies and report their results, see [study execution](study_execution.md).

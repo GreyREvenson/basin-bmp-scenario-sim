@@ -1,17 +1,14 @@
 # Reference for the example AFO GeoPackages
 
-The East Fork example configurations use **three separate, deliberately minimal
-AFO GeoPackages**. They exercise software behavior; their AFO sites,
-animal counts, nutrient coefficients, and hydrology are synthetic and **not**
-a surveyed watershed inventory or calibrated nutrient export factors.
-All three configurations set `n_scenarios: 2` to demonstrate the workflow;
-this is **not** enough Monte Carlo realizations for stable uncertainty estimates.
+The four primary East Fork model configurations integrate mass-based AFO loading; the PLET/RUSLE formulation also retains an alternative concentration-increment input package. Locations, animal counts, nutrient coefficients and hydrology are synthetic, not a surveyed inventory or calibrated export factors. Paths below are relative to `examples/east_fork/`.
 
-| Example configuration | GeoPackage | Necessary AFO tables |
+| Formulation and method | GeoPackage | Necessary AFO tables |
 |---|---|---|
-| `east_fork_afo_demo.yaml` (PLET-style concentration increment) | `afo_example.gpkg` | `afo_operations`, `afo_animals`, `afo_manure_fields`, `afo_manure_concentration_increments` |
-| `east_fork_afo_mass_demo.yaml` (PLET, mass-based, Option A) | `afo_mass_example_generated.gpkg` | `afo_operations`, `afo_animals`, `afo_manure_fields`, `afo_manure_management` |
-| `east_fork_afo_mass_statistical_demo.yaml` (statistical, mass-based, Option A) | `afo_mass_statistical_example.gpkg` | `afo_operations`, `afo_animals`, `afo_manure_fields`, `afo_manure_management`, `afo_field_eligibility`, `afo_hydrology` |
+| PLET concentration increment (alternative) | `plet_rusle/reference/afo_concentration.gpkg` | `afo_operations`, `afo_animals`, `afo_manure_fields`, `afo_manure_concentration_increments` |
+| Mass-based PLET, Option A | `plet_rusle/{deterministic,stochastic}/animal_operations.gpkg` | `afo_operations`, `afo_animals`, `afo_manure_fields`, `afo_manure_management` |
+| Mass-based statistical, Option A | `statistical/{deterministic,stochastic}/animal_operations.gpkg` | `afo_operations`, `afo_animals`, `afo_manure_fields`, `afo_manure_management`, `afo_field_eligibility`, `afo_hydrology` |
+
+Fixed input sets use the original median field count and fixed reference mean excretion coefficients; stochastic input sets retain the original count distribution and reference excretion variability. Each primary model directory contains its own `excretion_factors.csv`, selected explicitly by its `model.yaml` and declared in `study/evaluation.yaml`. The table matches that directory’s deterministic or stochastic parameterization.
 
 ## Common input columns
 
@@ -30,7 +27,7 @@ this is **not** enough Monte Carlo realizations for stable uncertainty estimates
 ## Mode-dependent input columns
 
 - PLET-style `afo_operations.manure_months` is retained **only** in
-  `afo_example.gpkg`, because the PLET method actively
+  `afo_concentration.gpkg`, because the PLET method actively
   uses it. The PLET-style `afo_manure_concentration_increments` has
   `land_cover`, `pollutant`, `value` and covers cropland/pastureland for TN/TP.
 - The mass-based packages **omit** `manure_months` and the entire PLET-style

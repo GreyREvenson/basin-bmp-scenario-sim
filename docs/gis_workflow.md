@@ -66,11 +66,9 @@ The resolved strategy declares `complete_landscape: true`; each generated invent
 
 ## Generate and join inventories to GIS
 
-```console
-basin-bmp-generate strategy.yaml outputs/gis_inventory --gis-tables
-```
+Set `workflow: decoupled` and `gis_tables: true` in the study configuration (remove its `streaming` block), then use `basin-bmp-run` and `basin-bmp-report`. For GIS-only generation, see [advanced commands](advanced_commands.md#decoupled-execution).
 
-The `--gis-tables` flag works for inline and GeoPackage strategies. It writes two normalized UTF-8 CSV files in addition to the authoritative inventory JSON files:
+The GIS table option works for inline and GeoPackage strategies. It writes two normalized UTF-8 CSV files in addition to the authoritative inventory JSON files:
 
 | Table | Row grain | Columns |
 |---|---|---|
@@ -87,10 +85,6 @@ The resolved strategy can be used to reproduce inventories without the original 
 
 ## East Fork example
 
-With GIS dependencies installed, run from the repository root:
+With GIS dependencies installed, use the statistical deterministic study and set `workflow: decoupled` and `gis_tables: true` as above. Run the study with the two primary commands.
 
-```console
-basin-bmp-generate examples/east_fork/standalone_strategy.yaml outputs/east_fork_inventory --gis-tables
-```
-
-The example reads the distributed East Fork parcel layer, selection weights and drainage network, clips to the same boundary and uses the same metric CRS as the bundled scientific models. It generates 12 inventories with up to 20 cover crop implementations each. Its uniform eligibility and cost distributions are illustrative assumptions, not an assessment of site-level suitability or actual implementation costs. It requires no water-quality simulation. See the [East Fork examples](../examples/east_fork/readme.md) for bundled scientific model demonstrations.
+The example reads the distributed East Fork parcel layer, selection weights and drainage network, clips to the same boundary and uses the same metric CRS as the bundled scientific models. It generates 12 inventories with up to 20 cover crop implementations each. Its uniform eligibility and cost distributions are illustrative assumptions, not an assessment of site-level suitability or actual implementation costs. To generate only these inventories without water-quality simulation, use the individual generation command. See the [East Fork examples](../examples/east_fork/readme.md) for bundled scientific model demonstrations.

@@ -11,7 +11,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
-EXAMPLES = ROOT / "examples/east_fork/inputs/config"
+EXAMPLES = ROOT / "examples/east_fork"
+MODEL_CONFIGS = sorted(EXAMPLES.glob("*/*/model.yaml"))
 
 
 def test_documentation_local_links_exist():
@@ -74,17 +75,20 @@ def test_independent_tutorial(tmp_path):
 
 
 
-@pytest.mark.parametrize("path", sorted(EXAMPLES.glob("*.yaml")), ids=lambda p: p.stem)
+@pytest.mark.parametrize("path", MODEL_CONFIGS, ids=lambda p: str(p.relative_to(EXAMPLES)))
 def test_example_configuration_is_documented_and_valid(path):
     from basin_bmp_sim.common.io import read_config
     from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
     from basin_bmp_sim.config.validation.configuration import validate_config
 
     guide = (ROOT / "examples/east_fork/readme.md").read_text(encoding="utf-8")
-    assert path.name in guide
+    assert path.relative_to(EXAMPLES).as_posix() in guide
     cfg = normalize_config(read_config(path))
     resolve_config_paths(cfg, path)
     validate_config(cfg)
+    assert cfg["manure_loading"]["method"] == "mass_based"
+    assert cfg["feedlot_bmp_cps"] == [313]
+    assert Path(cfg["manure_loading"]["excretion_factors"]).is_file()
     for key in ("domain", "parcels", "outlets", "huc_parameters", "bmp_efficiency",
                 "bmp_cost", "animal_operations", "bmp_sel"):
         if cfg.get(key):
@@ -101,7 +105,7 @@ def test_east_fork_standalone_geopackage(tmp_path):
     from basin_bmp_sim.execution.generate_inventory import generate_inventories
 
     output = tmp_path / 'gis_run'
-    path = generate_inventories(ROOT / 'examples/east_fork/standalone_strategy.yaml', output, gis_tables=True)
+    path = generate_inventories(ROOT / 'examples/east_fork/statistical/deterministic/study/strategies/cover_20.yaml', output, gis_tables=True)
     manifest = json.loads(path.read_text(encoding='utf-8'))
     assert manifest['status'] == 'complete' and manifest['completed_realizations'] == 12
     resolved = yaml.safe_load((output / 'resolved_strategy.yaml').read_text(encoding='utf-8'))
@@ -126,3 +130,56 @@ def test_streaming_tutorial(tmp_path):
     assert summary['n_inventories'] == 12
     assert summary['decisions']['targets']['recharge_goal']['n'] == 144
     assert not list(iter_retained_evaluations(out))
+
+
+def test_canonical_east_fork_studies(tmp_path):
+    from basin_bmp_sim.execution.study import _prepare
+    from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
+    from basin_bmp_sim.common.io import read_config
+    import yaml
+    assert len(MODEL_CONFIGS) == 4
+    assert not (EXAMPLES / 'native').exists()
+    assert not (EXAMPLES / 'inputs').exists()
+    assert not (EXAMPLES / 'studies').exists()
+    assert not (EXAMPLES / 'shared').exists()
+    for p in MODEL_CONFIGS:
+        cfg = normalize_config(read_config(p))
+        resolve_config_paths(cfg, p)
+        _, _, plan, assets, _ = _prepare(p.parent / 'study/study.yaml', (tmp_path / p.parent.parent.name / p.parent.name).resolve())
+        assert Path(cfg['animal_operations']) in assets.values()
+        assert Path(cfg['manure_loading']['excretion_factors']) in assets.values()
+        ev = yaml.safe_load((p.parent / 'study/evaluation.yaml').read_text())
+        assert ev['parameters']['feedlot_practice_codes'] == [313]
+        if p.parent.name == 'deterministic':
+            assert ev['experiment']['parameter_sets'] == ev['experiment']['replicates'] == 1
+            assert ev['parameters']['bmp_fail_rate'] == 0
+
+
+@pytest.mark.parametrize("path", MODEL_CONFIGS, ids=lambda p: str(p.relative_to(EXAMPLES)))
+def test_east_fork_parameterization_is_portable(path, tmp_path):
+    """A copied parameterization contains all inputs needed by its primary study."""
+    import shutil
+    from basin_bmp_sim.common.io import read_config
+    from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
+    from basin_bmp_sim.config.validation.configuration import validate_config
+    from basin_bmp_sim.execution.study import _prepare
+
+    local = tmp_path / "parameterization"
+    shutil.copytree(path.parent, local)
+    model = local / "model.yaml"
+    cfg = normalize_config(read_config(model))
+    resolve_config_paths(cfg, model)
+    validate_config(cfg)
+    for key in ("domain", "parcels", "outlets", "huc_parameters", "bmp_efficiency",
+                "bmp_cost", "animal_operations", "bmp_sel"):
+        if cfg.get(key):
+            asset = Path(cfg[key]).resolve(strict=True)
+            assert asset.is_relative_to(local), key
+    excretion = Path(cfg["manure_loading"]["excretion_factors"]).resolve(strict=True)
+    assert excretion.is_relative_to(local)
+    _, _, plan, assets, _ = _prepare(local / "study/study.yaml", tmp_path / "output")
+    assert all(asset.is_relative_to(local) for asset in assets.values())
+    for key in ("domain", "parcels", "outlets", "animal_operations"):
+        assert assets[f"evaluation:{key}"] == Path(cfg[key])
+    assert assets["evaluation:excretion_factors"] == excretion
+    assert (local / "reference/BMP Efficiency References Doc 082023.pdf").is_file()

@@ -153,7 +153,7 @@ sample_group, units, notes
 ## Optional mass-based AFO inputs
 
 ```yaml
-animal_operations: ../afo/afo_mass_example_generated.gpkg
+animal_operations: animal_operations.gpkg
 manure_loading:
   method: mass_based
   excretion_factors: ../afo/my_excretion_factors.csv # optional
@@ -193,9 +193,7 @@ parallel:
 
 All input paths are resolved and all input tables are loaded before parallel scenario workers are launched.
 
-The AFO examples use mode-specific GeoPackages:
-`afo_example.gpkg`, PLET mass-based `afo_mass_example_generated.gpkg`, and
-statistical mass-based `afo_mass_statistical_example.gpkg`. See the
+The primary model directories each contain `animal_operations.gpkg`; the optional PLET concentration-increment package is `plet_rusle/reference/afo_concentration.gpkg`. See the
 [GeoPackage reference](afo_example_geopackage_reference.md) for table/column inventories.
 
 ### Replaying sampled BMP realizations

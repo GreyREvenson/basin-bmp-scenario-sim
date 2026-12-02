@@ -101,7 +101,9 @@ def test_trajectory_signed_and_unknown_cost():
 def test_summary_only_and_decoupled_reporting(tmp_path):
     pytest.importorskip('matplotlib')
     s,e,cfg = _write(tmp_path, nested=True)
-    cfg['trajectory'] = {'budgets_usd':[0,100,200], 'sample_size':3}
+    cfg['trajectory'] = {'budgets_usd':[0,100,200], 'sample_size':3, 'envelope_sample_size':5,
+                         'response_grids':[{'metric':'recharge_volume','location':'basin','direction':'increase',
+                                            'bmp_counts':[0,1,2,4], 'thresholds_percent':[0,1,10]}]}
     e.write_text(yaml.safe_dump(cfg), encoding='utf-8')
     inv,ev,stream = [tmp_path/p for p in ('inv','ev','stream')]
     generate_inventories(s,inv)
@@ -120,10 +122,85 @@ def test_summary_only_and_decoupled_reporting(tmp_path):
     report = analyze_strategies(a,tmp_path/'report.json')
     index = plot_report(report,tmp_path/'plots',metric='recharge_volume',location='basin')
     plots = json.loads(index.read_text())['plots']
-    assert {p['kind'] for p in plots} == {'trajectory','budget','distribution','variance','conditional','tradeoff','effectiveness'}
+    assert {p['kind'] for p in plots} == {'trajectory','budget','distribution','variance','conditional','tradeoff','effectiveness','envelope','threshold','heatmap'}
     for p in plots:
         assert '<svg' in (index.parent/p['file']).read_text(encoding='utf-8')
     filtered = plot_report(report,tmp_path/'filtered',kinds=['budget'])
     assert all(p['kind']=='budget' for p in json.loads(filtered.read_text())['plots'])
     with pytest.raises(ValueError, match='new'):
         plot_report(report,tmp_path/'plots')
+
+
+def test_normalized_response_grid_counts_and_missing_values():
+    metrics = (MetricSpec('m', 'kg/yr', 'outlet', ('L',), 'annual', True),)
+    targets = [{'name':'goal','metric':'m','location':'L','quantity':'change','operator':'<=','threshold':-10.}]
+    cfg = trajectories.parse_trajectory({'budgets_usd':[0,10,30], 'sample_size':0, 'envelope_sample_size':10,
+        'response_grids':[{'metric':'m','location':'L','direction':'decrease','bmp_counts':[0,1,2,3],
+                           'thresholds_percent':[0,5,10], 'target':'goal'}]}, metrics, targets)
+    inv = {'placements':[{'cost_usd':10.}, {'cost_usd':20.}]}
+    row = {'realization_id':1,'values':{'m':{'L':{'baseline':100.,'scenario':95.,'change':-5.}}},
+           'bmp_impacts':[{'changes':{'m':{'L':-10.}}},{'changes':{'m':{'L':5.}}}]}
+    state = {}
+    trajectories.update(state,cfg,inv,row,targets)
+    # Zero baseline makes relative change undefined; the absolute response is still valid.
+    zero = copy.deepcopy(row)
+    zero['realization_id'] = 2
+    zero['values']['m']['L'].update(baseline=0., scenario=-5.)
+    trajectories.update(state,cfg,inv,zero,targets)
+    # Unknown total cost means we cannot infer the affordable prefix.
+    unknown = copy.deepcopy(inv)
+    unknown['placements'][1]['cost_usd'] = None
+    trajectories.update(state,cfg,unknown,{**row,'realization_id':3},targets)
+    result = trajectories.report(state,cfg,targets)
+    assert not result['sample']
+    grid = result['response_grids'][0]
+    assert grid['envelope_method'] == 'exact'
+    assert grid['axes']['count']['responses']['absolute'][1]['quantiles'] == [10.]*5
+    assert grid['axes']['count']['responses']['percent_baseline'][1]['n_valid'] == 2
+    assert grid['axes']['count']['responses']['percent_target'][3]['quantiles'] == [50.]*5
+    assert grid['axes']['cost']['responses']['absolute'][1]['n_valid'] == 2
+    assert grid['axes']['cost']['responses']['percent_baseline'][1]['n_valid'] == 1
+    assert grid['budget_attainment'][1][2] == {'attained':1,'unknown':2,'fraction_lower':1/3,'fraction_upper':1.}
+    assert grid['budget_attainment'][2][2]['attained'] == 0  # adverse second BMP
+    assert grid['budget_attainment'][2][1]['attained'] == 1
+    # Arbitrary result arrival order must not change the bounded envelopes.
+    cfg['envelope_sample_size'] = 1
+    states = [{},{}]
+    entries = [(inv,row),(inv,zero),(unknown,{**row,'realization_id':3})]
+    for st, seq in zip(states,(entries, reversed(entries))):
+        for i,r in seq:
+            trajectories.update(st,cfg,i,r,targets)
+    assert trajectories.report(states[0],cfg,targets) == trajectories.report(states[1],cfg,targets)
+    assert len(states[0]['response_grids']['0']['sample']) == 1
+    assert trajectories.report(states[0],cfg,targets)['response_grids'][0]['budget_attainment'] == grid['budget_attainment']
+
+
+@pytest.mark.parametrize('override', [{'direction':'unknown'}, {'bmp_counts':[1,0]}, {'thresholds_percent':[5,5]}, {'target':'missing'}, {'metric':'wrong'}])
+def test_response_grid_rejects_invalid_specification(override):
+    metrics = (MetricSpec('m','kg/yr','outlet',('L',),'annual',True),)
+    with pytest.raises(ValueError):
+        trajectories.parse_trajectory({'budgets_usd':[0,10], 'response_grids':[{
+            'metric':'m','location':'L','direction':'decrease', **override}]}, metrics, [])
+
+
+def test_plot_index_explains_degenerate_and_small_sample_outputs(tmp_path):
+    pytest.importorskip('matplotlib')
+    from basin_bmp_sim.analysis.inventory_summary import distribution
+    target = {'name':'goal','metric':'m','location':'L','quantity':'change','operator':'>=','threshold':1.}
+    row = {'name':'only_strategy','metrics_schema':[{'name':'m','unit':'kg/yr'}],
+           'distributions':{'m':{'L':{'baseline':distribution([10.,10.,10.],method='exact'),
+                                      'change':distribution([1.,2.,3.],method='exact')}}},
+           'metrics':{'m':{'L':{'baseline':{'variance':{'components':{'between_parameter_sets':0.}}}}}},
+           'decisions_by_parameter_set':{'1':{'targets':{'goal':{'fraction_lower':1.}}},
+                                         '2':{'targets':{'goal':{'fraction_lower':1.}}}},
+           'evaluated_implementation':{'total_cost_usd':{'known':3,'unknown':0,'known_cost_statistics':{'mean':100.}}},
+           'decisions':{'targets':{'goal':{'fraction_lower':1.}},'cost_effectiveness':{'cost_per_beneficial_unit':{'mean':50.,'n':3}}}}
+    report = {'kind':'bmp_inventory_decision_report','schema_version':1,'strategies':[row], 'targets':[target],
+              'cost_effectiveness':{'metric':'m','location':'L','quantity':'change','direction':'increase'}}
+    p = tmp_path/'report.json'
+    p.write_text(json.dumps(report),encoding='utf-8')
+    result = json.loads(plot_report(p,tmp_path/'plots').read_text(encoding='utf-8'))
+    assert len(result['plots']) == 1 and result['plots'][0]['quantity'] == 'change'
+    assert 'observations' in result['plots'][0]['title']
+    assert {x['kind'] for x in result['skipped']} == {'distribution','variance','conditional','tradeoff','effectiveness'}
+    assert next(x for x in result['skipped'] if x['kind']=='distribution')['value'] == 10.
