@@ -8,34 +8,27 @@ Watershed water-quality planning is inherently uncertain. The locations, types, 
 
 The framework was developed to help watershed managers, researchers and other stakeholders explicitly account for these uncertainties and assess **the likelihood of achieving water-quality targets** under alternative BMP implementation strategies. By evaluating ensembles of plausible, spatially explicit implementations, users can examine distributions of predicted pollutant loads and costs, the probability of meeting environmental objectives within available resources, and the robustness of decisions to uncertain implementation and scientific assumptions. The framework supports investigation of uncertainty sources as well as propagation of uncertainty into predicted outcomes.
 
-## Generate, evaluate, inform
+## Workflow description
 
-Model independence is an enabling design choice: different scientific models can evaluate the consequences of the same individual BMP implementations, allowing the user to select the scientific formulation and uncertainty representation appropriate to the study.
-
-The **physical BMP inventory**, rather than a particular environmental model, is the common experimental input. An inventory identifies each implementation, its host spatial unit, physical design, treated units and optional cost. Use the inventory directly for implementation studies or evaluate the same inventory with alternative models.
+The user describes the study domain and BMP implementation strategies (e.g., 'we plan to implement cover crops and treatement wetlands and can spend x-amount of money (USD) to support implementation). The implementation strategies are then passed to a stochastic BMP inventory generator that creates an ensemble of individual BMP inventories for the study domain, and individual BMP and inventory-wide costs are optionally estimated via a simple emphirical stochastic cost model. The ensemble of BMP inventories is then passed to one or more environmental models to predict the individual (if possible) and aggregate impact of the BMPs within each inventory. The framework is intended to be model agnostic and facilitate evaluation of ensembles of BMP inventories across alternative structures and/or model-parameterizations. The **physical BMP inventory**, rather than a particular environmental model, is meant to be the common experimental input. An inventory identifies each implementation, its host spatial unit, physical design, treated units and optional cost. 
 
 ```mermaid
 flowchart TD
-    S[Landscape and implementation strategy] --> G[Stochastic physical BMP generation]
-    G --> I[Ensemble of individual BMP inventories]
-    I --> D[Deterministic model]
-    I --> P[Deterministic model with sampled inputs or parameters]
-    I --> M[Stochastic model]
+    S[Landscape and implementation strategy] --> G[Stochastic physical BMP generation w/ stochastic cost estimation]
+    G --> I[Ensemble (one or more) of individual BMP inventories]
+    I --> D[Ensemble (one or more) of environmental models to simulate BMP impacts]
     D --> A[Environmental metrics and ensemble analysis]
-    P --> A
-    M --> A
-    I --> B[Implementation and cost analysis]
 ```
 
 - **Generate:** sample eligible locations, practice types, designs and optional costs, subject to implementation constraints. No environmental model is required.
-- **Evaluate:** supply a scientific evaluator that consumes an inventory and returns named environmental metrics with declared units and spatial and temporal supports. The same inventories can be reused across model structures or parameterizations.
+- **Evaluate:** supply a scientific evaluator that consumes an inventory and returns named environmental metrics with declared units and spatial and temporal supports. 
 - **Inform:** summarize distributions of environmental outcomes, assess joint budget and environmental target attainment, compare strategy trade-offs and investigate variation in implementation, scientific parameters and conditional performance.
 
-Water quality is the original and primary application, but the experimental machinery is not specific to pollutants or a particular watershed model. Problems involving spatially distributed management interventions can use the same approach to evaluate groundwater recharge, flood mitigation, carbon storage, habitat or other environmental outcomes. The selected scientific model must provide the appropriate calculations; these additional applications are not claims of bundled scientific capabilities.
+Water quality is the original and primary application, but the experimental machinery is not specific to pollutants or a particular environmental model. Problems involving spatially distributed management interventions may be able to use the same approach to evaluate groundwater recharge, flood mitigation, carbon storage, habitat or other environmental outcomes. The selected scientific model must provide the appropriate calculations; these additional applications are not claims of bundled scientific capabilities.
 
 ## Scientific uncertainty
 
-Uncertainty in implementation, design, costs, environmental conditions and BMP performance can reflect **aleatory variability**, **epistemic lack of knowledge**, or both. Structural uncertainty arises from the choice of model formulation and is generally epistemic. Monte Carlo sampling error is a separate issue. Users need not vary every uncertain quantity: fixed inventories, deterministic evaluation, repeated scientific evaluation and crossed parameter-set/inventory experiments support controlled comparisons.
+Uncertainty in BMP impacts may reflect **aleatory variability** and/or **epistemic lack of knowledge**. Uncertainty in implementation, design, costs, environmental conditions and BMP performance can reflect aleatory and epistemic uncertainty. Uncertainty in model structure is generally epistemic. Aleatory and epistemic uncertainty is represented in this framework.
 
 Read [concepts and experimental design](docs/concepts.md) and [uncertainty representation](docs/uncertainty_experiments.md) for definitions, sampling scopes and interpretation of variance components. Probability estimates are conditional on the specified strategy, scientific model formulation and assumptions, not unconditional predictions of success.
 
