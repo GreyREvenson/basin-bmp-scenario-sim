@@ -35,9 +35,9 @@ Water quality is the original and primary application, but the experimental mach
 
 ## Scientific uncertainty
 
-Uncertainty in implementation, design, costs, environmental conditions and BMP performance can reflect **aleatory variability**, **epistemic lack of knowledge**, or both. Structural uncertainty arises from the choice of model representation and is generally epistemic. Monte Carlo sampling error is a separate issue. Users need not vary every uncertain quantity: fixed inventories, deterministic evaluation, repeated scientific evaluation and crossed parameter-set/inventory experiments support controlled comparisons.
+Uncertainty in implementation, design, costs, environmental conditions and BMP performance can reflect **aleatory variability**, **epistemic lack of knowledge**, or both. Structural uncertainty arises from the choice of model formulation and is generally epistemic. Monte Carlo sampling error is a separate issue. Users need not vary every uncertain quantity: fixed inventories, deterministic evaluation, repeated scientific evaluation and crossed parameter-set/inventory experiments support controlled comparisons.
 
-Read [concepts and experimental design](docs/concepts.md) and [uncertainty representation](docs/uncertainty_experiments.md) for definitions, sampling scopes and interpretation of variance components. Probability estimates are conditional on the specified strategy, scientific model and assumptions, not unconditional predictions of success.
+Read [concepts and experimental design](docs/concepts.md) and [uncertainty representation](docs/uncertainty_experiments.md) for definitions, sampling scopes and interpretation of variance components. Probability estimates are conditional on the specified strategy, scientific model formulation and assumptions, not unconditional predictions of success.
 
 ## Quick start
 
@@ -53,11 +53,11 @@ The full demonstration executes 3,000 scientific evaluations. Use the [small sof
 
 ```bash
 python -m pip install -e ".[native]"
-basin-bmp-run examples/east_fork/statistical/stochastic/study/study.yaml outputs/east_fork_study
+basin-bmp-run examples/east_fork/statistical/stochastic/study.yaml outputs/east_fork_study
 basin-bmp-report outputs/east_fork_study
 ```
 
-The first command executes all three configured strategies. The second analyzes the verified completed runs and generates all applicable figures under `outputs/east_fork_study/report/`. The [study execution guide](docs/study_execution.md) explains both streaming and decoupled modes, retention, resume and reporting. The [East Fork guide](examples/east_fork/readme.md) explains how to reduce the example's size or use the small six-evaluation, two-strategy smoke study. See the [annual model integration reference](docs/bundled_models/independent_inventory.md) for the optional bundled formulations, or integrate your own water-quality model.
+In each self-contained parameterization directory, `study.yaml` defines management alternatives, `evaluation.yaml` defines the scientific experiment, and `formulation.yaml` configures the selected model formulation. Costs come from the local `bmp_cost.csv`; the full example defines alternatives inline rather than repeating the common strategy inputs. The first command executes all three configured strategies. The second analyzes the verified completed runs and generates all applicable figures under `outputs/east_fork_study/report/`. The [study execution guide](docs/study_execution.md) explains both streaming and decoupled modes, retention, resume and reporting. The [East Fork guide](examples/east_fork/readme.md) explains how to reduce the example's size or use the small six-evaluation, two-strategy smoke study. See the [annual model integration reference](docs/bundled_models/independent_inventory.md) for the optional bundled formulations, or integrate your own water-quality model.
 
 To learn the core workflow without native dependencies, run the included small, synthetic [independent workflow tutorial](examples/independent/readme.md):
 

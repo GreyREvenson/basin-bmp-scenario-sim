@@ -42,6 +42,48 @@ analysis:
 
 Strategy and evaluation paths are relative to the study YAML. Each strategy and evaluation retains its own relative asset paths. Strategy names are unique portable folder names (letters, numbers, underscores and hyphens; no path separators or case-insensitive duplicates). The scientific evaluation YAML defines the shared experiment, metrics, targets and optional attributed response grids. Targets are automatically carried into the generated analysis configuration; do not repeat them in the study. Budget, cost-effectiveness and objectives are defined once in `analysis`. Confirmation of scientific comparability is required for Pareto comparisons; the orchestrator does not establish scientific comparability automatically.
 
+### Inline strategies
+
+For simple comparisons, define the common physical strategy once in `strategy_defaults` and give each alternative a name and its differing fields. The larger East Fork study uses this form:
+
+```yaml
+schema_version: 1
+workflow: streaming
+evaluation: evaluation.yaml
+strategy_defaults:
+  schema_version: 1
+  base_seed: 42
+  n_realizations: 100
+  cost_table: bmp_cost.csv
+  parcel_source:
+    path: parcels.gpkg
+    domain_path: domain.gpkg
+    downstream_table: parcel_down
+    weight_table: input_selection_weight
+    default_eligible_cps: selected_practices
+strategies:
+  - name: mixed_100
+    max_placements: 100
+    practices: [340, 329, 590]
+  - name: mixed_300
+    max_placements: 300
+    practices: [340, 329, 590]
+  - name: cover_300
+    max_placements: 300
+    practices: [340]
+```
+
+Inline fields replace entire corresponding default fields (no recursive merge). Integer practice codes mean relative weight 1; supply ordinary practice mappings for other weights or design families. `default_eligible_cps: selected_practices` is an explicit uniform eligibility assumption for inline strategies, not a field-verified eligibility model. Use actual eligibility for substantive applications. Relative paths in inline strategies resolve against the study YAML. A file-backed entry uses only `name` and `strategy` and does not inherit defaults; either form can be used in a study. The runner saves expanded inline configurations in `strategy_configs/` with absolute input paths and verifies their contents on resume and reporting. See [physical strategies and cost tables](standalone_generation.md).
+
+### Configuration roles and terminology
+
+- `study.yaml`: alternatives, implementation defaults, execution and decision-analysis settings.
+- `evaluation.yaml`: scientific evaluator, uncertainty experiment, response metrics and targets.
+- `formulation.yaml`: the bundled scientific model formulation and its parameterization. `input_files.model_config` references this file; its scientific dependencies are discovered automatically.
+- Optional strategy YAMLs: reusable physical implementation definitions.
+
+A **model formulation** is a particular representation of environmental processes (for example statistical load generation or PLET/RUSLE). A **parameterization** specifies its coefficients, distributions and data. A scientific evaluation is one execution of that formulation and parameterization for a physical inventory and sampled conditions. The framework does not require every evaluator to use a formulation YAML; external evaluators have their own input contracts. This terminology distinguishes structural uncertainty from parameter uncertainty without changing the existing model-independent APIs.
+
 ### Execution options
 
 The default workflow is `streaming`. `streaming` accepts the existing retention options `retention` (compact by default), `workers`, `batch_size`, `quantile_sample_size`, `spatial`, `detail_ids`, and `retain_metrics`. Each strategy runs sequentially, with scientific evaluation parallelized within each strategy. `--workers` overrides the configured worker count; this is an execution setting, not a change to the scientific experiment. `--resume` verifies the original study plan and inputs, skips verified completed strategies and resumes partial streaming checkpoints. If a strategy failed before its checkpoint existed, use a fresh study directory rather than overwriting incomplete files. Run only one process against a given study directory at a time.
@@ -58,6 +100,7 @@ outputs/study/
   study_plan.json
   study_manifest.json
   analysis.yaml
+  strategy_configs/    # generated only for inline strategies
   runs/
     strategy_A/          # streaming database and summary, or inventories/ + evaluation/
     strategy_B/

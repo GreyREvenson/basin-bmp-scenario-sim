@@ -8,7 +8,7 @@ The four primary East Fork model configurations integrate mass-based AFO loading
 | Mass-based PLET, Option A | `plet_rusle/{deterministic,stochastic}/animal_operations.gpkg` | `afo_operations`, `afo_animals`, `afo_manure_fields`, `afo_manure_management` |
 | Mass-based statistical, Option A | `statistical/{deterministic,stochastic}/animal_operations.gpkg` | `afo_operations`, `afo_animals`, `afo_manure_fields`, `afo_manure_management`, `afo_field_eligibility`, `afo_hydrology` |
 
-Fixed input sets use the original median field count and fixed reference mean excretion coefficients; stochastic input sets retain the original count distribution and reference excretion variability. Each primary model directory contains its own `excretion_factors.csv`, selected explicitly by its `model.yaml` and declared in `study/evaluation.yaml`. The table matches that directory’s deterministic or stochastic parameterization.
+Fixed input sets use the original median field count and fixed reference mean excretion coefficients; stochastic input sets retain the original count distribution and reference excretion variability. Each primary model directory contains its own `excretion_factors.csv`, selected explicitly by its `formulation.yaml` and automatically discovered by the evaluation runner. The table matches that directory’s deterministic or stochastic parameterization.
 
 ## Common input columns
 

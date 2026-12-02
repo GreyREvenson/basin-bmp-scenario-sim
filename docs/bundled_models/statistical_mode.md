@@ -83,7 +83,7 @@ receiving fields additionally require `afo_hydrology.annual_runoff_mm` and
 `manure_loading.reference_runoff_mm` must be positive. The configured
 `manure_loading.surface_pathway` (default `surface`) must match an active
 statistical pathway, and the baseline must exclude the modeled manure/
-feedlot loads. The [primary statistical example](../../examples/east_fork/statistical/deterministic/model.yaml)
+feedlot loads. The [primary statistical example](../../examples/east_fork/statistical/deterministic/formulation.yaml)
 sets this key explicitly and supplies matching background pathway fractions.
 See [Mass-based AFO loading](afo_mass_based.md)
 for inputs, hierarchy and equations. The `concentration_increment`

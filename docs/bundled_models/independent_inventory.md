@@ -12,18 +12,14 @@ An inventory without a complete-landscape fingerprint may cover only a subset of
 
 ## Evaluation configuration
 
-This illustrative configuration assumes that `model.yaml` is a validated annual model YAML, that its referenced input files are as listed below, that its pollutants are TN, TP and TSS, and that it has outlet ID `O1`. Replace these values with the actual study files and outlet IDs. Declare **all scientific input assets** referenced by the native model YAML (including HUC inputs and AFO scientific inputs if specified). BMP cost and selection CSVs need not exist or be declared: the evaluator ignores them, parcel selection weights, native budget and execution settings, observed outlet targets/means, and AFO cost-dimension tables. Omit these unused files from `input_files`; every explicitly declared asset is still fingerprinted. The full hydrologic parcel domain and scientific parameter coverage remain required. You may declare a containing scientific input directory instead of listing each file, but keep outputs outside that directory. Scientific configuration paths are relative to the native YAML; evaluation asset paths are relative to the evaluation YAML.
+This illustrative configuration assumes that `formulation.yaml` is a validated annual model formulation and parameterization with pollutants TN, TP and TSS and outlet ID `O1`. Only the formulation YAML needs to be listed in `input_files` (the existing evaluator API key is `model_config`). The framework discovers the scientific dependencies from that YAML, including domain, parcels, outlets, BMP efficiencies, HUC inputs and AFO scientific inputs where applicable. Every discovered or explicitly declared file is fingerprinted and protected against output overlap. Scientific paths are relative to the formulation YAML; evaluation asset paths are relative to the evaluation YAML. BMP cost and selection files, native budget and execution settings and AFO cost-dimension tables are not needed for fixed-inventory evaluation. Custom evaluator factories still declare their own scientific dependencies. The full hydrologic domain and scientific parameter coverage remain required.
 
 ```yaml
 schema_version: 1
 evaluation_base_seed: 901
 factory: basin_bmp_sim.interfaces.annual_inventory_evaluator:create_evaluator
 input_files:
-  model_config: model.yaml
-  domain: domain.gpkg
-  parcels: parcels.gpkg
-  outlets: outlets.gpkg
-  efficiencies: bmp_efficiency.csv
+  model_config: formulation.yaml
 metrics:
   - name: TN_export
     unit: kg/yr
@@ -56,7 +52,7 @@ The adapter emits a metric named `<pollutant>_export` for **each** configured po
 
 For a single-model study, use the [two-command study interface](../study_execution.md). To evaluate identical retained inventories across multiple scientific formulations, follow [advanced commands](../advanced_commands.md#reuse-identical-inventories).
 
-Use the same metrics, evaluation seed and experiment design in both evaluation YAMLs when planning a matched structural comparison. Change the model YAML and its declared scientific assets as needed. A seed alone does not establish matched physical forcing between different formulations.
+Use the same metrics, evaluation seed and experiment design in both evaluation YAMLs when planning a matched structural comparison. Change the referenced formulation YAML as needed. Its scientific assets are discovered automatically. A seed alone does not establish matched physical forcing between different formulations.
 
 ## Scientific response and uncertainty
 
@@ -97,7 +93,7 @@ The coupled sequence and its numerical regression fixtures are unchanged. The in
 
 ## Animal feeding operations and feedlot practices
 
-AFOs can be included in fixed-inventory evaluation with the same scientific assumptions and input tables as in the coupled models: [concentration increments](animal_feeding_operations.md) with PLET, or [mass-based manure export](afo_mass_based.md) with PLET/RUSLE or statistical load generation. Declare the AFO GeoPackage and any custom excretion reference file among `input_files`. Each evaluation samples the native animal inventories, manure allocation and other uncertain inputs once for its baseline. Feedlot and field loads remain separate; ordinary field BMPs do not automatically remove the direct feedlot source. Where configured for the mass-based method, feedlot manure recovery may increase receiving-field nutrient export; those changes are included at the receiving parcels' outlets, with their own delivery factors. No recovery effect is inferred merely from the practice code.
+AFOs can be included in fixed-inventory evaluation with the same scientific assumptions and input tables as in the coupled models: [concentration increments](animal_feeding_operations.md) with PLET, or [mass-based manure export](afo_mass_based.md) with PLET/RUSLE or statistical load generation. The AFO GeoPackage and any custom excretion reference file are discovered from the formulation YAML. Each evaluation samples the native animal inventories, manure allocation and other uncertain inputs once for its baseline. Feedlot and field loads remain separate; ordinary field BMPs do not automatically remove the direct feedlot source. Where configured for the mass-based method, feedlot manure recovery may increase receiving-field nutrient export; those changes are included at the receiving parcels' outlets, with their own delivery factors. No recovery effect is inferred merely from the practice code.
 
 When the model YAML defines `feedlot_bmp_cps`, the evaluation YAML must explicitly declare the same set of integer codes. For example, for a model with `feedlot_bmp_cps: [313]`:
 

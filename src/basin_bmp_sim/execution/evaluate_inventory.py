@@ -23,7 +23,7 @@ from basin_bmp_sim.common.json_io import decode_json, write_json
 from basin_bmp_sim.common.paths import replace_with_windows_retry, validate_output_paths
 from basin_bmp_sim.execution.input_provenance import (
     _file_content_sha256, _files_for_path, _require_stable_database,
-    scientific_software_manifest, external_factory_source, sqlite_companions,
+    scientific_software_manifest, external_factory_source, sqlite_companions, evaluation_input_paths,
 )
 from basin_bmp_sim.common.validation import fields, integer, text
 from basin_bmp_sim.execution.inventory_artifacts import inventory_source
@@ -54,8 +54,8 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
     """Run a trusted evaluator factory per parameter set, then evaluate in ID order.
 
     The factory receives (parameters, input_files) and returns a callable
-    (inventory, rng). Only explicitly declared assets and discoverable factory
-    source are fingerprinted; plugins must declare other scientific dependencies.
+    (inventory, rng). The bundled formulation discovers its file dependencies; external plugins
+    must explicitly declare their scientific dependencies.
     """
     source = Path(config_path).resolve(strict=True)
     raw = source.read_bytes()
@@ -76,8 +76,7 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
     targets = parse_targets(config.get("targets", []), metrics)
     trajectory_config = trajectories.parse_trajectory(config.get("trajectory"), metrics, targets)
     trajectory_state = {}
-    assets = {text(k, "asset label"): (source.parent / text(v, "asset path")).resolve(strict=True)
-              for k, v in inputs.items()}
+    assets = evaluation_input_paths(config, source.parent)
     root, out = Path(inventory_dir).resolve(strict=True), Path(output_dir).resolve()
     # Check the output before loading any executable user model.
     protected = [source, root, Path(__file__).resolve().parents[1], *assets.values(),
@@ -95,6 +94,8 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
     draws = {o: draw_parameter_set(experiment, seed, o) if experiment else {}
              for o in range(1, parameter_sets + 1)}
     asset_snapshot = _snapshot_assets(assets)
+    if evaluation_input_paths(config, source.parent) != assets:
+        raise ValueError("Scientific input references changed during preparation")
     module, name = factory_name.split(":")
     factory_source = external_factory_source(factory_name)
     validate_output_paths([out], [factory_source, *(Path(f["path"]) for rows in asset_snapshot.values() for f in rows)])
@@ -171,6 +172,7 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
     summary_hash = _file_content_sha256(out / "summary.json")
     if (inventory_source(root) != (n, hashes, inventory_manifest_hash)
             or _file_content_sha256(source) != _digest(raw)
+            or evaluation_input_paths(config, source.parent) != assets
             or _snapshot_assets(assets) != asset_snapshot
             or scientific_software_manifest(factory_name) != software):
         raise ValueError("Evaluation inputs or software changed during execution")

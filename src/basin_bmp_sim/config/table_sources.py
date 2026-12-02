@@ -36,7 +36,7 @@ from basin_bmp_sim.common.io import (
 )
 from basin_bmp_sim.common.utils import ci_get, normalize_columns, normalize_pollutant_label
 from basin_bmp_sim.common.distributions import statistic_columns, stats_from_row
-from basin_bmp_sim.domain.statistics_validation import require_columns, validate_unique_rows
+from basin_bmp_sim.domain.statistics_validation import require_columns, validate_unique_rows, normalize_cps_column as _normalize_cps_column
 from basin_bmp_sim.domain.parameter_validation import validate_numeric_columns_in_domain
 from basin_bmp_sim.config.schema import (
     INPUT_SCHEMA_TABLE,
@@ -156,25 +156,6 @@ def _validate_explicit_references(
     if unknown:
         raise ValueError(f"{label} references unknown identifiers: {unknown[:10]}")
 
-
-def _normalize_cps_column(df: pd.DataFrame, label: str) -> pd.DataFrame:
-    """Normalize a CPS column and reject booleans, fractions, and non-finite codes."""
-    if COL_CPS not in df.columns:
-        return df
-    out = df.copy()
-    normalized: List[int] = []
-    for index, value in out[COL_CPS].items():
-        if isinstance(value, (bool, np.bool_)):
-            raise ValueError(f"{label} row {index} cps must be a finite integer, not a boolean")
-        try:
-            numeric = float(value)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(f"{label} row {index} cps={value!r} must be a finite integer") from exc
-        if not np.isfinite(numeric) or not numeric.is_integer():
-            raise ValueError(f"{label} row {index} cps={value!r} must be a finite integer")
-        normalized.append(int(numeric))
-    out[COL_CPS] = normalized
-    return out
 
 
 def _sort_input_table(df: pd.DataFrame, keys: Sequence[str]) -> pd.DataFrame:

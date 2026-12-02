@@ -197,3 +197,38 @@ def scientific_software_manifest(external_factory: str | None = None) -> dict[st
             "python": platform.python_version(), "implementation": platform.python_implementation(),
             "platform": platform.system(), "machine": platform.machine(),
             "external_factory_source": external}
+
+
+ANNUAL_EVALUATOR = "basin_bmp_sim.interfaces.annual_inventory_evaluator:create_evaluator"
+
+def evaluation_input_paths(config, base):
+    """Resolve explicit assets and discover the bundled formulation's dependencies.
+
+    External evaluators still declare their assets explicitly. Do not import a
+    user factory merely to discover files. The formulation YAML itself is always
+    fingerprinted along with the discovered files.
+    """
+    from basin_bmp_sim.common.validation import text
+    inputs = config.get('input_files', {})
+    if not isinstance(inputs, dict):
+        raise ValueError('input_files must be a mapping')
+    assets = {text(k, 'asset label'): (base / text(v, 'asset path')).resolve(strict=True)
+              for k, v in inputs.items()}
+    if config['factory'] == ANNUAL_EVALUATOR:
+        from basin_bmp_sim.config.settings import scientific_config
+        if 'model_config' not in assets:
+            raise ValueError('Annual evaluator requires input_files.model_config (formulation YAML)')
+        source = assets['model_config']
+        cfg = scientific_config(read_config(source))
+        for label, path in scientific_input_references(cfg, source.parent):
+            if label == 'bundled_afo_excretion_factors':
+                continue  # covered by the software fingerprint
+            path = path.resolve(strict=True)
+            if any(path == a or (a.is_dir() and path.is_relative_to(a)) for a in assets.values()):
+                continue
+            # Avoid overwriting an explicitly declared asset with the same label.
+            key = label if label not in assets else 'discovered:' + label
+            if key in assets:
+                raise ValueError(f'Conflicting scientific input label {key}')
+            assets[key] = path
+    return assets

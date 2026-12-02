@@ -142,11 +142,11 @@ def evaluate_annual_inventory(cfg, shared, inventory, rng, logger, *, feedlot_pr
 
 
 def create_evaluator(parameters, input_files):
-    """Prepare the optional native model using declared assets only.
+    """Prepare the optional native model formulation using resolved assets.
 
-    ``input_files.model_config`` is the scientific YAML. Every file/directory
-    referenced by it must be declared as an evaluation asset so the core runner
-    can fingerprint it and protect it against output-path collisions.
+    ``input_files.model_config`` is the formulation YAML. The file-based runners
+    discover its scientific assets, fingerprint them and pass resolved paths.
+    Direct API callers must pass the resolved scientific assets themselves.
     """
     fields(parameters, set(), {'bmp_fail_rate', 'bmp_fail_reduction', 'feedlot_practice_codes'}, 'annual evaluator parameters')
     if 'model_config' not in input_files:

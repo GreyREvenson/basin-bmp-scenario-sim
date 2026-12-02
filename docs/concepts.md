@@ -8,6 +8,11 @@ The original and intended application is watershed water-quality management. A p
 
 The same experiment applies to other environmental management problems when individual interventions can be described as physical inventories, and a suitable scientific evaluator can predict the outcomes of interest. For example, a model could evaluate peak discharge, recharge or habitat instead of nutrient export. Model agnosticism is a property of the independent interface, not a claim that the framework supplies every scientific process model.
 
+
+## Model formulations and parameterizations
+
+A model formulation is a particular mathematical representation of the environmental processes (e.g., the statistical and PLET/RUSLE water-quality formulations). A parameterization supplies that formulation with scientific coefficients, distributions and input datasets. A scientific realization is one execution of the selected formulation and parameterization under specified or sampled conditions. Comparing compatible formulations investigates structural uncertainty; perturbing coefficients within one formulation investigates parameter uncertainty. Neither is the same as variability in physical BMP implementation. See [study configuration](study_execution.md#configuration-roles-and-terminology) for the input files that express these distinctions.
+
 ## The experimental unit
 
 An **implementation strategy** defines the landscape, eligible parcel/practice pairs, their selection weights, physical design assumptions, and stopping constraints. A **BMP realization** (or physical inventory) is one ordered collection of individual implementations drawn from that strategy. It includes host IDs, practice IDs, treatment fractions, physical designs and, if specified, realized costs. A **scientific evaluator** predicts numerical environmental responses given that inventory and its own inputs. An **ensemble** collects inventories and optionally their evaluated outcomes.

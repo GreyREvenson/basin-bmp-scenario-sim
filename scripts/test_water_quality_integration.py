@@ -25,10 +25,10 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / 'examples/east_fork'
 LOGGER = logging.getLogger(__name__)
 
-CASES = [(f'{formulation}/{mode}/model.yaml', feedlot, False)
+CASES = [(f'{formulation}/{mode}/formulation.yaml', feedlot, False)
          for formulation in ('statistical', 'plet_rusle')
          for mode in ('deterministic', 'stochastic')
-         for feedlot in (False, True)] + [('plet_rusle/deterministic/model.yaml', True, True)]
+         for feedlot in (False, True)] + [('plet_rusle/deterministic/formulation.yaml', True, True)]
 
 
 def _config(name, concentration=False):
@@ -52,7 +52,7 @@ def inventories(tmp_path_factory):
     from basin_bmp_sim.execution.generate_inventory import generate_inventories
     import json
     root = tmp_path_factory.mktemp('physical_inventories')
-    generate_inventories(ROOT / 'examples/east_fork/statistical/deterministic/study/strategies/cover_20.yaml', root)
+    generate_inventories(ROOT / 'examples/east_fork/statistical/deterministic/strategies/cover_20.yaml', root)
     result = {False: json.loads((root / 'inventory_1.json').read_text(encoding='utf-8'))}
     for afo, cps in [(True, 313)]:
         result[afo] = StandaloneStrategy({
@@ -96,7 +96,7 @@ def test_end_to_end_water_quality_tutorial(tmp_path):
     from basin_bmp_sim.execution.stream_inventory import stream_ensemble, iter_retained_evaluations
     from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
 
-    example = ROOT / 'examples/east_fork/statistical/deterministic/study'
+    example = ROOT / 'examples/east_fork/statistical/deterministic'
     inv, ev, stream, limited = [tmp_path / name for name in ('inv', 'ev', 'stream', 'limited')]
     generate_inventories(example / 'strategies/cover_20.yaml', inv, gis_tables=True)
     evaluate_ensemble(example / 'evaluation.yaml', inv, ev)

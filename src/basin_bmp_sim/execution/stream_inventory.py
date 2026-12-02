@@ -29,7 +29,7 @@ from basin_bmp_sim.execution.evaluate_inventory import _snapshot_assets
 from basin_bmp_sim.execution.analyze_inventory import _objective
 from basin_bmp_sim.execution.generate_inventory import _source_hash
 from basin_bmp_sim.execution.input_provenance import (
-    _file_content_sha256, _require_stable_database, external_factory_source, scientific_software_manifest, sqlite_companions,
+    _file_content_sha256, _require_stable_database, external_factory_source, scientific_software_manifest, sqlite_companions, evaluation_input_paths,
 )
 from basin_bmp_sim.interfaces.inventory_evaluation import (
     EVALUATION_SCHEMA_VERSION, EVALUATION_SEED_POLICY, evaluate_inventory, parse_metrics, validate_evaluator_metrics,
@@ -37,7 +37,7 @@ from basin_bmp_sim.interfaces.inventory_evaluation import (
 from basin_bmp_sim.interfaces.uncertainty import (
     EXPERIMENT_SEED_POLICY, draw_parameter_set, experiment_evaluation_seed, parse_experiment,
 )
-from basin_bmp_sim.scenarios.parcel_source import parcel_source_path, domain_source_path, resolve_parcel_source
+from basin_bmp_sim.scenarios.strategy_inputs import absolute_strategy_paths, strategy_sources, resolve_strategy
 from basin_bmp_sim.scenarios.standalone import StandaloneStrategy, SEED_POLICY
 
 
@@ -173,15 +173,17 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
     if not isinstance(parameters, dict) or not isinstance(inputs, dict):
         raise ValueError('parameters and input_files must be mappings')
     experiment = parse_experiment(config['experiment'], parameters) if 'experiment' in config else None
-    assets = {text(k, 'asset label'): (evaluation.parent / text(v, 'asset path')).resolve(strict=True) for k,v in inputs.items()}
-    package, domain = parcel_source_path(raw_strategy, source.parent), domain_source_path(raw_strategy, source.parent)
-    landscape_sources = [p for p in (package, domain) if p is not None]
+    assets = evaluation_input_paths(config, evaluation.parent)
+    landscape_sources = strategy_sources(raw_strategy, source.parent)
     out = Path(output_dir).resolve()
     validate_output_paths([out], [source, evaluation, Path(__file__).resolve().parents[1],
                                  external_factory_source(factory), *assets.values(), *landscape_sources,
                                  *(p for x in [*assets.values(), *landscape_sources] for p in sqlite_companions(x))])
 
     def snapshot():
+        if (evaluation_input_paths(config, evaluation.parent) != assets
+                or strategy_sources(raw_strategy, source.parent) != landscape_sources):
+            raise ValueError('Input references changed during execution')
         return {'strategy': _file_content_sha256(source), 'evaluation': _file_content_sha256(evaluation),
                 'landscape_sources': {str(p): _source_hash(p) for p in landscape_sources},
                 'assets': _snapshot_assets(assets), 'software': scientific_software_manifest(factory)}
@@ -190,7 +192,10 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
     if provenance['strategy'] != strategy_hash or provenance['evaluation'] != evaluation_hash:
         raise ValueError('Configuration changed during preparation')
     validate_output_paths([out], [Path(f['path']) for rows in provenance['assets'].values() for f in rows])
-    resolved = resolve_parcel_source(raw_strategy, source.parent)
+    absolute = absolute_strategy_paths(raw_strategy, source.parent)
+    if strategy_sources(absolute, source.parent) != landscape_sources:
+        raise ValueError("Strategy input paths changed during preparation")
+    resolved = resolve_strategy(absolute, source.parent)
     strategy = StandaloneStrategy(resolved)
     ids = experiment.inventory_ids if experiment and experiment.inventory_ids is not None else range(1, strategy.n_realizations+1)
     if max(ids) > strategy.n_realizations:

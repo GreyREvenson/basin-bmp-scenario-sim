@@ -1,20 +1,12 @@
-# Fixed scientific inputs; physical implementation may still vary.
+# Shared scientific uncertainty experiment for this model formulation.
 schema_version: 1
 evaluation_base_seed: 901
 factory: basin_bmp_sim.interfaces.annual_inventory_evaluator:create_evaluator
 input_files:
-  model_config: ../model.yaml
-  domain: ../domain.gpkg
-  parcels: ../parcels.gpkg
-  outlets: ../outlets.gpkg
-  efficiency: ../bmp_efficiency.csv
-  animal_operations: ../animal_operations.gpkg
-  excretion_factors: ../excretion_factors.csv
+  model_config: formulation.yaml
 parameters:
   feedlot_practice_codes:
   - 313
-  bmp_fail_reduction: 0.0
-  bmp_fail_rate: 0.0
 metrics:
 - name: TN_export
   unit: kg/yr
@@ -40,10 +32,6 @@ metrics:
 experiment:
   parameter_sets: 1
   replicates: 1
-  inventory_ids:
-  - 1
-  - 2
-  - 3
 targets:
 - name: nitrogen_reduction
   metric: TN_export

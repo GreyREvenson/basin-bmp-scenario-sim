@@ -30,7 +30,7 @@ To evaluate the deterministic recharge configuration against those same physical
 basin-bmp-evaluate examples/independent/evaluation.yaml outputs/manual/inventories outputs/manual/evaluation
 ```
 
-The crossed experiment gives 144 evaluations and the fixed scientific configuration gives 12. A water-quality structural comparison works similarly: generate inventories once from a compatible clipped landscape, then evaluate them with each model's evaluation YAML, for example `examples/east_fork/statistical/deterministic/study/evaluation.yaml` and `examples/east_fork/plet_rusle/deterministic/study/evaluation.yaml`. Use equivalent metric definitions, evaluation seeds, parameter sets, inventory IDs and repetitions if attempting a matched comparison; identical seeds alone do not establish common forcing across models. Adjust the evaluation design to match before comparing. See [scientific compatibility](bundled_models/independent_inventory.md).
+The crossed experiment gives 144 evaluations and the fixed scientific configuration gives 12. A water-quality structural comparison works similarly: generate inventories once from a compatible clipped landscape, then evaluate them with each formulation's evaluation YAML, for example `examples/east_fork/statistical/deterministic/evaluation.yaml` and `examples/east_fork/plet_rusle/deterministic/evaluation.yaml`. Use equivalent metric definitions, evaluation seeds, parameter sets, inventory IDs and repetitions if attempting a matched comparison; identical seeds alone do not establish common forcing across models. Adjust the evaluation design to match before comparing. See [scientific compatibility](bundled_models/independent_inventory.md).
 
 ## Streaming execution
 
@@ -40,10 +40,10 @@ For `workflow: streaming`, `basin-bmp-run` invokes `basin-bmp-stream` once per s
 basin-bmp-stream examples/independent/strategy.yaml examples/independent/experiment.yaml outputs/manual/stream --retention summary --workers 2 --quantile-sample-size 144 --budget-usd 1500 --cost-effectiveness recharge_volume basin increase
 ```
 
-The full East Fork stochastic study runs three separate streaming commands, using the same evaluation YAML and the three strategy YAMLs in its `study/strategies/` directory. For example, its first strategy can be run manually with:
+The full East Fork stochastic study defines three inline strategies sharing one evaluation YAML. The study runner expands each inline definition to `strategy_configs/<name>.yaml` in its output directory, with absolute source paths and the original parameter choices. Use the expanded strategy file from a prepared/completed study for individual execution, or write a standalone strategy YAML with the same defaults and overrides (see [study execution](study_execution.md#inline-strategies)). For example, after the study in the README has run, repeat its first strategy manually with:
 
 ```bash
-basin-bmp-stream examples/east_fork/statistical/stochastic/study/strategies/mixed_100.yaml examples/east_fork/statistical/stochastic/study/evaluation.yaml outputs/manual/mixed_100 --retention summary --workers 2 --batch-size 8 --quantile-sample-size 1000 --budget-usd 600000 --cost-effectiveness TN_export 1 decrease
+basin-bmp-stream outputs/east_fork_study/strategy_configs/mixed_100.yaml examples/east_fork/statistical/stochastic/evaluation.yaml outputs/manual/mixed_100 --retention summary --workers 2 --batch-size 8 --quantile-sample-size 1000 --budget-usd 600000 --cost-effectiveness TN_export 1 decrease
 ```
 
 The study settings correspond to the lower-level flags:
@@ -110,8 +110,8 @@ These switches correspond to `plots.kinds`, `plots.metric`, and `plots.location`
 The sequential feedback-dependent annual BMI model is not a decomposition of independent study execution. If needed, run its native YAML directly:
 
 ```bash
-basin-bmp-sim examples/east_fork/statistical/deterministic/model.yaml --outputs outputs/native_statistical
-basin-bmp-sim examples/east_fork/plet_rusle/stochastic/model.yaml --outputs outputs/native_plet
+basin-bmp-sim examples/east_fork/statistical/deterministic/formulation.yaml --outputs outputs/native_statistical
+basin-bmp-sim examples/east_fork/plet_rusle/stochastic/formulation.yaml --outputs outputs/native_plet
 ```
 
 The native workflow generates its own scientific tables, sequential trajectories and original graphs. Consult [native configuration](bundled_models/configuration.md), [native output reference](bundled_models/input_output_reference.md) and [external backend coupling](bundled_models/backend_bmi.md).

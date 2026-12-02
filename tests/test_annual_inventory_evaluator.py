@@ -1,6 +1,7 @@
 """Fixed inventories evaluated by both bundled annual scientific formulations."""
 import copy
 import logging
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -122,14 +123,15 @@ def test_both_annual_factories_through_ensemble_runner(inputs, tmp_path):
         evaluation.write_text(yaml.safe_dump({
             'schema_version': 1, 'evaluation_base_seed': 123,
             'factory': 'basin_bmp_sim.interfaces.annual_inventory_evaluator:create_evaluator',
-            'input_files': {'model_config': str(model_path),
-                            **{key: cfg[key] for key in ('domain', 'parcels', 'outlets', 'bmp_efficiency')}},
+            'input_files': {'model_config': str(model_path)},
             'metrics': [{'name': 'TN_export', 'unit': 'kg/yr', 'spatial_support': 'outlet',
                          'location_ids': ['A'], 'temporal_support': 'annual', 'paired_baseline': True}],
         }), encoding='utf-8')
         out = tmp_path / f'out_{mode}'
         manifest = evaluate_ensemble(evaluation, inventory_dir, out)
-        assert json.loads(manifest.read_text())['status'] == 'complete'
+        metadata = json.loads(manifest.read_text())
+        assert metadata['status'] == 'complete'
+        assert set(metadata['input_files']) == {'model_config', 'domain', 'parcels', 'outlets', 'bmp_efficiency'}
         result = json.loads((out / 'evaluation_1.json').read_text())
         tn = result['values']['TN_export']['A']
         assert 0 < tn['scenario'] < tn['baseline']
@@ -215,7 +217,7 @@ def test_afo_factory_through_ensemble_runner(inputs, tmp_path):
     evaluation.write_text(yaml.safe_dump({
         'schema_version': 1, 'evaluation_base_seed': 123,
         'factory': 'basin_bmp_sim.interfaces.annual_inventory_evaluator:create_evaluator',
-        'input_files': assets, 'parameters': {'feedlot_practice_codes': [340]},
+        'input_files': {'model_config': str(model)}, 'parameters': {'feedlot_practice_codes': [340]},
         'metrics': [{'name': f'{p}_export', 'unit': 'kg/yr', 'spatial_support': 'outlet',
                      'location_ids': ['A'], 'temporal_support': 'annual', 'paired_baseline': True}
                     for p in cfg['pollutants']],
@@ -225,4 +227,16 @@ def test_afo_factory_through_ensemble_runner(inputs, tmp_path):
     assert json.loads(manifest.read_text())['status'] == 'complete'
     result = json.loads((out / 'evaluation_1.json').read_text())
     assert result['total_cost_usd'] == 123.
+    assert 'animal_operations' in json.loads(manifest.read_text())['input_files']
+    from basin_bmp_sim.execution.stream_inventory import stream_ensemble, iter_retained_evaluations
+    stream = tmp_path / 'stream'
+    stream_ensemble(strategy, evaluation, stream, retention='detailed')
+    assert list(iter_retained_evaluations(stream)) == [result]
+    with pytest.raises(ValueError, match='overlap'):
+        stream_ensemble(strategy, evaluation, cfg['bmp_efficiency'])
+    efficiency = Path(cfg['bmp_efficiency'])
+    efficiency.write_bytes(efficiency.read_bytes() + b'\n')
+    with pytest.raises(ValueError, match='differ'):
+        stream_ensemble(strategy, evaluation, stream, retention='detailed', resume=True)
+
     assert result['values']['TN_export']['A']['baseline'] > 0

@@ -38,7 +38,7 @@ The repository also has `tests_cfg/` for configuration/integration tests;
 run an optional real-config smoke test with:
 
 ```bash
-python -m pytest tests_cfg/test_user_config_integration.py --model-config examples/east_fork/plet_rusle/deterministic/model.yaml
+python -m pytest tests_cfg/test_user_config_integration.py --model-config examples/east_fork/plet_rusle/deterministic/formulation.yaml
 ```
 
 For real spawned-process tests set `BASIN_BMP_BMI_SPAWN_SELECTION` to a

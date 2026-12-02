@@ -62,6 +62,8 @@ with closing(sqlite3.connect(root / 'landscape.gpkg')) as db:
                      "INSERT INTO parcels VALUES ('a', 2, 100);")
     db.commit()
 cfg.pop('parcels')
+(root / 'cost.csv').write_text('cps,unit,value\\n8001,USD/project,5\\n')
+cfg['cost_table'] = 'cost.csv'
 cfg['parcel_source'] = {'path': 'landscape.gpkg', 'default_eligible_cps': [8001]}
 s.write_text(yaml.safe_dump(cfg))
 generate_inventories(s, root / 'inventories', gis_tables=True)

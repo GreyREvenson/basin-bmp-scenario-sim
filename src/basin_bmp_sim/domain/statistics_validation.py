@@ -1,10 +1,11 @@
 """Shared statistical input validation, independent of file ingestion."""
 
 from __future__ import annotations
-from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 from basin_bmp_sim.common.distributions import stats_from_row
+from basin_bmp_sim.domain.constants import COL_CPS
 from basin_bmp_sim.common.utils import is_nonblank
 from basin_bmp_sim.domain.parameter_validation import (
     validate_physical_distribution_rows,
@@ -256,3 +257,23 @@ def validate_unique_rows(df: pd.DataFrame, keys: Sequence[str], label: str) -> N
     if duplicate.any():
         preview = df.loc[duplicate, list(keys)].head(10).to_dict(orient="records")
         raise ValueError(f"{label} contains duplicate rows for {list(keys)}: {preview}")
+
+
+def normalize_cps_column(df: pd.DataFrame, label: str) -> pd.DataFrame:
+    """Normalize a CPS column and reject booleans, fractions, and non-finite codes."""
+    if COL_CPS not in df.columns:
+        return df
+    out = df.copy()
+    normalized: List[int] = []
+    for index, value in out[COL_CPS].items():
+        if isinstance(value, (bool, np.bool_)):
+            raise ValueError(f"{label} row {index} cps must be a finite integer, not a boolean")
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{label} row {index} cps={value!r} must be a finite integer") from exc
+        if not np.isfinite(numeric) or not numeric.is_integer():
+            raise ValueError(f"{label} row {index} cps={value!r} must be a finite integer")
+        normalized.append(int(numeric))
+    out[COL_CPS] = normalized
+    return out

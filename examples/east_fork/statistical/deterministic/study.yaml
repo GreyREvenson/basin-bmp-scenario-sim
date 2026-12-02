@@ -1,4 +1,4 @@
-# Study-wide execution and reporting settings; targets are in evaluation.yaml.
+# Master study: execution, implementation alternatives and decision analysis.
 schema_version: 1
 workflow: streaming
 evaluation: evaluation.yaml

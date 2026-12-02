@@ -1,14 +1,36 @@
-# Study-wide execution and reporting settings; targets are in evaluation.yaml.
+# Master study: execution, implementation alternatives and decision analysis.
 schema_version: 1
 workflow: streaming
 evaluation: evaluation.yaml
+strategy_defaults:
+  schema_version: 1
+  base_seed: 42
+  n_realizations: 100
+  parcel_source:
+    path: parcels.gpkg
+    parcel_table: parcels
+    domain_path: domain.gpkg
+    weight_table: input_selection_weight
+    downstream_table: parcel_down
+    default_eligible_cps: selected_practices
+  cost_table: bmp_cost.csv
 strategies:
 - name: mixed_100
-  strategy: strategies/mixed_100.yaml
+  max_placements: 100
+  practices:
+  - 340
+  - 329
+  - 590
 - name: mixed_300
-  strategy: strategies/mixed_300.yaml
+  max_placements: 300
+  practices:
+  - 340
+  - 329
+  - 590
 - name: cover_300
-  strategy: strategies/cover_300.yaml
+  max_placements: 300
+  practices:
+  - 340
 streaming:
   retention: summary
   workers: 2

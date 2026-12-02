@@ -16,7 +16,8 @@ from basin_bmp_sim.common.paths import replace_with_windows_retry, validate_outp
 from basin_bmp_sim.execution.input_provenance import (
     _file_content_sha256, _require_stable_database, scientific_software_manifest, sqlite_companions,
 )
-from basin_bmp_sim.scenarios.parcel_source import parcel_source_path, resolve_parcel_source, domain_source_path
+from basin_bmp_sim.scenarios.parcel_source import parcel_source_path, domain_source_path
+from basin_bmp_sim.scenarios.strategy_inputs import absolute_strategy_paths, cost_source_path, resolve_strategy, strategy_sources
 from basin_bmp_sim.scenarios.standalone import StandaloneStrategy, SEED_POLICY
 from basin_bmp_sim.domain.inventory import INVENTORY_SCHEMA_VERSION
 
@@ -35,23 +36,31 @@ def generate_inventories(strategy_path: str | Path, output_dir: str | Path, *, g
     config = yaml.load(raw.decode("utf-8-sig"), Loader=_UniqueConfigLoader)
     package = parcel_source_path(config, source.parent)
     domain = domain_source_path(config, source.parent)
+    cost = cost_source_path(config, source.parent)
     out = Path(output_dir).resolve()
     protected = [source, Path(__file__).resolve().parents[1]]
     if package is not None:
         protected.extend((package, *sqlite_companions(package)))
     if domain is not None:
         protected.extend((domain, *sqlite_companions(domain)))
+    if cost is not None:
+        protected.append(cost)
     validate_output_paths([out], protected)
     package_hash = _source_hash(package) if package is not None else None
     domain_hash = _source_hash(domain) if domain is not None else None
+    cost_hash = _source_hash(cost) if cost is not None else None
     software = scientific_software_manifest()
-    if package is not None:
-        config = {**config, "parcel_source": {**config["parcel_source"], "path": str(package)}}
-    resolved = resolve_parcel_source(config, source.parent)
+    sources = [p for p in (package, domain, cost) if p is not None]
+    absolute = absolute_strategy_paths(config, source.parent)
+    if strategy_sources(absolute, source.parent) != sources:
+        raise ValueError("Strategy input paths changed during preparation")
+    resolved = resolve_strategy(absolute, source.parent)
     if package is not None and _source_hash(package) != package_hash:
         raise ValueError("Parcel source changed during strategy preparation")
     if domain is not None and _source_hash(domain) != domain_hash:
         raise ValueError("Domain source changed during strategy preparation")
+    if cost is not None and _source_hash(cost) != cost_hash:
+        raise ValueError("Cost table changed during strategy preparation")
     strategy = StandaloneStrategy(resolved)
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ValueError("Standalone output directory must be new or empty")
@@ -69,10 +78,13 @@ def generate_inventories(strategy_path: str | Path, output_dir: str | Path, *, g
     snapshot = out / "resolved_strategy.yaml"
     if package is not None:
         record["parcel_source"] = {"path": str(package), "sha256": package_hash}
+    if cost is not None:
+        record["cost_source"] = {"path": str(cost), "sha256": cost_hash}
+    if package is not None or cost is not None:
         snapshot_bytes = yaml.safe_dump(resolved, sort_keys=False, allow_unicode=True).encode("utf-8")
         record["resolved_strategy_sha256"] = hashlib.sha256(snapshot_bytes).hexdigest()
     write_json(manifest, record)
-    if package is not None:
+    if package is not None or cost is not None:
         with snapshot.open("xb") as stream:
             stream.write(snapshot_bytes)
     # Preserve the exact original strategy bytes for provenance.
@@ -104,9 +116,12 @@ def generate_inventories(strategy_path: str | Path, output_dir: str | Path, *, g
         raise ValueError("Parcel source changed during inventory generation")
     if domain is not None and _source_hash(domain) != domain_hash:
         raise ValueError("Domain source changed during inventory generation")
-    if _file_content_sha256(source) != record["strategy_sha256"]:
+    if (strategy_sources(config, source.parent) != sources
+            or _file_content_sha256(source) != record["strategy_sha256"]):
         raise ValueError("Strategy source changed during inventory generation")
-    if package is not None and _file_content_sha256(snapshot) != record["resolved_strategy_sha256"]:
+    if cost is not None and _source_hash(cost) != cost_hash:
+        raise ValueError("Cost table changed during inventory generation")
+    if (package is not None or cost is not None) and _file_content_sha256(snapshot) != record["resolved_strategy_sha256"]:
         raise ValueError("Resolved strategy changed during inventory generation")
     if scientific_software_manifest() != software:
         raise ValueError("Framework or software environment changed during inventory generation")

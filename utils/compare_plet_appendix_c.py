@@ -25,7 +25,7 @@ See the canonical implementation and tests in the snapshot.
 
 Usage
 -----
-python utils/compare_plet_appendix_c.py --base-config examples/east_fork/plet_rusle/deterministic/model.yaml
+python utils/compare_plet_appendix_c.py --base-config examples/east_fork/plet_rusle/deterministic/formulation.yaml
 """
 
 from __future__ import annotations

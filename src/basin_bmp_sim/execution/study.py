@@ -6,6 +6,7 @@ remain authoritative. A study has one shared scientific evaluation definition.
 from __future__ import annotations
 
 import argparse
+from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
 import re
@@ -23,12 +24,12 @@ from basin_bmp_sim.execution.analyze_inventory import _objective, analyze_strate
 from basin_bmp_sim.execution.evaluate_inventory import _snapshot_assets, evaluate_ensemble
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.execution.input_provenance import (
-    _file_content_sha256, external_factory_source, scientific_software_manifest, sqlite_companions,
+    _file_content_sha256, external_factory_source, scientific_software_manifest, sqlite_companions, evaluation_input_paths,
 )
 from basin_bmp_sim.execution.plot_inventory import KINDS, plot_report
 from basin_bmp_sim.execution.stream_inventory import _publish, _publish_bytes, stream_ensemble
 from basin_bmp_sim.interfaces.inventory_evaluation import parse_metrics
-from basin_bmp_sim.scenarios.parcel_source import domain_source_path, parcel_source_path
+from basin_bmp_sim.scenarios.strategy_inputs import absolute_strategy_paths, strategy_sources
 
 
 def _yaml(raw):
@@ -57,7 +58,7 @@ def _prepare(source, root):
     raw = source.read_bytes()
     cfg = _yaml(raw)
     fields(cfg, {'schema_version', 'evaluation', 'strategies'},
-           {'workflow', 'streaming', 'gis_tables', 'analysis', 'plots'}, 'study')
+           {'workflow', 'streaming', 'gis_tables', 'analysis', 'plots', 'strategy_defaults'}, 'study')
     if integer(cfg['schema_version'], 'study schema') != 1:
         raise ValueError('Unsupported study schema')
     workflow = cfg.get('workflow', 'streaming')
@@ -108,30 +109,55 @@ def _prepare(source, root):
                ('location' not in plots or plots['location'] in m.location_ids) for m in metrics):
         raise ValueError('Plot metric/location is not declared')
 
-    inputs = {f'evaluation:{label}': (evaluation.parent / text(value, 'input file')).resolve(strict=True)
-              for label, value in ev.get('input_files', {}).items()}
+    inputs = {f'evaluation:{label}': path for label, path in evaluation_input_paths(ev, evaluation.parent).items()}
     protected = [source, evaluation, Path(__file__).resolve().parents[1], external_factory_source(ev['factory']), *inputs.values()]
     configs = {str(evaluation): _digest(ev_raw), str(source): _digest(raw)}
+    defaults = cfg.get('strategy_defaults', {})
+    if not isinstance(defaults, dict):
+        raise ValueError('strategy_defaults must be a mapping')
     entries, rows, names = [], [], set()
     for row in list_value(cfg['strategies'], 'strategies', nonempty=True):
-        fields(row, {'name', 'strategy'}, set(), 'study strategy')
+        if not isinstance(row, dict) or 'name' not in row:
+            raise ValueError('study strategy requires a name')
         name = text(row['name'], 'strategy name')
         # Case-insensitive uniqueness for portability; names also serve as folders.
         if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*', name) or name.casefold() in names
                 or re.fullmatch(r'CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]', name, re.I)):
             raise ValueError('Invalid or duplicate study strategy name')
         names.add(name.casefold())
-        strategy = (source.parent / text(row['strategy'], 'strategy')).resolve(strict=True)
-        data = strategy.read_bytes()
-        configs[str(strategy)] = _digest(data)
-        physical = _yaml(data)
-        protected.append(strategy)
-        for path in (parcel_source_path(physical, strategy.parent), domain_source_path(physical, strategy.parent)):
-            if path is not None:
-                protected.append(path)
-                inputs[f'landscape:{name}:{path}'] = path
         rel = f'runs/{name}'
-        entry = dict(name=name, strategy=str(strategy), directory=rel)
+        if 'strategy' in row:
+            fields(row, {'name', 'strategy'}, set(), 'file-backed study strategy')
+            strategy = (source.parent / text(row['strategy'], 'strategy')).resolve(strict=True)
+            data = strategy.read_bytes()
+            configs[str(strategy)] = _digest(data)
+            physical = _yaml(data)
+            protected.append(strategy)
+            base = strategy.parent
+            entry = dict(name=name, strategy=str(strategy), directory=rel)
+        else:
+            # Explicit shallow replacement: no implicit recursive merging of
+            # distributions, eligibility tables, or feature definitions.
+            physical = deepcopy({**defaults, **{k: v for k, v in row.items() if k != 'name'}})
+            base = source.parent
+            practices = list_value(physical.get('practices'), 'practices', nonempty=True)
+            physical['practices'] = [{'cps': integer(v, 'cps', 1), 'weight': 1}
+                                     if type(v) is int else v for v in practices]
+            # Explicit opt-in shorthand for a uniform eligibility universe.
+            # Never infer eligibility from the scientific formulation.
+            parcel_source = physical.get('parcel_source', {})
+            if isinstance(parcel_source, dict) and parcel_source.get('default_eligible_cps') == 'selected_practices':
+                if any(not isinstance(p, dict) or 'cps' not in p for p in physical['practices']):
+                    raise ValueError('Inline practice requires a CPS code')
+                parcel_source['default_eligible_cps'] = [p['cps'] for p in physical['practices']]
+            physical = absolute_strategy_paths(physical, base)
+            data = yaml.safe_dump(physical, sort_keys=False, allow_unicode=True)
+            relative = f'strategy_configs/{name}.yaml'
+            entry = dict(name=name, strategy=str(_child(root, relative)), directory=rel,
+                         inline_strategy=data, inline_path=relative)
+        for path in strategy_sources(physical, base):
+            protected.append(path)
+            inputs[f'landscape:{name}:{path}'] = path
         entries.append(entry)
         rows.append(dict(name=name, stream_dir=rel) if workflow == 'streaming' else
                     dict(name=name, inventory_dir=f'{rel}/inventories', evaluation_dir=f'{rel}/evaluation'))
@@ -148,10 +174,26 @@ def _prepare(source, root):
 
 
 def _check_inputs(plan, inputs, factory):
+    evaluation = Path(plan['evaluation'])
+    ev = _yaml(evaluation.read_bytes())
+    current_assets = {f'evaluation:{label}': path for label, path in evaluation_input_paths(ev, evaluation.parent).items()}
+    for row in plan['strategies']:
+        strategy = Path(row['strategy'])
+        physical = _yaml(strategy.read_bytes())
+        for path in strategy_sources(physical, strategy.parent):
+            current_assets[f'landscape:{row["name"]}:{path}'] = path
+    if current_assets != inputs:
+        raise ValueError('Study input references changed; use a new output directory')
     if (any(_file_content_sha256(Path(p)) != digest for p, digest in plan['configuration_sha256'].items())
             or _snapshot_assets(inputs) != plan['assets']
             or scientific_software_manifest(factory) != plan['software']):
         raise ValueError('Study inputs or software changed; use a new output directory')
+
+
+def _check_inline_strategies(root, plan):
+    for row in plan['strategies']:
+        if 'inline_path' in row and _child(root, row['inline_path']).read_bytes() != row['inline_strategy'].encode('utf-8'):
+            raise ValueError('Inline strategy snapshot differs from study plan')
 
 
 def _manifest_paths(plan):
@@ -189,11 +231,18 @@ def run_study(study_path, output_dir, *, resume=False, workers=None):
         root.mkdir(parents=True, exist_ok=True)
         _publish_bytes(_child(root, 'study.yaml'), raw)
         _publish_bytes(_child(root, 'analysis.yaml'), analysis_raw)
+        for row in plan['strategies']:
+            if 'inline_path' in row:
+                path = _child(root, row['inline_path'])
+                path.parent.mkdir(parents=True, exist_ok=True)
+                _publish_bytes(path, row['inline_strategy'].encode('utf-8'))
         _publish(_child(root, 'study_plan.json'), plan)
+    _check_inline_strategies(root, plan)
     analysis = _yaml(analysis_raw)
     runs = {}
     for row in plan['strategies']:
         _check_inputs(plan, inputs, factory)
+        _check_inline_strategies(root, plan)
         path = _child(root, row['directory'])
         print(f"Study strategy: {row['name']}", flush=True)
         if workflow == 'streaming':
@@ -216,6 +265,7 @@ def run_study(study_path, output_dir, *, resume=False, workers=None):
                 raise ValueError(f'Strategy did not complete: {row["name"]}')
             runs[child] = _digest(manifest_raw)
     _check_inputs(plan, inputs, factory)
+    _check_inline_strategies(root, plan)
     if (decode_json(_child(root, 'study_plan.json').read_bytes()) != plan
             or _child(root, 'study.yaml').read_bytes() != raw
             or _child(root, 'analysis.yaml').read_bytes() != analysis_raw):
@@ -247,6 +297,7 @@ def _completed(root):
             or manifest['analysis_sha256'] != _file_content_sha256(_child(root, 'analysis.yaml'))
             or manifest['runs'] != {p: _file_content_sha256(_child(root, p)) for p in _manifest_paths(plan)}):
         raise ValueError('Expected verified complete study; study artifacts differ')
+    _check_inline_strategies(root, plan)
     return plan, manifest
 
 
@@ -255,7 +306,7 @@ def report_study(study_dir, output_dir=None):
     root = Path(study_dir).resolve(strict=True)
     plan, manifest = _completed(root)
     out = _child(root, 'report') if output_dir is None else Path(output_dir).resolve()
-    validate_output_paths([out], [_child(root, p) for p in ('runs', 'study.yaml', 'study_plan.json',
+    validate_output_paths([out], [_child(root, p) for p in ('runs', 'strategy_configs', 'study.yaml', 'study_plan.json',
                                                            'study_manifest.json', 'analysis.yaml')]
                           + [Path(__file__).resolve().parents[1]])
     if out.exists():

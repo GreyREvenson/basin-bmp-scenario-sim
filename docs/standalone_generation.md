@@ -61,6 +61,9 @@ For any practice using the wetland design family (including default CPS 656/657)
 
 Costs are optional. A practice's `cost_components` list contains additive components, each with `unit` (`usd/ha`, `usd/project`, or `usd/m` for a grassed or feature practice) and `statistics`. Use canonical statistics: `value`, `mean` + `sd` (optionally `min` + `max`), or `min` + `max` (optionally percentile keys `p1` through `p99`). Distributions and all supplied rates are validated before simulation; normal draws are truncated to the nonnegative domain. Rates are sampled independently per placement and component. Area rates use the realized cost area, length rates the realized buffer length or supplied feature length, and project rates one project. An omitted component list means **unknown cost**, exported as `null`; an explicitly empty list represents zero cost. If any implemented practice has unknown cost, the total is `null`. A budget requires defined costs for every selectable practice.
 
+
+For file-backed studies, prefer `cost_table: bmp_cost.csv` at the strategy's top level instead of embedding cost components. The file is relative to the strategy YAML (or the enclosing study for inline strategies). It uses the same component-cost schema as the bundled coupled workflow: `cps`, `cost_component`, `unit` and fixed `value` or distribution statistics such as `min,p05,p50,p95,max`. Components are additive and sampled in table row order. Supported cost units are converted to canonical USD/ha, USD/m or USD/project. Cite sources in optional metadata columns. Do not mix inline `cost_components` with `cost_table`; a practice without a matching row has unknown cost, not zero cost. The CSV is hashed before and after generation and the resolved strategy captures the normalized costs, so changing the table requires a new run. See the [East Fork study](../examples/east_fork/readme.md) for examples.
+
 A realization stops upon reaching `max_placements`, exhausting eligible pairs, or encountering the first placement whose cost would exceed the remaining budget. The rejected placement is not included and the generator does not search for a cheaper substitute. The budget is a hard cap (unlike stop-after-crossing policies in some coupled configurations). This is not a budget optimization or a target-based adaptive strategy. A realization can legitimately contain zero BMPs.
 
 ## Sub-parcel implementation features
@@ -125,19 +128,19 @@ Every realization has its own uint64 child seed derived using NumPy SeedSequence
 ```python
 from pathlib import Path
 from basin_bmp_sim.common.io import read_config
-from basin_bmp_sim.scenarios.parcel_source import resolve_parcel_source
+from basin_bmp_sim.scenarios.strategy_inputs import resolve_strategy
 from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
 from basin_bmp_sim.domain.inventory import validate_inventory
 
 path = Path("strategy.yaml").resolve()
-strategy = StandaloneStrategy(resolve_parcel_source(read_config(path), path.parent))
+strategy = StandaloneStrategy(resolve_strategy(read_config(path), path.parent))
 for realization_id, seed in enumerate(strategy.worker_seeds(), 1):
     inventory = strategy.generate(realization_id, seed)
     validate_inventory(inventory)  # also enforced by the generator
     # Pass this physical inventory to your own scientific model or export it.
 ```
 
-For file-backed strategies, prefer the CLI when provenance and source-change checks are needed. The Python resolver only loads the domain; callers using it directly must keep the database immutable and manage provenance themselves. The API validates once and creates fresh stochastic state per realization. The CLI writes one realization at a time rather than keeping the whole ensemble in memory. It currently generates serially.
+For file-backed strategies, prefer the CLI when provenance and source-change checks are needed. The Python resolver loads the domain and optional cost table; callers using it directly must keep the database immutable and manage provenance themselves. The API validates once and creates fresh stochastic state per realization. The CLI writes one realization at a time rather than keeping the whole ensemble in memory. It currently generates serially.
 
 The physical inventory format is distinct from the annual BMI coupled replay format, which carries model-specific response draws and recovery information. The coupled BMI drivers do not consume standalone inventories directly; use the [fixed-inventory annual water-quality adapter](bundled_models/independent_inventory.md) to evaluate compatible inventories (including explicitly declared feedlot practices) with the bundled scientific models. Independent scientific models can consume these inventories through the [independent evaluation interface and CLI](inventory_evaluation.md), which support arbitrary declared scalar environmental responses. Continue using coupled execution when subsequent implementation decisions need modeled feedback.
 

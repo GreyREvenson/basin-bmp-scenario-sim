@@ -64,8 +64,8 @@ Required configuration fields are `schema_version` (1), `evaluation_base_seed`
 optional `input_files` maps descriptive labels to files or directories. Optional
 `experiment` and `targets` are documented in the [uncertainty guide](uncertainty_experiments.md). Paths
 are resolved relative to the evaluation YAML (absolute paths also work). The
-factory receives resolved `Path` objects. Declare all model data, configuration,
-and additional model source files needed for provenance. Only use trusted
+factory receives resolved `Path` objects. Declare all external model formulation data, configuration,
+and additional source files needed for provenance. The bundled annual evaluator automatically discovers scientific inputs from its formulation YAML; see [its configuration guide](bundled_models/independent_inventory.md). Only use trusted
 factories: this loads and executes Python code in the current process, not a
 sandbox. The module must be installed or importable in the environment.
 

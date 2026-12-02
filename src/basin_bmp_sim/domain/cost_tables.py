@@ -1,0 +1,46 @@
+"""Shared component-cost table loading for both execution workflows."""
+from pathlib import Path
+from typing import List
+import pandas as pd
+from basin_bmp_sim.common.io import read_csv_table
+from basin_bmp_sim.common.utils import normalize_columns
+from basin_bmp_sim.domain.constants import CFG_BMP_COST, COL_CPS, COL_UNIT, COL_COST_COMPONENT
+from basin_bmp_sim.domain.statistics_validation import require_columns, validate_stats_rows, normalize_cps_column
+
+
+def load_cost_table(path, cps, logger):
+    """Read additive cost components in source order; validate shared statistics."""
+    # BMP cost tables allow more than one row per CPS. Each row represents an
+    # additive cost component (for example seed + establishment + termination).
+    # Single-row-per-CPS files remain valid: when ``cost_component`` is
+    # absent, the loader assigns the component name ``total``.
+    paths = [path] if isinstance(path, (str, Path)) else list(path)
+    frames: List[pd.DataFrame] = []
+    for p in paths:
+        logger.verbose(f"Reading {CFG_BMP_COST} from {p}")
+        frame = normalize_columns(read_csv_table(p))
+        require_columns(frame, [COL_CPS, COL_UNIT], f"{CFG_BMP_COST} ({p})", logger)
+        if COL_COST_COMPONENT not in frame.columns:
+            frame[COL_COST_COMPONENT] = "total"
+        else:
+            component = frame[COL_COST_COMPONENT].astype("string").str.strip()
+            frame[COL_COST_COMPONENT] = component.mask(component.isna() | (component == ""), "total")
+        frames.append(frame)
+
+    df = pd.concat(frames, ignore_index=True).drop_duplicates(keep="first")
+    logical_key = [COL_CPS, COL_COST_COMPONENT]
+    dup = df.duplicated(subset=logical_key, keep=False)
+    if dup.any():
+        preview = df.loc[dup, logical_key].head(10).to_dict(orient="records")
+        raise ValueError(
+            f"{CFG_BMP_COST} contains conflicting duplicate rows for logical key "
+            f"{logical_key}: {preview}"
+        )
+    df = df.reset_index(drop=True)
+    df = normalize_cps_column(df, CFG_BMP_COST)
+    validate_stats_rows(df, CFG_BMP_COST)
+    df = df[df[COL_CPS].isin(cps)].copy()
+    if df.empty:
+        logger.warning("bmp_cost has no records for specified cps; proceeding without costing")
+        return None
+    return df

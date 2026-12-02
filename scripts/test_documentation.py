@@ -12,7 +12,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 EXAMPLES = ROOT / "examples/east_fork"
-MODEL_CONFIGS = sorted(EXAMPLES.glob("*/*/model.yaml"))
+MODEL_CONFIGS = sorted(EXAMPLES.glob("*/*/formulation.yaml"))
 
 
 def test_documentation_local_links_exist():
@@ -105,7 +105,7 @@ def test_east_fork_standalone_geopackage(tmp_path):
     from basin_bmp_sim.execution.generate_inventory import generate_inventories
 
     output = tmp_path / 'gis_run'
-    path = generate_inventories(ROOT / 'examples/east_fork/statistical/deterministic/study/strategies/cover_20.yaml', output, gis_tables=True)
+    path = generate_inventories(ROOT / 'examples/east_fork/statistical/deterministic/strategies/cover_20.yaml', output, gis_tables=True)
     manifest = json.loads(path.read_text(encoding='utf-8'))
     assert manifest['status'] == 'complete' and manifest['completed_realizations'] == 12
     resolved = yaml.safe_load((output / 'resolved_strategy.yaml').read_text(encoding='utf-8'))
@@ -145,14 +145,15 @@ def test_canonical_east_fork_studies(tmp_path):
     for p in MODEL_CONFIGS:
         cfg = normalize_config(read_config(p))
         resolve_config_paths(cfg, p)
-        _, _, plan, assets, _ = _prepare(p.parent / 'study/study.yaml', (tmp_path / p.parent.parent.name / p.parent.name).resolve())
+        _, _, plan, assets, _ = _prepare(p.parent / 'study.yaml', (tmp_path / p.parent.parent.name / p.parent.name).resolve())
         assert Path(cfg['animal_operations']) in assets.values()
         assert Path(cfg['manure_loading']['excretion_factors']) in assets.values()
-        ev = yaml.safe_load((p.parent / 'study/evaluation.yaml').read_text())
+        ev = yaml.safe_load((p.parent / 'evaluation.yaml').read_text())
         assert ev['parameters']['feedlot_practice_codes'] == [313]
         if p.parent.name == 'deterministic':
             assert ev['experiment']['parameter_sets'] == ev['experiment']['replicates'] == 1
-            assert ev['parameters']['bmp_fail_rate'] == 0
+            assert cfg['bmp_fail_rate'] == 0
+            assert 'bmp_fail_rate' not in ev['parameters']
 
 
 @pytest.mark.parametrize("path", MODEL_CONFIGS, ids=lambda p: str(p.relative_to(EXAMPLES)))
@@ -166,7 +167,7 @@ def test_east_fork_parameterization_is_portable(path, tmp_path):
 
     local = tmp_path / "parameterization"
     shutil.copytree(path.parent, local)
-    model = local / "model.yaml"
+    model = local / "formulation.yaml"
     cfg = normalize_config(read_config(model))
     resolve_config_paths(cfg, model)
     validate_config(cfg)
@@ -177,9 +178,9 @@ def test_east_fork_parameterization_is_portable(path, tmp_path):
             assert asset.is_relative_to(local), key
     excretion = Path(cfg["manure_loading"]["excretion_factors"]).resolve(strict=True)
     assert excretion.is_relative_to(local)
-    _, _, plan, assets, _ = _prepare(local / "study/study.yaml", tmp_path / "output")
+    _, _, plan, assets, _ = _prepare(local / "study.yaml", tmp_path / "output")
     assert all(asset.is_relative_to(local) for asset in assets.values())
     for key in ("domain", "parcels", "outlets", "animal_operations"):
         assert assets[f"evaluation:{key}"] == Path(cfg[key])
-    assert assets["evaluation:excretion_factors"] == excretion
+    assert assets["evaluation:manure_loading.excretion_factors"] == excretion
     assert (local / "reference/BMP Efficiency References Doc 082023.pdf").is_file()
