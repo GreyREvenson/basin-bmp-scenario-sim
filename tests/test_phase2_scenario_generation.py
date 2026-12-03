@@ -16,7 +16,7 @@ import pandas as pd
 import pytest
 
 import basin_bmp_sim.execution.monte_carlo_driver as model
-from basin_bmp_sim.scenarios.generator import BMPScenario
+from basin_bmp_sim.implementation.coupled_replay import CoupledReplayRecord
 from test_architecture_result_equivalence import _compare_values
 from test_plet_end_to_end_regression import _shared_payload, _single_mass_afo_payload, _config
 
@@ -84,7 +84,7 @@ def _case(case: str, output: Path):
     return base, cfg, seed
 
 
-def _capture(monkeypatch, output: Path, case: str, scenario: BMPScenario | None = None):
+def _capture(monkeypatch, output: Path, case: str, scenario: CoupledReplayRecord | None = None):
     payload, cfg, seed = _case(case, output)
     written = {}
 
@@ -105,7 +105,7 @@ def _capture(monkeypatch, output: Path, case: str, scenario: BMPScenario | None 
             for key, rows in trajectory.items()
         },
     }
-    return results, BMPScenario.load(output / "scenario_definitions/s1.json")
+    return results, CoupledReplayRecord.load(output / "scenario_definitions/s1.json")
 
 
 @pytest.mark.parametrize("case", sorted(GOLDEN))
@@ -113,12 +113,12 @@ def test_phase2_matches_unmodified_branch_and_replays(case, tmp_path, monkeypatc
     generated, realization = _capture(monkeypatch, tmp_path / "generated", case)
     _compare_values(GOLDEN[case], generated)
     assert len(realization.placements) == len(generated["tables"]["bmps/s1.parquet"]["cps"])
-    assert realization == BMPScenario.from_dict(realization.to_dict())
+    assert realization == CoupledReplayRecord.from_dict(realization.to_dict())
 
     # Replay must not run any placement-selection or design sampling.
-    from basin_bmp_sim.scenarios import generator as generator_module
+    from basin_bmp_sim.implementation import coupled_generator as generator_module
     with monkeypatch.context() as scope:
-        scope.setattr(generator_module.StochasticScenarioGenerator, "next_placement",
+        scope.setattr(generator_module.CoupledImplementationGenerator, "next_placement",
                       lambda *args: (_ for _ in ()).throw(AssertionError("resampled placement")))
         scope.setattr(generator_module, "sample_bmp_design",
                       lambda *args: (_ for _ in ()).throw(AssertionError("resampled design")))
@@ -133,12 +133,12 @@ def test_replay_rejects_wrong_seed_and_domain(tmp_path, monkeypatch):
     import logging
     payload, cfg, seed = _case("mixed_budget", tmp_path / "another")
     ctx = ScenarioModelContext(cfg, payload, logging.getLogger("replay_test"), seed)
-    from basin_bmp_sim.scenarios.generator import StochasticScenarioGenerator
+    from basin_bmp_sim.implementation.coupled_generator import CoupledImplementationGenerator
     wrong_seed = replace(realization, seed=42)
     with pytest.raises(ValueError, match="ID/seed"):
-        StochasticScenarioGenerator(ctx, cfg, replay=wrong_seed).validate_replay(ctx, 1, seed)
+        CoupledImplementationGenerator(ctx, cfg, replay=wrong_seed).validate_replay(ctx, 1, seed)
     wrong_domain = replace(realization, parcel_ids_digest="deadbeef")
     with pytest.raises(ValueError, match="parcel IDs"):
-        StochasticScenarioGenerator(ctx, cfg, replay=wrong_domain).validate_replay(ctx, 1, seed)
+        CoupledImplementationGenerator(ctx, cfg, replay=wrong_domain).validate_replay(ctx, 1, seed)
     with pytest.raises(ValueError, match="schema version"):
-        BMPScenario.from_dict({**realization.to_dict(), "schema_version": 200})
+        CoupledReplayRecord.from_dict({**realization.to_dict(), "schema_version": 200})

@@ -51,7 +51,7 @@ def _trunc_normal(
     Parameters
     ----------
     self : Model
-        Active simulation model instance providing the RNG.
+        Sampling context providing the RNG.
     mean : float
         Mean of the underlying normal distribution.
     sd : float
@@ -147,7 +147,7 @@ def _piecewise_quantile_sample(
     Parameters
     ----------
     self : Model
-        Active simulation model instance providing the RNG.
+        Sampling context providing the RNG.
     stats : dict[str, float]
         Mapping containing percentile statistics such as ``min``, ``p50``,
         and ``max``.
@@ -217,7 +217,7 @@ def _sample_from_stats(
     Parameters
     ----------
     self : Model
-        Active simulation model instance providing the RNG.
+        Sampling context providing the RNG.
     stats : dict[str, float]
         Summary statistics for one sampled value.
     kind : str or None, optional

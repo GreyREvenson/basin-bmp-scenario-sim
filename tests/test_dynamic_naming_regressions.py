@@ -11,7 +11,7 @@ from basin_bmp_sim.domain.constants import OUTPUT_REMOVED, OUTPUT_TREATED
 from basin_bmp_sim.science.plet_state import LoadState
 from basin_bmp_sim.science.nutrients.surface_load_plet_emc import calculate_plet_pathway_load_rates
 from basin_bmp_sim.domain.parcel import _sample_load_rate
-from basin_bmp_sim.scenarios.sampling import _sample_from_stats
+from basin_bmp_sim.implementation.sampling import _sample_from_stats
 
 
 class _Logger:

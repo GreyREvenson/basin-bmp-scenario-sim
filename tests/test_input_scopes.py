@@ -16,7 +16,7 @@ from shapely.geometry import Point, box
 
 from basin_bmp_sim.config import loading as input_config
 
-from basin_bmp_sim.scenarios import sampling
+from basin_bmp_sim.implementation import sampling
 from basin_bmp_sim.config.scopes import (
     assign_parcels_to_hucs,
     load_scoped_input_tables,

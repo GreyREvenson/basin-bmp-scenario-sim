@@ -9,6 +9,7 @@ The framework was developed to help stakeholders assess the likelihood of meetin
 | Guide | Purpose |
 |---|---|
 | [Concepts and experimental design](concepts.md) | Implementation strategies, inventories, model-independent evaluation and uncertainty |
+| [Terminology and source organization](terminology.md) | Canonical scientific terms, configuration roles, Python names and compatibility |
 | [BMP inventory generation](standalone_generation.md) | Strategy schema, eligibility, physical designs, costs and export |
 | [GIS workflow](gis_workflow.md) | GeoPackage ingestion, geometry, eligibility and GIS join tables |
 | [Independent scientific evaluation](inventory_evaluation.md) | Model factory, response schema, baselines, and Python API |

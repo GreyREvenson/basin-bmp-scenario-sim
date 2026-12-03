@@ -1,4 +1,4 @@
-"""Annual statistical baseline generation with original sampling behavior."""
+"""Statistical formulation: annual baseline loads by parcel and pathway."""
 from __future__ import annotations
 from typing import Any, Dict, Tuple
 import numpy as np

@@ -51,7 +51,7 @@ parcels:
 
 ### Strategy schema
 
-Required top-level keys: `schema_version` (1), `base_seed` (integer 0 through 2^64-1), `n_realizations` (positive integer), `max_placements` (nonnegative integer), `practices`, and exactly one of `parcels` or `parcel_source`. Optional keys: `budget_usd` (nonnegative), `buffer_depth_ft` (positive, default 35), `deterministic_design` (boolean, default false), `complete_landscape` (boolean, default false; requires explicit `downstream_pid` for all parcels), and `features` (optional list of sub-parcel implementation sites). Unknown keys and duplicate YAML keys are rejected. Costs use USD; area and perimeter are in hectares and meters. All numeric quantities must be finite.
+Required top-level keys: `schema_version` (1), `base_seed` (integer 0 through 2^64-1), `n_realizations` (positive integer), `max_placements` (nonnegative integer), `practices`, and exactly one of `parcels` or `parcel_source`. Optional keys: `cost_table` (component-cost CSV path, resolved before strategy validation), `budget_usd` (nonnegative), `buffer_depth_ft` (positive, default 35), `deterministic_design` (boolean, default false), `complete_landscape` (boolean, default false; requires explicit `downstream_pid` for all parcels), and `features` (optional list of sub-parcel implementation sites). Unknown keys and duplicate YAML keys are rejected. Costs use USD; area and perimeter are in hectares and meters. All numeric quantities must be finite.
 
 Each practice specifies a unique positive integer `cps`, nonnegative relative `weight`, and optional `cost_components` and `design_family`. Each parcel specifies a unique `pid` (string or integer, normalized to string), positive `area_ha` and `perim_m`, nonnegative relative `weight`, and a list `eligible_cps` of distinct configured practice codes. The list may be empty; zero-weight parcels or practices are not sampled. A parcel may host different practices but a parcel/CPS pair cannot be repeated. Parcel and practice list order is part of the strategy for seeded reproducibility. Selection weights are relative sampling weights, **not independent adoption probabilities**.
 
@@ -128,12 +128,12 @@ Every realization has its own uint64 child seed derived using NumPy SeedSequence
 ```python
 from pathlib import Path
 from basin_bmp_sim.common.io import read_config
-from basin_bmp_sim.scenarios.strategy_inputs import resolve_strategy
-from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
+from basin_bmp_sim.implementation.strategy_inputs import resolve_strategy
+from basin_bmp_sim.implementation.strategy import ImplementationStrategy
 from basin_bmp_sim.domain.inventory import validate_inventory
 
 path = Path("strategy.yaml").resolve()
-strategy = StandaloneStrategy(resolve_strategy(read_config(path), path.parent))
+strategy = ImplementationStrategy(resolve_strategy(read_config(path), path.parent))
 for realization_id, seed in enumerate(strategy.worker_seeds(), 1):
     inventory = strategy.generate(realization_id, seed)
     validate_inventory(inventory)  # also enforced by the generator

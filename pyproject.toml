@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "basin-bmp-sim"
 version = "0.1.0"
-description = "Model-independent BMP scenario generation and evaluation for watershed water quality and other environmental management applications"
+description = "BMP inventory generation, model formulation evaluation and uncertainty analysis for watershed management"
 readme = "readme.md"
 requires-python = ">=3.10"
 authors = [
@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Bundled annual watershed models, native CLI, geospatial IO and result plots.
+# Bundled annual watershed formulations, native CLI, geospatial IO and plots.
 native = [
   "joblib", "python-calamine", "xlsxwriter", "geopandas", "shapely>=2.1",
   "pyproj", "matplotlib", "pyarrow", "requests", "rasterio", "pyogrio", "fiona",

@@ -31,7 +31,7 @@ def test_new_input_modules_own_their_implementations() -> None:
         "config.spatial_loading": ("_load_domain", "_load_parcels", "_load_delivery_ratios"),
         "config.bmp_loading": ("_load_bmp_cost", "_load_bmp_efficiency", "load_bmp_selection_probabilities"),
         "config.statistical_loading": ("_load_pollutant_load_rate", "_resolve_aggregate_pathway_fractions"),
-        "results.trajectory_loading": ("load_trajectory_records",),
+        "reporting.trajectory_loading": ("load_trajectory_records",),
     }
     for path, functions in modules.items():
         module = import_module("basin_bmp_sim." + path)
@@ -44,7 +44,7 @@ def test_lower_level_modules_do_not_import_input_orchestrator() -> None:
         PACKAGE / "config" / "spatial_loading.py",
         PACKAGE / "config" / "bmp_loading.py",
         PACKAGE / "config" / "statistical_loading.py",
-        PACKAGE / "results" / "trajectory_loading.py",
+        PACKAGE / "reporting" / "trajectory_loading.py",
     )
     for path in paths:
         tree = ast.parse(path.read_text(encoding="utf-8"))

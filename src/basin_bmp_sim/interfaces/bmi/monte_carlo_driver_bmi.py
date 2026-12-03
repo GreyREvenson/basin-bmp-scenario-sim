@@ -17,7 +17,7 @@ from basin_bmp_sim.domain.constants import DATA_N_SCENARIOS, XAXIS_COUNT, YAXIS_
 from basin_bmp_sim.interfaces.bmi.array_component import BmiArrayComponent
 from basin_bmp_sim.interfaces.exchange_variables import DRIVER_VARIABLES
 from basin_bmp_sim.interfaces.domain_index_contract import index_contract_values
-from basin_bmp_sim.scenarios.generator import BMPScenario
+from basin_bmp_sim.implementation.coupled_replay import CoupledReplayRecord
 
 
 class MonteCarloDriverBmi(BmiArrayComponent):
@@ -94,14 +94,14 @@ class MonteCarloDriverBmi(BmiArrayComponent):
         model = self._model
         sidx = int(self._time)
         sid = sidx + 1
-        replay = (BMPScenario.load(self._replay_dir / f"s{sid}.json")
+        replay = (CoupledReplayRecord.load(self._replay_dir / f"s{sid}.json")
                   if self._replay_dir is not None else None)
         result = _run_one_scenario(
             model._shared_payload(), model.cfg, sidx, self._child_seeds[sidx],
             self._outputs_dir, replay,
         )
         self._results.append(result)
-        scenario = BMPScenario.load(self._outputs_dir / "scenario_definitions" / f"s{sid}.json")
+        scenario = CoupledReplayRecord.load(self._outputs_dir / "scenario_definitions" / f"s{sid}.json")
         delivered = [
             float(result.get((pol, oid, XAXIS_COUNT, YAXIS_TOTAL), [(sid, 0, 0)])[-1][2])
             for pol in model.pollutants for oid in model.outlet_oids
@@ -116,7 +116,7 @@ class MonteCarloDriverBmi(BmiArrayComponent):
 
     def finalize(self) -> None:
         if self._initialized and self._results:
-            from basin_bmp_sim.results.trajectory_output_manager import collect_and_write_trajectories
+            from basin_bmp_sim.reporting.trajectory_output_manager import collect_and_write_trajectories
             from basin_bmp_sim.common.io import _write_parquet_atomic
             collect_and_write_trajectories(
                 self._results, self._outputs_dir, self._model.logger,

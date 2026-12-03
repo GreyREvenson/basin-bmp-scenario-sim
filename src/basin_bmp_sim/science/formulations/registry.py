@@ -1,8 +1,9 @@
-"""Conservative, versioned scientific model formulations.
+"""Supported, versioned scientific model formulations.
 
-Method choices represent reviewed combinations, not arbitrary composable
-modules. This first extraction only registers scientific behavior that already
-exists in the input branch; future alternatives require explicit review.
+Each definition names a compatible combination of process and BMP response
+methods. Registration and compatibility checks establish software support;
+they do not establish empirical validity for a particular study domain.
+Additional combinations require an explicit definition and implementation.
 """
 from __future__ import annotations
 from dataclasses import dataclass
@@ -78,6 +79,6 @@ def validate_formulation_selection(cfg: Mapping[str, Any]) -> Formulation:
             )
     # Reject approved-looking method identifiers that have no registered
     # executable implementation, before any Monte Carlo realizations begin.
-    from basin_bmp_sim.science.formulations.formulation_builder import validate_registered_formulation
+    from basin_bmp_sim.science.formulations.builder import validate_registered_formulation
     validate_registered_formulation(form)
     return form

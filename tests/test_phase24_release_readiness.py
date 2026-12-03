@@ -189,7 +189,7 @@ def test_import_audit_only_accepts_documented_reference_surface():
     assert set(result["project_imports"]) == {
         "basin_bmp_sim.interfaces.annual_model_contract", "basin_bmp_sim.interfaces.backend_capabilities"}
     with pytest.raises(ValueError, match="unpublished model APIs"):
-        release_gate.audit_public_reference_backend("from basin_bmp_sim.science.assemblies import something")
+        release_gate.audit_public_reference_backend("from basin_bmp_sim.science.formulations import something")
     with pytest.raises(ValueError, match="unpublished model APIs"):
         release_gate.audit_public_reference_backend("import basin_bmp_sim.execution.monte_carlo_driver")
 

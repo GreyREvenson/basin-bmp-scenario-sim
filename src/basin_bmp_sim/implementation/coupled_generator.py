@@ -1,133 +1,31 @@
-"""Scenario creation and replay, independent of pollutant load calculations.
+"""Generate or replay implementations in the coupled annual workflow.
 
-Phase 2 retains the legacy RNG draw order by realizing *one placement at a
- time*.  Baseline load sampling precedes the first placement, and modeled AFO
- recovery draws precede its cost draw.  Completed scenarios can be serialized
- and replayed without any BMP selection/design/efficiency/cost random draws.
+The generator combines physical placement and design with scientific response
+sampling. It preserves the established RNG order one placement at a time:
+baseline loads precede the first placement, and AFO recovery precedes cost.
+Completed replay records reuse the selection, design, response and cost draws.
+Model-independent generation is implemented separately in ``strategy``.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import math
-from dataclasses import dataclass, replace
-from pathlib import Path
+from dataclasses import replace
 from typing import Any, Optional
 
-from basin_bmp_sim.common.paths import replace_with_windows_retry
 from basin_bmp_sim.science.afo.feedlot import feedlot_bmp_cost_quantities
 from basin_bmp_sim.bmp.practice_registry import design_family
-from basin_bmp_sim.scenarios.placement_selection import PlacementChoice, PhysicalPlacementSelector
+from basin_bmp_sim.implementation.placement_selection import PlacementChoice, PhysicalPlacementSelector
 from basin_bmp_sim.domain.constants import (
     CFG_BMP_FAIL_RATE, CFG_BMP_FAIL_REDUCTION,
     DEFAULT_BMP_FAIL_REDUCTION,
     OUTPUT_WETLAND_AREA, OUTPUT_CATCHMENT_RATIO, OUTPUT_IMPACTED_PIDS,
     OUTPUT_BUFFER_AREA, OUTPUT_LINEAR_LENGTH, OUTPUT_PORTION_TREATED,
 )
-from basin_bmp_sim.scenarios.bmp_designs import BMPDesign, sample_bmp_design
+from basin_bmp_sim.implementation.bmp_designs import sample_bmp_design
+from basin_bmp_sim.implementation.coupled_replay import CoupledPlacementRecord, CoupledReplayRecord
 from basin_bmp_sim.science.random_streams import scientific_stream
-
-SCENARIO_SCHEMA_VERSION = 1
-
-
-@dataclass(frozen=True)
-class RealizedBMPPlacement:
-    """Immutable implementation parameters and stochastic response draws.
-
-    ``cost_usd`` and ``recovery_gains`` are filled after model response to
-    preserve the legacy order of AFO-recovery and cost random draws.
-    """
-    choice: PlacementChoice
-    design: BMPDesign
-    efficiency_by_pollutant: tuple[tuple[tuple[str, float], ...], ...]
-    failed: bool
-    recovery_effect_scale: float
-    cost_usd: float | None = None
-    recovery_gains: tuple[float, ...] | None = None
-
-    def efficiency_maps(self) -> list[dict[str, float]]:
-        return [dict(row) for row in self.efficiency_by_pollutant]
-
-    def to_dict(self) -> dict[str, Any]:
-        if self.cost_usd is None or self.recovery_gains is None:
-            raise ValueError("Cannot serialize an incomplete BMP placement")
-        return {
-            "parcel_index": self.choice.parcel_index,
-            "pid": self.choice.pid,
-            "cps": self.choice.cps,
-            "design": self.design.to_dict(),
-            "efficiency_by_pollutant": [dict(row) for row in self.efficiency_by_pollutant],
-            "failed": self.failed,
-            "recovery_effect_scale": self.recovery_effect_scale,
-            "cost_usd": self.cost_usd,
-            "recovery_gains": list(self.recovery_gains),
-        }
-
-    @classmethod
-    def from_dict(cls, value: dict[str, Any]) -> "RealizedBMPPlacement":
-        cost = float(value["cost_usd"])
-        if not math.isfinite(cost) or cost < 0:
-            raise ValueError("Scenario placement cost must be finite and nonnegative")
-        rows = tuple(tuple((str(k), float(v)) for k, v in row.items())
-                     for row in value["efficiency_by_pollutant"])
-        return cls(
-            choice=PlacementChoice(int(value["parcel_index"]), str(value["pid"]), int(value["cps"])),
-            design=BMPDesign.from_dict(value["design"]),
-            efficiency_by_pollutant=rows,
-            failed=bool(value["failed"]),
-            recovery_effect_scale=float(value["recovery_effect_scale"]),
-            cost_usd=cost,
-            recovery_gains=tuple(float(v) for v in value["recovery_gains"]),
-        )
-
-
-@dataclass(frozen=True)
-class BMPScenario:
-    """Versioned realization of placements, designs, and response draws.
-
-    Response efficiencies and AFO recovery are currently included to ensure
-    exact replay. Future cross-model comparisons should separate these from
-    the model-independent physical BMP scenario specification.
-    """
-    scenario_id: int
-    seed: int
-    parcel_ids_digest: str
-    load_generation_mode: str
-    placements: tuple[RealizedBMPPlacement, ...]
-    schema_version: int = SCENARIO_SCHEMA_VERSION
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "scenario_id": self.scenario_id,
-            "seed": self.seed,
-            "parcel_ids_digest": self.parcel_ids_digest,
-            "load_generation_mode": self.load_generation_mode,
-            "placements": [placement.to_dict() for placement in self.placements],
-        }
-
-    @classmethod
-    def from_dict(cls, value: dict[str, Any]) -> "BMPScenario":
-        if int(value["schema_version"]) != SCENARIO_SCHEMA_VERSION:
-            raise ValueError(f"Unsupported scenario schema version: {value['schema_version']}")
-        return cls(
-            scenario_id=int(value["scenario_id"]), seed=int(value["seed"]),
-            parcel_ids_digest=str(value["parcel_ids_digest"]),
-            load_generation_mode=str(value["load_generation_mode"]),
-            placements=tuple(RealizedBMPPlacement.from_dict(v) for v in value["placements"]),
-        )
-
-    def save(self, path: str | Path) -> None:
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # Save atomically and without numpy or private model-state objects.
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(json.dumps(self.to_dict(), indent=2, allow_nan=False) + "\n", encoding="utf-8")
-        replace_with_windows_retry(tmp, path)
-
-    @classmethod
-    def load(cls, path: str | Path) -> "BMPScenario":
-        return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
 
 
 def parcel_digest(ctx: Any) -> str:
@@ -159,28 +57,28 @@ def sample_bmp_response(ctx: Any, cps: int, *, identity=()) -> tuple[tuple[tuple
     return tuple(tuple((k, float(v)) for k, v in row.items()) for row in maps), failed_flag, scale
 
 
-class StochasticScenarioGenerator:
+class CoupledImplementationGenerator:
     """Own BMP placement, efficiency, failure, design, and cost sampling.
 
-    During generation each realization is completed after the model's AFO
-    recovery operation.  This is necessary for exact legacy RNG equivalence;
-    AFO recovery remains a model-dependent *effect*, not a placement design.
+    During generation each placement is completed after the model's AFO
+    recovery operation. This preserves the established random draw order;
+    AFO recovery is a scientific effect rather than a physical design.
     """
 
     def __init__(self, ctx: Any, cfg: dict[str, Any], *,
-                 replay: BMPScenario | None = None) -> None:
+                 replay: CoupledReplayRecord | None = None) -> None:
         self._selector = PhysicalPlacementSelector(
             ctx, cfg, feedlot_bmp_cps=ctx.feedlot_bmp_cps,
             afo_host_pids=(op["pid"] for op in (ctx.afo_inputs or {}).get("operations", [])),
         )
         self._replay = replay
         self._replay_cursor = 0
-        self._placements: list[RealizedBMPPlacement] = []
+        self._placements: list[CoupledPlacementRecord] = []
         self.total_bmp = 0
         self.total_cost = 0.0
 
     def validate_replay(self, ctx: Any, scenario_id: int, seed: int) -> None:
-        """Reject mismatched or malformed scenario definitions before execution."""
+        """Reject mismatched or malformed coupled replay records before execution."""
         scenario = self._replay
         if scenario is None:
             return
@@ -248,7 +146,7 @@ class StochasticScenarioGenerator:
         """Draw an eligible host and CPS using the existing selection policy."""
         return self._selector.next_placement(ctx)
 
-    def next_realization(self, ctx: Any) -> RealizedBMPPlacement | None:
+    def next_realization(self, ctx: Any) -> CoupledPlacementRecord | None:
         """Generate the next complete *pre-response* BMP design and efficiency."""
         if self._replay is not None:
             if self._replay_cursor >= len(self._replay.placements):
@@ -261,14 +159,14 @@ class StochasticScenarioGenerator:
             return None
         efficiencies, failed_flag, scale = sample_bmp_response(ctx, choice.cps)
         design = sample_bmp_design(ctx, choice.parcel_index, choice.cps)
-        return RealizedBMPPlacement(
+        return CoupledPlacementRecord(
             choice=choice, design=design,
             efficiency_by_pollutant=efficiencies,
             failed=failed_flag, recovery_effect_scale=scale,
         )
 
-    def complete_placement(self, ctx: Any, placement: RealizedBMPPlacement,
-                           *, recovery_gains: tuple[float, ...] = ()) -> RealizedBMPPlacement:
+    def complete_placement(self, ctx: Any, placement: CoupledPlacementRecord,
+                           *, recovery_gains: tuple[float, ...] = ()) -> CoupledPlacementRecord:
         """Draw cost after AFO recovery (or reuse recorded values during replay)."""
         if placement.cost_usd is None:
             cost_area_ha = placement.design.cost_quantity_ha
@@ -296,10 +194,10 @@ class StochasticScenarioGenerator:
     def mark_applied(self, placement: PlacementChoice) -> None:
         self._selector.mark_applied(placement)
 
-    def complete_scenario(self, ctx: Any, scenario_id: int, seed: int) -> BMPScenario:
+    def complete_scenario(self, ctx: Any, scenario_id: int, seed: int) -> CoupledReplayRecord:
         if self._replay is not None and self._replay_cursor != len(self._replay.placements):
             raise ValueError("Replay ended before consuming all scenario placements")
-        return BMPScenario(
+        return CoupledReplayRecord(
             scenario_id=scenario_id, seed=seed,
             parcel_ids_digest=parcel_digest(ctx),
             load_generation_mode=ctx.load_generation_mode,

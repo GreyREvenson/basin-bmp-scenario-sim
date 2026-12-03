@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from basin_bmp_sim.science.accounting.bmp_mass import _add_mass_metrics_to_bmp_record, _baseline_mass_before_bmp_kg
-from basin_bmp_sim.results.bmp_summary import BMPSummaryCollector
+from basin_bmp_sim.reporting.bmp_summary import BMPSummaryCollector
 
 
 def test_wetland_baseline_mass_includes_all_impacted_hydrologic_parcels() -> None:

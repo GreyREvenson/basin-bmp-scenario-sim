@@ -18,7 +18,7 @@ from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
 from basin_bmp_sim.config.spatial_loading import _load_domain, _load_parcels
 from basin_bmp_sim.config.validation.configuration import validate_config
 from basin_bmp_sim.interfaces.annual_inventory_evaluator import evaluate_annual_inventory
-from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
+from basin_bmp_sim.implementation.strategy import ImplementationStrategy
 from basin_bmp_sim.science.prepared_inputs import PreparedModelInputs
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,7 +55,7 @@ def inventories(tmp_path_factory):
     generate_inventories(ROOT / 'examples/east_fork/statistical/deterministic/strategies/cover_20.yaml', root)
     result = {False: json.loads((root / 'inventory_1.json').read_text(encoding='utf-8'))}
     for afo, cps in [(True, 313)]:
-        result[afo] = StandaloneStrategy({
+        result[afo] = ImplementationStrategy({
             'schema_version': 1, 'base_seed': 42, 'n_realizations': 1,
             'max_placements': 2, 'deterministic_design': True,
             'practices': [{'cps': cps, 'weight': 1}],

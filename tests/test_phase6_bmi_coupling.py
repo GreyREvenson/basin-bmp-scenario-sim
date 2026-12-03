@@ -12,7 +12,7 @@ from basin_bmp_sim.science.model_context import ScenarioModelContext
 from basin_bmp_sim.interfaces.bmi.live_scenario_generator_bmi import LiveScenarioGeneratorBmi
 from basin_bmp_sim.interfaces.bmi.watershed_model_bmi import WatershedModelBmi
 from basin_bmp_sim.interfaces.placement_exchange import PLACEMENT_FIELDS, placement_arrays, placement_from_arrays
-from basin_bmp_sim.scenarios.generator import StochasticScenarioGenerator
+from basin_bmp_sim.implementation.coupled_generator import CoupledImplementationGenerator
 from test_phase2_scenario_generation import _case, _capture
 
 

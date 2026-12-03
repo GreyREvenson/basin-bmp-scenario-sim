@@ -127,7 +127,7 @@ A Python caller can use the same contract without file-based orchestration:
 ```python
 from basin_bmp_sim.interfaces.inventory_evaluation import parse_metrics, evaluate_inventory
 
-# inventory: a physical inventory dict from StandaloneStrategy.generate or JSON
+# inventory: a physical inventory dict from ImplementationStrategy.generate or JSON
 # evaluator: callable with the signature described above
 # declarations: list of metric dictionaries
 metrics = parse_metrics(declarations)

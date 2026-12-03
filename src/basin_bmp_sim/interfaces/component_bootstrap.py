@@ -18,7 +18,7 @@ from basin_bmp_sim.config.validation.configuration import validate_config
 from basin_bmp_sim.common.io import read_config
 from basin_bmp_sim.science.model_context import ScenarioModelContext
 from basin_bmp_sim.science.prepared_inputs import PreparedModelInputs
-from basin_bmp_sim.scenarios.generator_context import GeneratorModelContext
+from basin_bmp_sim.implementation.coupled_context import CoupledImplementationContext
 
 
 COMPONENT_STARTUP_SCHEMA_VERSION = 1
@@ -86,7 +86,7 @@ def build_scientific_context(spec: ComponentStartup, *, logger: logging.Logger |
     return ScenarioModelContext(cfg, prepared._shared_payload(), own_logger, spec.worker_seed)
 
 
-def build_generator_context(spec: ComponentStartup, *, logger: logging.Logger | None = None) -> GeneratorModelContext:
+def build_generator_context(spec: ComponentStartup, *, logger: logging.Logger | None = None) -> CoupledImplementationContext:
     """Build a generator-owned snapshot without sharing watershed state."""
     ctx = build_scientific_context(spec, logger=logger)
-    return GeneratorModelContext(ctx, spec.worker_seed)
+    return CoupledImplementationContext(ctx, spec.worker_seed)

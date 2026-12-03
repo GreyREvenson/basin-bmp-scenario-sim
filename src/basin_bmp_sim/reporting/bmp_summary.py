@@ -1,7 +1,8 @@
-"""Build per-scenario summary statistics from BMP records.
+"""Build annual coupled-output summary statistics from BMP records.
 
-This module aggregates BMP placement records into scenario-level summary rows
-and rollups. Pollutant-performance summaries are mass based: masses are summed
+This module aggregates BMP placement records into the coupled format's
+scenario-level summary rows and rollups. Pollutant-performance summaries are
+mass based: masses are summed
 first, then dimensionless ratios are calculated from those totals. This avoids
 averaging efficiencies across BMPs or future timesteps with very different
 pollutant loads.

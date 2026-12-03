@@ -14,7 +14,7 @@ import numpy as np
 from basin_bmp_sim.interfaces.bmi.annual_watershed_bmi import AnnualWatershedBmi
 from basin_bmp_sim.interfaces.domain_exchange import export_placement_domain
 from basin_bmp_sim.interfaces.placement_exchange import PLACEMENT_FIELDS, placement_from_arrays
-from basin_bmp_sim.science.assemblies.annual_model_realization import AnnualModelRealization
+from basin_bmp_sim.science.formulations.annual_realization import AnnualModelRealization
 
 
 class WatershedModelBmi(AnnualWatershedBmi):

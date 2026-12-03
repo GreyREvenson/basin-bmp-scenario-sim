@@ -10,6 +10,8 @@ basin-bmp-report outputs/study
 
 SVGs under `report/figures/` are indexed in `plot_index.json`, which records their meaning, applicable metric/target and source report hash. Set `plots.kinds`, `plots.metric`, and `plots.location` in the study YAML to restrict output. For replotting an existing decision report without reanalysis, see the [advanced plotting command](advanced_commands.md#analysis-and-figures).
 
+For developers, figure rendering is centralized in `src/basin_bmp_sim/reporting/`: `inventory_figures.py` produces the independent study plots, `annual_figures.py` produces native annual plots, and `comparison_figures.py` and `uncertainty_figures.py` render coupled-ensemble comparison and uncertainty graphics. Numerical analysis remains in `analysis/`; the plotting CLI and two primary study commands retain their existing entry points.
+
 | Plot family | Information and requirements |
 |---|---|
 | `trajectory` | Signed cumulative change vs BMP count and known cumulative cost, for explicitly requested attributed paths |

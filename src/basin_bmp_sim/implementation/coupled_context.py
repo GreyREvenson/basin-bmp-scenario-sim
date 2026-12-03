@@ -1,9 +1,9 @@
-"""Detached, minimal read/write context for the stochastic BMP generator.
+"""Detached sampling state for coupled annual implementation generation.
 
 The watershed model owns its scientific context. This generator context owns
 its own RNG, parcel-domain arrays, selection state and cost/AFO configuration;
 no numpy or pandas object used in live generation is shared with the model.
-The Phase 8 BMI domain packet overwrites its physical-domain arrays before
+The BMI domain packet overwrites its physical-domain arrays before
 sampling. Scientific load state is never copied into the generator.
 """
 from __future__ import annotations
@@ -13,11 +13,11 @@ from copy import deepcopy
 import numpy as np
 
 from basin_bmp_sim.domain.constants import DATA_BMP_COST, DATA_AVG_AREA_HA, DATA_AVG_PERIM_M
-from basin_bmp_sim.scenarios.sampling_context import SamplingContext
+from basin_bmp_sim.implementation.sampling_context import SamplingContext
 
 
-class GeneratorModelContext(SamplingContext):
-    """Independent stochastic-placement state, limited to generator inputs."""
+class CoupledImplementationContext(SamplingContext):
+    """Generator-owned physical, response-sampling and cost inputs."""
 
     _FIELDS = (
         "parcel_ids", "pid_to_index", "parcel_area_ha", "parcel_perim_m",

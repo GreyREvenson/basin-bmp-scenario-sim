@@ -212,7 +212,7 @@ def export_ensemble_replays(result_file: str | Path, output_dir: str | Path) -> 
     Existing files are never silently overwritten. Replay is meaningful only
     against the same generator/domain, configuration and scientific backend.
     """
-    from basin_bmp_sim.scenarios.generator import BMPScenario
+    from basin_bmp_sim.implementation.coupled_replay import CoupledReplayRecord
 
     ensemble = json.loads(Path(result_file).read_text(encoding="utf-8"))
     if (not isinstance(ensemble, dict) or
@@ -227,7 +227,7 @@ def export_ensemble_replays(result_file: str | Path, output_dir: str | Path) -> 
     for row in items:
         if not isinstance(row, dict):
             raise ValueError("Ensemble scenario result must be an object")
-        scenario = BMPScenario.from_dict(row["replay_scenario"])
+        scenario = CoupledReplayRecord.from_dict(row["replay_scenario"])
         if (scenario.scenario_id != row.get("scenario_id") or
                 scenario.seed != row.get("worker_seed") or
                 scenario.scenario_id in seen):

@@ -22,7 +22,7 @@ from basin_bmp_sim.config.validation.configuration import validate_config
 from basin_bmp_sim.common.logging import make_logger
 from basin_bmp_sim.execution.monte_carlo_driver import Model
 from basin_bmp_sim.execution.backend_selection import run_backend_selection
-from basin_bmp_sim.results.plotting import make_summary_plots
+from basin_bmp_sim.reporting.annual_figures import make_summary_plots
 
 
 def parse_args() -> argparse.Namespace:

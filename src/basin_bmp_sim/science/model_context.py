@@ -2,7 +2,7 @@
 from __future__ import annotations
 from typing import Any, Dict, Mapping
 from numpy.random import default_rng
-from basin_bmp_sim.scenarios.sampling_context import SamplingContext
+from basin_bmp_sim.implementation.sampling_context import SamplingContext
 
 
 class ScenarioModelContext(SamplingContext):

@@ -9,17 +9,17 @@ import pytest
 from basin_bmp_sim.bmp.response_method_registry import (
     BMPResponseMethod, RESPONSE_IMPLEMENTATIONS, resolve_response_method,
 )
-from basin_bmp_sim.science.formulations.formulation_builder import (
+from basin_bmp_sim.science.formulations.builder import (
     build_method_plan, validate_registered_formulation,
 )
-from basin_bmp_sim.science.formulations.formulation_registry import FORMULATIONS, validate_formulation_selection
+from basin_bmp_sim.science.formulations.registry import FORMULATIONS, validate_formulation_selection
 from basin_bmp_sim.science.process_method_registry import (
     PROCESS_IMPLEMENTATIONS, ProcessImplementation,
     resolve_process_method, resolve_plet_process_methods,
 )
-from basin_bmp_sim.science.assemblies.annual_model_realization import AnnualModelRealization
+from basin_bmp_sim.science.formulations.annual_realization import AnnualModelRealization
 from basin_bmp_sim.science.model_context import ScenarioModelContext
-from basin_bmp_sim.scenarios.generator import StochasticScenarioGenerator
+from basin_bmp_sim.implementation.coupled_generator import CoupledImplementationGenerator
 from test_phase2_scenario_generation import _case
 
 
@@ -83,7 +83,7 @@ def test_bmp_response_registry_dispatch_used_by_realization(tmp_path, monkeypatc
     base["bmp_selection_probs"] = [1.0]
     ctx = ScenarioModelContext(cfg, base, logging.getLogger("phase4.bmp"), seed)
     scientific = AnnualModelRealization.initialize(ctx, ctx.logger)
-    generator = StochasticScenarioGenerator(ctx, cfg)
+    generator = CoupledImplementationGenerator(ctx, cfg)
     placement = generator.next_realization(ctx)
     assert placement.choice.cps == 340
     pending = scientific.apply_placement(placement, 1)

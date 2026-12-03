@@ -291,7 +291,7 @@ def run_checkpointed_ensemble(selection, result_file: str | Path) -> Path:
     """Run/resume a version 3 ensemble, preserving completed validated work.
 
     A fresh run refuses nonempty checkpoint directories; resume checks run
-    identity *and* each record before starting missing scenarios. The published
+    identity *and* each record before starting missing coupled realizations. The published
     result is atomically replaced only when all scenarios validate.
     """
     from basin_bmp_sim.execution.ensemble_runner import ensemble_worker_seeds, summarize_ensemble

@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import basin_bmp_sim.scenarios.sampling as sampling
+import basin_bmp_sim.implementation.sampling as sampling
 from basin_bmp_sim.domain.constants import PLET_HSG_VALUES, PLET_LAND_COVERS, PLET_PATHWAY_VALUES as PLET_PATHWAY_NAMES
 from basin_bmp_sim.science.plet_sampling import _sample_parameter_table, _sample_plet_hydrology
 from basin_bmp_sim.science.plet_initialization import initialize_plet_rusle_state

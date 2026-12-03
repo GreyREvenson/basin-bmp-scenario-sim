@@ -19,7 +19,7 @@ from basin_bmp_sim.domain.constants import (
     YAXIS_TARGET,
     YAXIS_TOTAL,
 )
-from basin_bmp_sim.results.plotting import _build_line_segments, make_summary_plots
+from basin_bmp_sim.reporting.annual_figures import _build_line_segments, make_summary_plots
 
 
 class DummyLogger:

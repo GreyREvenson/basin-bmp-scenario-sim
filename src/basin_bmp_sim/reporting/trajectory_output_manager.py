@@ -1,4 +1,4 @@
-"""Driver-owned collection and persistence of outlet trajectory outputs."""
+"""Collect and persist outlet trajectories from the annual coupled driver."""
 from __future__ import annotations
 from collections import defaultdict
 from pathlib import Path

@@ -37,8 +37,8 @@ from basin_bmp_sim.interfaces.inventory_evaluation import (
 from basin_bmp_sim.interfaces.uncertainty import (
     EXPERIMENT_SEED_POLICY, draw_parameter_set, experiment_evaluation_seed, parse_experiment,
 )
-from basin_bmp_sim.scenarios.strategy_inputs import absolute_strategy_paths, strategy_sources, resolve_strategy
-from basin_bmp_sim.scenarios.standalone import StandaloneStrategy, SEED_POLICY
+from basin_bmp_sim.implementation.strategy_inputs import absolute_strategy_paths, strategy_sources, resolve_strategy
+from basin_bmp_sim.implementation.strategy import ImplementationStrategy, SEED_POLICY
 
 
 def _json(value):
@@ -52,7 +52,7 @@ def _hash(value):
 class _Worker:
     """Each process owns its prepared strategy and evaluator per parameter set."""
     def __init__(self, resolved, config, assets):
-        self.strategy = StandaloneStrategy(resolved)
+        self.strategy = ImplementationStrategy(resolved)
         self.metrics = parse_metrics(config['metrics'])
         self.seed = config['evaluation_base_seed']
         self.attributed_impacts = config.get('trajectory') is not None
@@ -196,7 +196,7 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
     if strategy_sources(absolute, source.parent) != landscape_sources:
         raise ValueError("Strategy input paths changed during preparation")
     resolved = resolve_strategy(absolute, source.parent)
-    strategy = StandaloneStrategy(resolved)
+    strategy = ImplementationStrategy(resolved)
     ids = experiment.inventory_ids if experiment and experiment.inventory_ids is not None else range(1, strategy.n_realizations+1)
     if max(ids) > strategy.n_realizations:
         raise ValueError('Requested inventory_id does not exist in strategy')

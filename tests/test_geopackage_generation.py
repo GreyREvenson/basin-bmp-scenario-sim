@@ -10,8 +10,8 @@ import yaml
 
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.execution.inventory_artifacts import inventory_source
-from basin_bmp_sim.scenarios.parcel_source import resolve_parcel_source
-from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
+from basin_bmp_sim.implementation.parcel_source import resolve_parcel_source
+from basin_bmp_sim.implementation.strategy import ImplementationStrategy
 
 
 @pytest.fixture
@@ -55,8 +55,8 @@ def test_resolved_domain_and_export(source, tmp_path):
     assert yaml.safe_load((output / 'resolved_strategy.yaml').read_text()) == resolved
     assert package.read_bytes() == original
     assert (output / 'strategy.yaml').read_bytes() == config.read_bytes()
-    for i, seed in enumerate(StandaloneStrategy(resolved).worker_seeds(), 1):
-        assert json.loads((output / f'inventory_{i}.json').read_text()) == StandaloneStrategy(resolved).generate(i, seed)
+    for i, seed in enumerate(ImplementationStrategy(resolved).worker_seeds(), 1):
+        assert json.loads((output / f'inventory_{i}.json').read_text()) == ImplementationStrategy(resolved).generate(i, seed)
     with (output / 'placements.csv').open(newline='', encoding='utf-8') as f:
         rows = list(csv.DictReader(f))
     assert len(rows) == 6 and {r['pid'] for r in rows} == {'001', '002'}
@@ -96,7 +96,7 @@ def test_invalid_database_rows(source, sql, match):
         c.execute(sql)
         c.commit()
     with pytest.raises(ValueError, match=match):
-        StandaloneStrategy(resolve_parcel_source(cfg, config.parent))
+        ImplementationStrategy(resolve_parcel_source(cfg, config.parent))
 
 
 def test_explicit_default_eligibility_and_no_weights(source):
@@ -108,7 +108,7 @@ def test_explicit_default_eligibility_and_no_weights(source):
     assert all(p['weight'] == 1 and p['eligible_cps'] == [340] for p in resolved['parcels'])
     cfg['parcel_source'].pop('downstream_table')
     with pytest.raises(ValueError, match='downstream_pid'):
-        StandaloneStrategy(resolve_parcel_source(cfg, config.parent))
+        ImplementationStrategy(resolve_parcel_source(cfg, config.parent))
     cfg['parcel_source']['eligibility_table'] = 'eligibility'
     with pytest.raises(ValueError, match='exactly one'):
         resolve_parcel_source(cfg, config.parent)
@@ -131,14 +131,14 @@ def test_source_overlap_and_active_journal(source, tmp_path):
 
 def test_mutation_invalidates_completion(source, tmp_path, monkeypatch):
     package, config, _ = source
-    generate = StandaloneStrategy.generate
+    generate = ImplementationStrategy.generate
     def changed(self, *args):
         result = generate(self, *args)
         with closing(sqlite3.connect(package)) as c:
             c.execute("UPDATE weights SET value=value+1 WHERE pid='001'")
             c.commit()
         return result
-    monkeypatch.setattr(StandaloneStrategy, 'generate', changed)
+    monkeypatch.setattr(ImplementationStrategy, 'generate', changed)
     with pytest.raises(ValueError, match='Parcel source changed'):
         generate_inventories(config, tmp_path / 'run')
     assert json.loads((tmp_path / 'run/run_manifest.json').read_text())['status'] == 'incomplete'

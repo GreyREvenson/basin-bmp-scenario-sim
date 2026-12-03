@@ -11,7 +11,7 @@ from basin_bmp_sim.common.utils import concat_input_rows
 from basin_bmp_sim.config.loading import load_and_validate_all
 from basin_bmp_sim.config.settings import scientific_config
 from basin_bmp_sim.interfaces.annual_inventory_evaluator import create_evaluator
-from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
+from basin_bmp_sim.implementation.strategy import ImplementationStrategy
 from basin_bmp_sim.science.prepared_inputs import PreparedModelInputs
 from test_input_scopes import inputs, write_tables, plet_domain_tables, Logger
 
@@ -27,7 +27,7 @@ def test_fixed_inventory_ignores_invalid_strategy_inputs(inputs, tmp_path, mode)
     clean.write_text(yaml.safe_dump(cfg), encoding='utf-8')
     assets = {key: cfg[key] for key in ('domain', 'parcels', 'outlets', 'bmp_efficiency')}
     evaluator = create_evaluator({}, {**assets, 'model_config': str(clean)})
-    inv = StandaloneStrategy({
+    inv = ImplementationStrategy({
         'schema_version': 1, 'base_seed': 33, 'n_realizations': 1,
         'max_placements': 1, 'practices': [{'cps': 340, 'weight': 1}],
         'parcels': [{'pid': '1', 'area_ha': .81, 'perim_m': 360., 'weight': 1,

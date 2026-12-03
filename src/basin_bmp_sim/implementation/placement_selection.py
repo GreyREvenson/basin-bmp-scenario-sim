@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from basin_bmp_sim.domain.constants import (
     CFG_DETERMINISTIC_PARCEL_ORDER, CFG_DETERMINISTIC_BMP_TYPE_ORDER,
 )
-from basin_bmp_sim.scenarios.eligibility import BMPEligibilityPool
+from basin_bmp_sim.implementation.eligibility import BMPEligibilityPool
 
 
 @dataclass(frozen=True)

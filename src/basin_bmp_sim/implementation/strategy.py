@@ -21,9 +21,9 @@ from basin_bmp_sim.domain.parcel import _sample_parcel_index
 from basin_bmp_sim.domain.parcel_graph import validate_acyclic_downstream_map
 from basin_bmp_sim.domain.statistics_validation import _validate_numeric_stats
 from basin_bmp_sim.bmp.practice_registry import design_family
-from basin_bmp_sim.scenarios.bmp_designs import DESIGN_FAMILIES, BMPDesign, sample_bmp_design
-from basin_bmp_sim.scenarios.placement_selection import PhysicalPlacementSelector
-from basin_bmp_sim.scenarios.sampling import (
+from basin_bmp_sim.implementation.bmp_designs import DESIGN_FAMILIES, BMPDesign, sample_bmp_design
+from basin_bmp_sim.implementation.placement_selection import PhysicalPlacementSelector
+from basin_bmp_sim.implementation.sampling import (
     _sample_from_stats, _piecewise_quantile_sample, _trunc_normal,
 )
 
@@ -76,7 +76,7 @@ class _PlacementState(SimpleNamespace):
     _trunc_normal = _trunc_normal
 
 
-class StandaloneStrategy:
+class ImplementationStrategy:
     """Validated parcel/practice strategy; no pollutant or model inputs required.
 
     Input schema is documented in docs/standalone_generation.md. A strategy can

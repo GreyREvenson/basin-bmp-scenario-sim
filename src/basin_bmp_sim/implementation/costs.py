@@ -118,7 +118,7 @@ def _sample_cost_rate(self: Any, row: pd.Series, cps: Union[int, str]) -> float:
     Parameters
     ----------
     self : Model
-        Active simulation model instance.
+        Sampling context providing cost inputs and the RNG.
     row : pd.Series
         Cost table row.
     cps : int or str
@@ -152,7 +152,7 @@ def _representative_cost_rate(self: Any, row: pd.Series, cps: Optional[Union[int
     Parameters
     ----------
     self : Model
-        Active simulation model instance.
+        Sampling context providing cost inputs and the RNG.
     row : pd.Series
         Cost table row.
     cps : int or str, optional
@@ -209,7 +209,7 @@ def _scale_cost_rate_to_total(
     Parameters
     ----------
     self : Model
-        Active simulation model instance.
+        Sampling context providing cost inputs and the RNG.
     cps : int or str
         BMP CPS code.
     rate_value : float
@@ -276,7 +276,7 @@ def _get_bmp_cost(
     Parameters
     ----------
     self : Model
-        Active simulation model instance.
+        Sampling context providing cost inputs and the RNG.
     cps : int or str
         BMP CPS code.
     quantity : float
@@ -347,7 +347,7 @@ def _select_cost_rate_median(
     Parameters
     ----------
     self : Model
-        Active simulation model instance.
+        Sampling context providing cost inputs and the RNG.
     row : pd.Series
         Cost table row.
     cps : int or str, optional
@@ -373,7 +373,7 @@ def _estimate_costs_for_probabilities(self: Any) -> pd.DataFrame:
     Parameters
     ----------
     self : Model
-        Active simulation model instance.
+        Sampling context providing cost inputs and the RNG.
 
     Returns
     -------

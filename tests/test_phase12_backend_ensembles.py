@@ -18,7 +18,7 @@ from basin_bmp_sim.execution.ensemble_runner import (
 )
 from basin_bmp_sim.science.model_context import ScenarioModelContext
 from basin_bmp_sim.interfaces.backend_capabilities import AnnualBackendCapabilities, ExternalBackendBundle
-from basin_bmp_sim.scenarios.generator import BMPScenario
+from basin_bmp_sim.implementation.coupled_replay import CoupledReplayRecord
 from test_phase9_independent_bmi_initialization import _mocked_config_inputs
 from test_phase10_model_neutral_exchange import IndependentToyBackend, _domain
 
@@ -162,12 +162,12 @@ def test_native_ensemble_is_reproducible_summarized_and_replayable(monkeypatch, 
     np.testing.assert_allclose(result["statistics"]["outlet_removed_mass_kg"]["mean"],
                                outlets.mean(axis=0), rtol=0, atol=0)
     for scenario in result["scenarios"]:
-        parsed = BMPScenario.from_dict(scenario["replay_scenario"])
+        parsed = CoupledReplayRecord.from_dict(scenario["replay_scenario"])
         assert parsed.scenario_id == scenario["scenario_id"]
         assert parsed.seed == scenario["worker_seed"]
     extracted = export_ensemble_replays(first, tmp_path / "replay_exports")
     assert len(extracted) == 3
-    assert [BMPScenario.load(path).to_dict() for path in extracted] == [
+    assert [CoupledReplayRecord.load(path).to_dict() for path in extracted] == [
         row["replay_scenario"] for row in result["scenarios"]
     ]
     with pytest.raises(FileExistsError, match="overwrite"):
@@ -177,7 +177,7 @@ def test_native_ensemble_is_reproducible_summarized_and_replayable(monkeypatch, 
     # ensemble produced; no native stochastic/scientific state is reused.
     selected = result["scenarios"][1]
     replay_file = tmp_path / "second_replay.json"
-    BMPScenario.from_dict(selected["replay_scenario"]).save(replay_file)
+    CoupledReplayRecord.from_dict(selected["replay_scenario"]).save(replay_file)
     cfg_file = tmp_path / "replay_startup.json"
     cfg_file.write_text(json.dumps({
         "schema_version": 1, "model_config": str(manifest.parent / "watershed.yaml"),

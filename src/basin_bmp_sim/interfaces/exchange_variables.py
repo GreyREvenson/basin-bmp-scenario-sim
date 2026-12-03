@@ -48,7 +48,7 @@ def numeric_vector(value: Any, dtype: str) -> np.ndarray:
 
 
 def scenario_arrays(scenario) -> dict[str, np.ndarray]:
-    """Encode one *completed* BMPScenario using CSR affected-parcel arrays.
+    """Encode one *completed* CoupledReplayRecord using CSR affected-parcel arrays.
 
     Affected offsets are [0, count_BMP_1, count_BMP_1+count_BMP_2, ...].
     The original full scenario JSON remains authoritative for named metadata,

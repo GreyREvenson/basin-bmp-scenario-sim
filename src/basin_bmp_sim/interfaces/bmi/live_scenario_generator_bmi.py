@@ -20,7 +20,7 @@ from basin_bmp_sim.interfaces.domain_index_contract import index_contract_values
 from basin_bmp_sim.interfaces.domain_exchange import DOMAIN_FIELDS, install_placement_domain
 from basin_bmp_sim.interfaces.rng_exchange import encode_rng_state, decode_rng_state
 from basin_bmp_sim.interfaces.placement_exchange import placement_arrays
-from basin_bmp_sim.scenarios.generator import StochasticScenarioGenerator
+from basin_bmp_sim.implementation.coupled_generator import CoupledImplementationGenerator
 
 
 class NoEligiblePlacements(RuntimeError):
@@ -28,7 +28,7 @@ class NoEligiblePlacements(RuntimeError):
 
 
 class LiveScenarioGeneratorBmi(BmiArrayComponent):
-    """Expose sampled BMP placements without pre-generating complete scenarios."""
+    """Expose sampled BMP placements without pre-generating complete coupled realizations."""
 
     def __init__(self, ctx: Any = None, cfg: dict | None = None, *, scenario_id: int = 1,
                  seed: int | None = None, replay=None, require_domain_import: bool = False):
@@ -42,7 +42,7 @@ class LiveScenarioGeneratorBmi(BmiArrayComponent):
         self._seed = seed
         self._scenario_id = int(scenario_id)
         self._replay = replay
-        self._generator: StochasticScenarioGenerator | None = None
+        self._generator: CoupledImplementationGenerator | None = None
         self._pending = None
         self._completed = False
         self._recovery_received = False
@@ -57,18 +57,18 @@ class LiveScenarioGeneratorBmi(BmiArrayComponent):
             if not config_file:
                 raise ValueError("BMI generator requires a startup manifest path")
             from basin_bmp_sim.interfaces.component_bootstrap import ComponentStartup, build_generator_context
-            from basin_bmp_sim.scenarios.generator import BMPScenario
+            from basin_bmp_sim.implementation.coupled_replay import CoupledReplayRecord
             spec = ComponentStartup.read(config_file)
             self._ctx = build_generator_context(spec)
             self._cfg = self._ctx.cfg
             self._scenario_id = spec.scenario_id
             self._seed = spec.worker_seed
-            self._replay = BMPScenario.load(spec.replay_file) if spec.replay_file else None
+            self._replay = CoupledReplayRecord.load(spec.replay_file) if spec.replay_file else None
             self._require_domain_import = True
             self._owns_context = True
         elif config_file:
             raise ValueError("A prepared-context BMI generator cannot accept a startup manifest")
-        self._generator = StochasticScenarioGenerator(self._ctx, self._cfg,
+        self._generator = CoupledImplementationGenerator(self._ctx, self._cfg,
                                                        replay=self._replay)
         # The generator's worker seed is controlled by its prepared context.
         if self._replay is not None:

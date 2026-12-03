@@ -14,15 +14,15 @@ from basin_bmp_sim.interfaces.bmi.live_scenario_generator_bmi import LiveScenari
 from basin_bmp_sim.interfaces.bmi.watershed_model_bmi import WatershedModelBmi
 from basin_bmp_sim.interfaces.exchange_variables import PLACEMENT_OUTPUT_VARIABLES
 from basin_bmp_sim.interfaces.placement_exchange import placement_arrays, placement_from_arrays
-from basin_bmp_sim.scenarios.bmp_designs import BMPDesign
-from basin_bmp_sim.scenarios.generator import RealizedBMPPlacement
-from basin_bmp_sim.scenarios.placement_selection import PlacementChoice
+from basin_bmp_sim.implementation.bmp_designs import BMPDesign
+from basin_bmp_sim.implementation.coupled_replay import CoupledPlacementRecord
+from basin_bmp_sim.implementation.placement_selection import PlacementChoice
 
 
 def _packet():
     ctx = SimpleNamespace(parcel_ids=['P1', 'P2'], bmp_cps=[340],
                           pollutants=['TN'], pathway_names=['surface'])
-    placement = RealizedBMPPlacement(
+    placement = CoupledPlacementRecord(
         choice=PlacementChoice(0, 'P1', 340),
         design=BMPDesign('infield', (), ((0, 1.0),), 1.0),
         efficiency_by_pollutant=((('surface', -0.2),),),
@@ -79,6 +79,6 @@ def test_generic_statistics_validation_has_one_nonconfiguration_owner():
     package = Path(__file__).resolve().parents[1] / 'src' / 'basin_bmp_sim'
     assert (package / 'domain/statistics_validation.py').is_file()
     assert not (package / 'config/validation/statistics.py').exists()
-    for folder in ('science', 'scenarios', 'bmp', 'domain'):
+    for folder in ('science', 'implementation', 'bmp', 'domain'):
         for path in (package / folder).rglob('*.py'):
             assert 'basin_bmp_sim.config.validation.statistics' not in path.read_text(encoding='utf-8')

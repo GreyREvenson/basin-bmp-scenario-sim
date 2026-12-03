@@ -16,12 +16,12 @@ import pandas as pd
 from joblib import Parallel, delayed
 from numpy.random import SeedSequence
 
-from basin_bmp_sim.scenarios.generator import BMPScenario
+from basin_bmp_sim.implementation.coupled_replay import CoupledReplayRecord
 from basin_bmp_sim.common.io import _write_parquet_atomic
 from basin_bmp_sim.common.logging import make_worker_logger, log_scope
-from basin_bmp_sim.results.bmp_summary import BMPSummaryCollector
+from basin_bmp_sim.reporting.bmp_summary import BMPSummaryCollector
 from basin_bmp_sim.execution.bmi_coupling import AnnualBmiScenarioCoupler, get_bmi_value
-from basin_bmp_sim.results.trajectory_output_manager import collect_and_write_trajectories
+from basin_bmp_sim.reporting.trajectory_output_manager import collect_and_write_trajectories
 from basin_bmp_sim.science.model_context import ScenarioModelContext
 from basin_bmp_sim.science.prepared_inputs import PreparedModelInputs
 from basin_bmp_sim.science.accounting.afo_accounting import (
@@ -73,7 +73,7 @@ class Model(PreparedModelInputs):
         else:
             replay_root = Path(replay_dir)
             replay_scenarios = [
-                BMPScenario.load(replay_root / f"s{sidx + 1}.json")
+                CoupledReplayRecord.load(replay_root / f"s{sidx + 1}.json")
                 for sidx in range(n_scenarios)
             ]
         from basin_bmp_sim.execution.output_safety import reserve_native_output, finish_native_output
@@ -100,7 +100,7 @@ def _run_one_scenario(
     sidx: int,
     seed: int,
     outputs_dir: Path,
-    scenario_definition: BMPScenario | None = None,
+    scenario_definition: CoupledReplayRecord | None = None,
 ) -> Dict[Tuple[str, str, str, str], List[Tuple[int, float, float]]]:
     """Run one scenario and write its output files.
 

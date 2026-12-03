@@ -1,6 +1,6 @@
 # Concepts and experimental design
 
-[Documentation index](index.md)
+[Documentation index](index.md) | [Terminology reference](terminology.md)
 
 ## Purpose and scope
 
@@ -15,22 +15,26 @@ A model formulation is a particular mathematical representation of the environme
 
 ## The experimental unit
 
-An **implementation strategy** defines the landscape, eligible parcel/practice pairs, their selection weights, physical design assumptions, and stopping constraints. A **BMP realization** (or physical inventory) is one ordered collection of individual implementations drawn from that strategy. It includes host IDs, practice IDs, treatment fractions, physical designs and, if specified, realized costs. A **scientific evaluator** predicts numerical environmental responses given that inventory and its own inputs. An **ensemble** collects inventories and optionally their evaluated outcomes.
+An **implementation strategy** defines the landscape, eligible implementation sites and practices, their selection weights, physical design assumptions, and stopping constraints. An **inventory realization** (or physical BMP inventory) is one ordered collection of individual implementations drawn from that strategy. It includes host IDs, practice IDs, treatment fractions, physical designs and, if specified, realized costs. A **scientific evaluator** predicts numerical environmental responses given that inventory and its own inputs. An **ensemble** collects inventories and optionally their evaluated outcomes.
 
 Parcels are identifier-addressable spatial units; they need not be legal cadastral parcels. Their original geometry and identifier mapping are maintained by the user. Treatment can extend beyond the host, for example to upstream contributing parcels. An inventory tracks implementations, not exact geospatial construction footprints. A parcel that cannot host a practice may still be affected by it.
 
-The generator samples a parcel then an eligible practice within the parcel, without repeating a parcel/practice pair. Weights are relative conditional selection weights, not independent adoption probabilities. The resulting joint implementation distribution depends on eligibility, constraints and selection order. It should be justified using the study's evidence and intended implementation strategy.
+The generator samples an implementation site, then an eligible practice at that site, without repeating a site/practice pair. Sites may be parcels or explicitly supplied, independently weighted sub-parcel features, such as facilities. Feature identity does not add a new hydrologic parcel. Weights are relative conditional selection weights, not independent adoption probabilities. The resulting joint implementation distribution depends on eligibility, constraints and selection order. It should be justified using the study's evidence and intended implementation strategy. See [sub-parcel implementation features](standalone_generation.md#sub-parcel-implementation-features).
+
+The term **scenario** remains useful for a hypothetical management or environmental condition. It is also the existing response-schema name for the evaluated condition, paired with `baseline` and `change`. Use the more specific terms strategy, inventory, formulation and evaluation when identifying framework objects; a coupled replay record contains scientific draws in addition to physical implementation and is a different artifact from an inventory.
 
 ## Workflows
 
 | Workflow | When to use it | What is produced |
 |---|---|---|
-| Generation only | Study implementation and costs or export scenarios for another tool | Physical inventories |
+| Generation only | Study implementation and costs or export inventories for another tool | Physical inventories |
 | Decoupled independent evaluation | Scientific consequences do not determine the next placement; inventories are retained for reuse | Inventory ensemble and scientific responses |
 | Streaming independent evaluation | Large experiments where the main interest is ensemble-level outcomes | Online statistics and optionally retained records |
 | Coupled evaluation | Scientific responses influence the ongoing implementation transaction | Sequential annual scientific and implementation records |
 
 The independent contract is not tied to pollutants or an annual timestep. A model may resolve much finer scales internally, then report agreed scalar metrics. The currently available coupled BMI contract is specifically annual and pollutant-based. It is not a general replacement for the independent interface. The bundled annual models can evaluate fixed physical inventories through the [annual water-quality adapter](bundled_models/independent_inventory.md) including compatible animal feeding operation configurations; the coupled BMI replay contract remains separate.
+
+The primary study commands run and report all strategies sharing one scientific evaluation definition. A comparison across model formulations requires separate evaluations of retained inventories or separate studies, with compatible response metrics and documented scientific comparability.
 
 ## Uncertainty is a scientific interpretation
 

@@ -13,17 +13,17 @@ from typing import Sequence
 
 from basin_bmp_sim.interfaces.bmi.array_component import BmiArrayComponent
 from basin_bmp_sim.interfaces.exchange_variables import SCENARIO_VARIABLES, scenario_arrays
-from basin_bmp_sim.scenarios.generator import BMPScenario
+from basin_bmp_sim.implementation.coupled_replay import CoupledReplayRecord
 
 
 class StochasticScenarioBmi(BmiArrayComponent):
-    """Expose one completed BMPScenario per BMI logical update."""
+    """Expose one completed CoupledReplayRecord per BMI logical update."""
 
-    def __init__(self, scenarios: Sequence[BMPScenario] | None = None):
+    def __init__(self, scenarios: Sequence[CoupledReplayRecord] | None = None):
         super().__init__(SCENARIO_VARIABLES, name="Basin BMP recorded stochastic scenario generator")
         self._provided = None if scenarios is None else tuple(scenarios)
-        self._scenarios: tuple[BMPScenario, ...] = ()
-        self.current_scenario: BMPScenario | None = None
+        self._scenarios: tuple[CoupledReplayRecord, ...] = ()
+        self.current_scenario: CoupledReplayRecord | None = None
 
     def initialize(self, config_file: str = "") -> None:
         if self._initialized:
@@ -34,13 +34,13 @@ class StochasticScenarioBmi(BmiArrayComponent):
             scenarios = self._provided
         else:
             if not config_file:
-                raise ValueError("Initialize with a saved BMPScenario JSON file or directory")
+                raise ValueError("Initialize with a saved CoupledReplayRecord JSON file or directory")
             path = Path(config_file)
             if path.is_dir():
                 paths = sorted(path.glob("s[0-9]*.json"), key=lambda p: int(p.stem[1:]))
             else:
                 paths = [path]
-            scenarios = tuple(BMPScenario.load(p) for p in paths)
+            scenarios = tuple(CoupledReplayRecord.load(p) for p in paths)
         self._scenarios = tuple(scenarios)
         self._time = 0.0
         self._end_time = float(len(scenarios))

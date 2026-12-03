@@ -7,7 +7,7 @@ import sys
 import pytest
 import yaml
 
-from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
+from basin_bmp_sim.implementation.strategy import ImplementationStrategy
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 
 
@@ -27,7 +27,7 @@ def strategy():
 
 
 def test_reproducible_physical_inventory_and_costs():
-    prepared = StandaloneStrategy(strategy())
+    prepared = ImplementationStrategy(strategy())
     seed = next(prepared.worker_seeds())
     result = prepared.generate(1, seed)
     assert result == prepared.generate(1, seed)
@@ -45,9 +45,9 @@ def test_reproducible_physical_inventory_and_costs():
 def test_cost_uncertainty_is_independent_of_physical_inventory_without_budget():
     cfg = strategy()
     cfg["deterministic_design"] = False
-    original = StandaloneStrategy(cfg).generate(1, 7)
+    original = ImplementationStrategy(cfg).generate(1, 7)
     cfg["practices"][0]["cost_components"][0]["statistics"] = {"min": 50, "max": 100}
-    revised = StandaloneStrategy(cfg).generate(1, 7)
+    revised = ImplementationStrategy(cfg).generate(1, 7)
     assert [{k:v for k,v in p.items() if k != "cost_usd"} for p in original["placements"]] == [
         {k:v for k,v in p.items() if k != "cost_usd"} for p in revised["placements"]]
     assert original["total_cost_usd"] != revised["total_cost_usd"]
@@ -59,15 +59,15 @@ def test_hard_budget_and_missing_costs():
     cfg["parcels"][0]["eligible_cps"] = [340]
     cfg["parcels"][1]["weight"] = 0
     cfg["budget_usd"] = 19
-    result = StandaloneStrategy(cfg).generate(1, 3)
+    result = ImplementationStrategy(cfg).generate(1, 3)
     assert result["stop_reason"] == "budget_limit" and result["placements"] == []
     cfg["budget_usd"] = 20
-    assert StandaloneStrategy(cfg).generate(1, 3)["total_cost_usd"] == 20
+    assert ImplementationStrategy(cfg).generate(1, 3)["total_cost_usd"] == 20
     del cfg["practices"][0]["cost_components"]
     with pytest.raises(ValueError, match="Budget requires"):
-        StandaloneStrategy(cfg)
+        ImplementationStrategy(cfg)
     del cfg["budget_usd"]
-    result = StandaloneStrategy(cfg).generate(1, 3)
+    result = ImplementationStrategy(cfg).generate(1, 3)
     assert result["total_cost_usd"] is None and result["placements"][0]["cost_usd"] is None
 
 
@@ -81,7 +81,7 @@ def test_wetland_treats_noneligible_upstream_domain():
         {"pid": "upstream", "area_ha": 100, "perim_m": 1000, "weight": 0,
          "eligible_cps": [], "downstream_pid": "host"},
     ]
-    p = StandaloneStrategy(cfg).generate(1, 12)["placements"][0]
+    p = ImplementationStrategy(cfg).generate(1, 12)["placements"][0]
     assert p["design"]["treated"][0] == {"pid": "host", "fraction": 1.0}
     assert p["design"]["treated"][1]["pid"] == "upstream"
     assert 0 < p["design"]["treated"][1]["fraction"] <= 1
@@ -102,7 +102,7 @@ def test_invalid_strategy_rejected(mutate, match):
     cfg = strategy()
     mutate(cfg)
     with pytest.raises(ValueError, match=match):
-        StandaloneStrategy(cfg)
+        ImplementationStrategy(cfg)
 
 
 def test_file_workflow_and_no_overwrite(tmp_path):
@@ -114,8 +114,8 @@ def test_file_workflow_and_no_overwrite(tmp_path):
     assert info["status"] == "complete" and info["completed_realizations"] == 3
     assert info["software"]["framework_files"]
     assert (output / "strategy.yaml").read_bytes() == source.read_bytes()
-    for i, seed in enumerate(StandaloneStrategy(strategy()).worker_seeds(), 1):
-        assert json.loads((output / f"inventory_{i}.json").read_text()) == StandaloneStrategy(strategy()).generate(i, seed)
+    for i, seed in enumerate(ImplementationStrategy(strategy()).worker_seeds(), 1):
+        assert json.loads((output / f"inventory_{i}.json").read_text()) == ImplementationStrategy(strategy()).generate(i, seed)
     with pytest.raises(ValueError, match="new or empty"):
         generate_inventories(source, output)
     assert json.loads(manifest.read_text()) == info
@@ -126,7 +126,7 @@ def test_failed_export_remains_incomplete(tmp_path, monkeypatch):
     source.write_text(yaml.safe_dump(strategy()), encoding="utf-8")
     def fail(*args):
         raise ValueError("test failure")
-    monkeypatch.setattr(StandaloneStrategy, "generate", fail)
+    monkeypatch.setattr(ImplementationStrategy, "generate", fail)
     with pytest.raises(ValueError, match="test failure"):
         generate_inventories(source, tmp_path / "run")
     assert json.loads((tmp_path / "run/run_manifest.json").read_text())["status"] == "incomplete"
@@ -148,7 +148,7 @@ def test_custom_practice_can_use_existing_physical_design_family():
                          'cost_components': [{'unit': 'usd/m', 'statistics': {'value': 2}}]}]
     for row in cfg['parcels']:
         row['eligible_cps'] = [8001] if row['pid'] == 'a' else []
-    result = StandaloneStrategy(cfg).generate(1, 42)
+    result = ImplementationStrategy(cfg).generate(1, 42)
     assert result['bmp_count'] == 1
     placement = result['placements'][0]
     assert placement['cps'] == 8001 and placement['design']['family'] == 'grassed'
@@ -160,12 +160,12 @@ def test_custom_wetland_design_requires_connectivity():
     cfg = strategy()
     cfg['practices'][0]['design_family'] = 'wetland'
     with pytest.raises(ValueError, match='downstream_pid'):
-        StandaloneStrategy(cfg)
+        ImplementationStrategy(cfg)
     for row in cfg['parcels']:
         row['downstream_pid'] = None
     cfg['parcels'][1]['downstream_pid'] = 'a'
     cfg['deterministic_design'] = False
-    result = StandaloneStrategy(cfg).generate(1, 7)
+    result = ImplementationStrategy(cfg).generate(1, 7)
     assert all(p['design']['family'] == 'wetland' for p in result['placements'] if p['cps'] == 340)
 
 
@@ -174,13 +174,13 @@ def test_invalid_explicit_design_family(family):
     cfg = strategy()
     cfg['practices'][0]['design_family'] = family
     with pytest.raises(ValueError, match='design_family'):
-        StandaloneStrategy(cfg)
+        ImplementationStrategy(cfg)
 
 
 def test_default_design_family_is_numerically_unchanged_when_explicit():
     cfg = strategy()
     cfg['deterministic_design'] = False
-    original = StandaloneStrategy(cfg).generate(1, 7)
+    original = ImplementationStrategy(cfg).generate(1, 7)
     cfg['practices'][0]['design_family'] = 'infield'
     cfg['practices'][1]['design_family'] = 'grassed'
-    assert StandaloneStrategy(cfg).generate(1, 7) == original
+    assert ImplementationStrategy(cfg).generate(1, 7) == original

@@ -1,7 +1,7 @@
-"""Create cross-scenario summary plots.
+"""Create summary plots from annual coupled-evaluation trajectories.
 
-This module turns scenario trajectory data into line plots comparing BMP
-sequences across pollutants, outlets, and x/y-axis combinations.
+This module turns the coupled format's scenario trajectory data into line plots
+comparing BMP sequences across pollutants, outlets, and x/y-axis combinations.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from basin_bmp_sim.domain.constants import (
     YAXIS_TOTAL,
 )
 from basin_bmp_sim.common.logging import log_scope
-from basin_bmp_sim.results.trajectory_loading import load_trajectory_records
+from basin_bmp_sim.reporting.trajectory_loading import load_trajectory_records
 from basin_bmp_sim.domain.constants import DIR_OUTLET_TRAJECTORIES, FILE_ALL_SCENARIOS_PARQUET
 
 

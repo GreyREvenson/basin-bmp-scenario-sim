@@ -20,10 +20,11 @@ from basin_bmp_sim.config.validation.configuration import validate_config
 from basin_bmp_sim.domain.inventory import validate_inventory, validate_design_dimensions
 from basin_bmp_sim.domain.landscape import fingerprint_upstream
 from basin_bmp_sim.execution.input_provenance import scientific_input_references
-from basin_bmp_sim.scenarios.bmp_designs import BMPDesign
-from basin_bmp_sim.scenarios.generator import RealizedBMPPlacement, sample_bmp_response
-from basin_bmp_sim.scenarios.placement_selection import PlacementChoice
-from basin_bmp_sim.science.assemblies.annual_model_realization import AnnualModelRealization
+from basin_bmp_sim.implementation.bmp_designs import BMPDesign
+from basin_bmp_sim.implementation.coupled_generator import sample_bmp_response
+from basin_bmp_sim.implementation.coupled_replay import CoupledPlacementRecord
+from basin_bmp_sim.implementation.placement_selection import PlacementChoice
+from basin_bmp_sim.science.formulations.annual_realization import AnnualModelRealization
 from basin_bmp_sim.science.model_context import ScenarioModelContext
 from basin_bmp_sim.science.random_streams import scientific_stream, POLICY
 from basin_bmp_sim.science.prepared_inputs import PreparedModelInputs
@@ -121,7 +122,7 @@ def evaluate_annual_inventory(cfg, shared, inventory, rng, logger, *, feedlot_pr
     for record, (choice, design) in zip(inventory["placements"], plans):
         identity = (choice.pid, choice.cps, "feature", record["feature_id"]) if "feature_id" in record else (choice.pid, choice.cps, "parcel")
         efficiencies, failed, scale = sample_bmp_response(ctx, choice.cps, identity=identity)
-        placement = RealizedBMPPlacement(choice, design, efficiencies, failed, scale)
+        placement = CoupledPlacementRecord(choice, design, efficiencies, failed, scale)
         with scientific_stream(ctx, "bmp_recovery", *identity):
             pending = model.apply_placement(placement, inventory['realization_id'])
         # No economic sampling: complete the scientific accounting transaction.

@@ -17,15 +17,15 @@ from basin_bmp_sim.domain.constants import (
     OUTPUT_BUFFER_AREA, OUTPUT_CATCHMENT_RATIO, OUTPUT_IMPACTED_PIDS,
     OUTPUT_LINEAR_LENGTH, OUTPUT_PORTION_TREATED, OUTPUT_WETLAND_AREA,
 )
-from basin_bmp_sim.scenarios.bmp_designs import BMPDesign
-from basin_bmp_sim.scenarios.generator import RealizedBMPPlacement
-from basin_bmp_sim.scenarios.placement_selection import PlacementChoice
+from basin_bmp_sim.implementation.bmp_designs import BMPDesign
+from basin_bmp_sim.implementation.coupled_replay import CoupledPlacementRecord
+from basin_bmp_sim.implementation.placement_selection import PlacementChoice
 
 from basin_bmp_sim.interfaces.annual_model_contract import AnnualBMPPlacement, PLACEMENT_FIELDS
 from basin_bmp_sim.interfaces.exchange_variables import PLACEMENT_OUTPUT_VARIABLES, numeric_vector
 
 
-def placement_arrays(placement: RealizedBMPPlacement, ctx) -> dict[str, np.ndarray]:
+def placement_arrays(placement: CoupledPlacementRecord, ctx) -> dict[str, np.ndarray]:
     """Encode one pending design/response draw with no numerical rounding."""
     d = placement.design
     metadata = d.record_fields()
@@ -56,7 +56,7 @@ def placement_arrays(placement: RealizedBMPPlacement, ctx) -> dict[str, np.ndarr
     return {v.name: numeric_vector(fields[v.name], v.dtype) for v in PLACEMENT_OUTPUT_VARIABLES}
 
 
-def placement_from_arrays(values: Mapping[str, np.ndarray], ctx) -> RealizedBMPPlacement:
+def placement_from_arrays(values: Mapping[str, np.ndarray], ctx) -> CoupledPlacementRecord:
     """Rebuild the exact native placement object from BMI numerical values.
 
     Reject mismatched array dimensions, invalid parcel indices, impossible
@@ -98,7 +98,7 @@ def placement_from_arrays(values: Mapping[str, np.ndarray], ctx) -> RealizedBMPP
 
     # A replayed placement already has the complete cost and recovery-gain
     # record; cost is transferred after response through a separate variable.
-    return RealizedBMPPlacement(
+    return CoupledPlacementRecord(
         choice=PlacementChoice(idx, str(ctx.parcel_ids[idx]), cps),
         design=BMPDesign(family, metadata, treated, request.cost_quantity_ha),
         efficiency_by_pollutant=eff_rows, failed=request.failed,

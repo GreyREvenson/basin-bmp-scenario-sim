@@ -13,7 +13,7 @@ from typing import Any, Dict
 import numpy as np
 import pandas as pd
 
-from basin_bmp_sim.science.formulations.formulation_registry import validate_formulation_selection
+from basin_bmp_sim.science.formulations.registry import validate_formulation_selection
 from basin_bmp_sim.common.logging import log_scope
 from basin_bmp_sim.domain.constants import (
     DATA_PARCELS, DATA_POLLUTANTS,
@@ -30,7 +30,7 @@ from basin_bmp_sim.domain.constants import (
 class PreparedModelInputs:
     """Reusable validated model-input preparation, independent of the driver.
 
-    Builds validated lookup tables and worker inputs; does not execute scenarios.
+    Builds validated lookup tables and worker inputs; does not execute scientific realizations.
     """
 
     def __init__(self, cfg: Dict[str, Any], data: Dict[str, Any], logger: logging.Logger) -> None:

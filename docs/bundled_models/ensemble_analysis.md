@@ -565,7 +565,7 @@ and no output may collide with any input file.
 ### Scope and scientific meaning
 
 input-sensitivity accepted a *manually supplied* realization-aligned feature matrix. The opt-in exporter extracts the **actual realized values already
-recorded** in the `BMPScenario` replay definitions embedded in selected-backend BMI ensembles. The exporter does **not** run a scientific model, generate
+recorded** in the `CoupledReplayRecord` replay definitions embedded in selected-backend BMI ensembles. The exporter does **not** run a scientific model, generate
 new random draws, change RNG state, or alter the ensemble/checkpoint/replay files.
 Its output is deterministic for an unchanged ensemble.
 

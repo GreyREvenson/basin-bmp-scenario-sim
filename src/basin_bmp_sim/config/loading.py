@@ -391,7 +391,7 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any, *, include_strategy:
             # Reject incomplete feedlot length-based costing at input load time,
             # before a Monte Carlo worker ever selects the practice.
             if bmp_cost is not None and not bmp_cost.empty and feedlot_bmp_cps:
-                from basin_bmp_sim.scenarios.costs import _canonical_cost_unit
+                from basin_bmp_sim.implementation.costs import _canonical_cost_unit
                 for c in feedlot_bmp_cps:
                     cost_rows = bmp_cost[bmp_cost["cps"].astype(int) == c]
                     if not any(_canonical_cost_unit(row.get("unit")) == "usd/m"

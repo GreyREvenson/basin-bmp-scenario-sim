@@ -7,10 +7,10 @@ import pytest
 
 from basin_bmp_sim.interfaces.bmi import ExternalWatershedModelBmi, WatershedModelBmi
 from basin_bmp_sim.interfaces.placement_exchange import placement_arrays
-from basin_bmp_sim.scenarios.generator import StochasticScenarioGenerator
-from basin_bmp_sim.science.assemblies.annual_model_realization import AnnualModelRealization
+from basin_bmp_sim.implementation.coupled_generator import CoupledImplementationGenerator
+from basin_bmp_sim.science.formulations.annual_realization import AnnualModelRealization
 from basin_bmp_sim.science.model_context import ScenarioModelContext
-from basin_bmp_sim.science.formulations.formulation_builder import build_method_plan
+from basin_bmp_sim.science.formulations.builder import build_method_plan
 from basin_bmp_sim.bmp.response_method_registry import RESPONSE_IMPLEMENTATIONS
 from test_phase2_scenario_generation import _case
 from test_phase10_model_neutral_exchange import IndependentToyBackend, _domain
@@ -33,7 +33,7 @@ def test_shared_numeric_transaction_guards_and_reset(tmp_path, external):
             model.set_value('placement__cost', np.array([0.0]))
         with pytest.raises(RuntimeError, match='incomplete'):
             model.update()
-        generator = StochasticScenarioGenerator(ctx, cfg)
+        generator = CoupledImplementationGenerator(ctx, cfg)
         placement = generator.next_realization(ctx)
         for name, values in placement_arrays(placement, ctx).items():
             model.set_value(name, np.asarray(values))

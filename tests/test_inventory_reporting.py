@@ -12,10 +12,10 @@ from basin_bmp_sim.execution import stream_inventory as runner
 from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
-from basin_bmp_sim.execution.plot_inventory import plot_report
+from basin_bmp_sim.reporting.inventory_figures import plot_report
 from basin_bmp_sim.interfaces.inventory_evaluation import evaluate_inventory, parse_metrics, validate_impacts, MetricSpec
 from basin_bmp_sim.interfaces.annual_inventory_evaluator import evaluate_annual_inventory
-from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
+from basin_bmp_sim.implementation.strategy import ImplementationStrategy
 from reference_backend.inventory_demo import create_evaluator
 from test_inventory_evaluation import config, strategy
 from test_streaming_ensemble import _write, _summary, _counts
@@ -28,7 +28,7 @@ from test_independent_afo_evaluation import _payload, _separate_receiver, _inven
 def test_optional_attribution_and_reconciliation():
     cfg = config()
     metrics = parse_metrics(cfg['metrics'])
-    inventory = StandaloneStrategy(strategy()).generate(1, 7)
+    inventory = ImplementationStrategy(strategy()).generate(1, 7)
     model = create_evaluator(cfg['parameters'], {})
     plain = evaluate_inventory(inventory, model, metrics, 42)
     row = evaluate_inventory(inventory, model, metrics, 42, attributed_impacts=True)

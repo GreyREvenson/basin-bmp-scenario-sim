@@ -15,7 +15,8 @@ from basin_bmp_sim.interfaces.bmi import (
     MonteCarloDriverBmi, StochasticScenarioBmi, LiveScenarioGeneratorBmi, WatershedModelBmi,
 )
 from basin_bmp_sim.interfaces.exchange_variables import scenario_arrays
-from basin_bmp_sim.scenarios.generator import BMPScenario, StochasticScenarioGenerator
+from basin_bmp_sim.implementation.coupled_generator import CoupledImplementationGenerator
+from basin_bmp_sim.implementation.coupled_replay import CoupledReplayRecord
 from test_phase2_scenario_generation import _case, _capture
 
 
@@ -119,7 +120,7 @@ def test_watershed_bmi_uses_existing_scientific_kernels(tmp_path, case):
     assert_bmi_metadata(model)
     np.testing.assert_array_equal(value(model, "model__parcel_baseline_load_rate"),
                                   model.native_model.baseline_load_rates.ravel())
-    generator = StochasticScenarioGenerator(ctx, cfg)
+    generator = CoupledImplementationGenerator(ctx, cfg)
     placement = generator.next_realization(ctx)
     assert placement is not None
     model.set_placement(placement, scenario_id=1)
@@ -174,10 +175,10 @@ def test_driver_bmi_reproduces_native_worker_trajectory(tmp_path, monkeypatch):
         for pol in payload["pollutants"] for oid in payload["outlet_oids"]
     ])
     np.testing.assert_array_equal(reductions, expected)
-    replay1 = BMPScenario.load(tmp_path / "driver" / "scenario_definitions" / "s1.json")
-    replay2 = BMPScenario.load(tmp_path / "direct" / "scenario_definitions" / "s1.json")
+    replay1 = CoupledReplayRecord.load(tmp_path / "driver" / "scenario_definitions" / "s1.json")
+    replay2 = CoupledReplayRecord.load(tmp_path / "direct" / "scenario_definitions" / "s1.json")
     assert replay1 == replay2
-    monkeypatch.setattr("basin_bmp_sim.results.trajectory_output_manager.collect_and_write_trajectories", lambda *a, **kw: {})
+    monkeypatch.setattr("basin_bmp_sim.reporting.trajectory_output_manager.collect_and_write_trajectories", lambda *a, **kw: {})
     bmi.finalize()
 
 
@@ -200,13 +201,13 @@ def test_bmi_rejects_invalid_writes_and_unknown_variables(tmp_path, monkeypatch)
 @pytest.mark.parametrize("case", ["mixed_budget", "statistical_multi", "afo_recovery"])
 def test_live_generator_bmi_matches_native_rng_and_scientific_response(tmp_path, case):
     """The two adapters retain the exact interleaved generator/model RNG order."""
-    from basin_bmp_sim.science.assemblies.annual_model_realization import AnnualModelRealization
+    from basin_bmp_sim.science.formulations.annual_realization import AnnualModelRealization
     payload, cfg, seed = _case(case, tmp_path)
     logger = logging.getLogger("p5.live." + case)
 
     ctx_native = ScenarioModelContext(cfg, payload, logger, seed)
     native_model = AnnualModelRealization.initialize(ctx_native, logger)
-    native_gen = StochasticScenarioGenerator(ctx_native, cfg)
+    native_gen = CoupledImplementationGenerator(ctx_native, cfg)
     native_plan = native_gen.next_realization(ctx_native)
     native_pending = native_model.apply_placement(native_plan, 1)
     native_done = native_gen.complete_placement(

@@ -1,6 +1,6 @@
 """BMI variable-transfer mediator between generator and scientific model.
 
-The driver never passes a RealizedBMPPlacement, PendingPlacementResponse, or
+The driver never passes a CoupledPlacementRecord, PendingPlacementResponse, or
 scientific load array directly between components.  Each BMP is first exposed
 as flattened numeric generator outputs, copied via BMI ``get_value``, and
 received through watershed-model BMI ``set_value``.  Model-derived AFO gains
@@ -29,10 +29,10 @@ from basin_bmp_sim.interfaces.bmi.watershed_model_bmi import WatershedModelBmi
 from basin_bmp_sim.interfaces.placement_exchange import PLACEMENT_FIELDS
 from basin_bmp_sim.interfaces.bmi.record_exchange import decode_bmp_record
 from basin_bmp_sim.interfaces.coupling_lifecycle import CouplerPhase, negotiate_lifecycle
-from basin_bmp_sim.scenarios.generator import BMPScenario
+from basin_bmp_sim.implementation.coupled_replay import CoupledReplayRecord
 from basin_bmp_sim.interfaces.exchange_variables import EXCHANGE_SCHEMA_VERSION, MODEL_VARIABLES
 from basin_bmp_sim.interfaces.domain_exchange import DOMAIN_FIELDS
-from basin_bmp_sim.scenarios.generator_context import GeneratorModelContext
+from basin_bmp_sim.implementation.coupled_context import CoupledImplementationContext
 
 
 def get_bmi_value(component, name: str) -> np.ndarray:
@@ -160,7 +160,7 @@ class AnnualBmiScenarioCoupler:
         self.logger = logger
         self.scenario_id = int(scenario_id)
         self.seed = int(seed)
-        self.generator_context = GeneratorModelContext(ctx, self.seed)
+        self.generator_context = CoupledImplementationContext(ctx, self.seed)
         self.generator = LiveScenarioGeneratorBmi(
             self.generator_context, cfg, scenario_id=self.scenario_id,
             seed=self.seed, replay=replay, require_domain_import=True,
@@ -320,7 +320,7 @@ class AnnualBmiScenarioCoupler:
         raw = get_bmi_value(self.generator, "scenario__replay_utf8").tobytes()
         try:
             data = json.loads(raw.decode("utf-8"))
-            scenario = BMPScenario.from_dict(data)
+            scenario = CoupledReplayRecord.from_dict(data)
         except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
             raise ValueError("Invalid BMI replay JSON payload") from exc
         if scenario.scenario_id != self.scenario_id or scenario.seed != self.seed:

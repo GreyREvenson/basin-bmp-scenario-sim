@@ -8,7 +8,7 @@ from basin_bmp_sim.common.units import canonical_cost_unit
 from basin_bmp_sim.common.validation import integer, list_value, text
 from basin_bmp_sim.domain.cost_tables import load_cost_table
 from basin_bmp_sim.common.logging import log_scope  # installs Logger.verbose
-from basin_bmp_sim.scenarios.parcel_source import parcel_source_path, domain_source_path, resolve_parcel_source
+from basin_bmp_sim.implementation.parcel_source import parcel_source_path, domain_source_path, resolve_parcel_source
 
 
 def cost_source_path(config, base):

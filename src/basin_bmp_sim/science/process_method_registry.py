@@ -1,7 +1,7 @@
 """Approved process implementations used by annual watershed formulations.
 
 This is a *runtime* registry: each identifier resolves to the actual scientific
-callable executed by the PLET/RUSLE assembly. It does not authorize mixing
+callable executed by the PLET/RUSLE formulation. It does not authorize mixing
 algorithms; allowed combinations remain defined in the formulation registry.
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ class ProcessImplementation:
 
 
 def _initialize_statistical_pathway_loads(ctx, logger):
-    from basin_bmp_sim.science.assemblies.statistical_annual import initialize_statistical_baseline
+    from basin_bmp_sim.science.formulations.statistical import initialize_statistical_baseline
     return initialize_statistical_baseline(ctx, len(ctx.pollutants), logger)
 
 

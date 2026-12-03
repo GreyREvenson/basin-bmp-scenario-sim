@@ -8,14 +8,14 @@ from shapely.geometry import box
 
 from basin_bmp_sim.interfaces.annual_inventory_evaluator import evaluate_annual_inventory
 from basin_bmp_sim.execution.monte_carlo_driver import _run_one_scenario
-from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
+from basin_bmp_sim.implementation.strategy import ImplementationStrategy
 from test_plet_end_to_end_regression import _config, _single_mass_afo_payload
 
 LOGGER = logging.getLogger(__name__)
 
 
 def _inventory(shared, host='P1', *, count=1):
-    return StandaloneStrategy({
+    return ImplementationStrategy({
         'schema_version': 1, 'base_seed': 42, 'n_realizations': 1,
         'max_placements': count, 'deterministic_design': True,
         'practices': [{'cps': 340, 'weight': 1}],

@@ -1,14 +1,14 @@
-"""Resolve a reviewed formulation to executable scientific methods.
+"""Resolve a supported model formulation to executable scientific methods.
 
-The formulation registry alone establishes scientific approval. This builder
-checks that every approved method is actually implemented, and constructs
-per-realization bound method sets. It does not permit arbitrary YAML mixes.
+The registry declares supported combinations. This builder verifies that each
+method is implemented and constructs bound methods for an annual realization.
+It does not permit arbitrary YAML combinations or establish empirical validity.
 """
 from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
 
-from basin_bmp_sim.science.formulations.formulation_registry import Formulation, validate_formulation_selection
+from basin_bmp_sim.science.formulations.registry import Formulation, validate_formulation_selection
 from basin_bmp_sim.bmp.response_method_registry import (
     BMPResponseMethod, resolve_response_method,
 )
@@ -68,7 +68,7 @@ def build_method_plan(cfg: Mapping[str, Any], mode: str) -> ScientificMethodPlan
         )
     # Selection already validates the approved formulation.
     if mode == "plet_rusle":
-        from basin_bmp_sim.science.assemblies.plet_rusle_annual import initialize_plet_rusle_baseline
+        from basin_bmp_sim.science.formulations.plet_rusle import initialize_plet_rusle_baseline
         methods = resolve_plet_process_methods(form.process_methods)
 
         def initialize(ctx, logger):

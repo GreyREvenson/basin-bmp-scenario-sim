@@ -1,4 +1,4 @@
-# Basin BMP Scenario Simulation Framework
+# Basin BMP Simulation Framework
 
 A model-agnostic framework for uncertainty analysis and probabilistic assessment of watershed best management practice (BMP) implementation strategies.
 
@@ -10,25 +10,30 @@ The framework was developed to help watershed managers, researchers and other st
 
 ## Workflow description
 
-The user describes the study domain and BMP implementation strategies (e.g., 'we plan to implement cover crops and treatement wetlands and can spend x-amount of money (USD) to support implementation). The implementation strategies are then passed to a stochastic BMP inventory generator that creates an ensemble of individual BMP inventories for the study domain, and individual BMP and inventory-wide costs are optionally estimated via a simple emphirical stochastic cost model. The ensemble of BMP inventories is then passed to one or more environmental models to predict the individual (if possible) and aggregate impact of the BMPs within each inventory. The framework is intended to be model agnostic and facilitate evaluation of ensembles of BMP inventories across alternative structures and/or model-parameterizations. The **physical BMP inventory**, rather than a particular environmental model, is meant to be the common experimental input. An inventory identifies each implementation, its host spatial unit, physical design, treated units and optional cost. 
+The user describes the study domain and one or more BMP implementation strategies, such as implementing cover crops and treatment wetlands within specified financial constraints. A stochastic BMP inventory generator creates an ensemble of individual BMP inventories for the study domain. Individual BMP and inventory-wide costs are optionally estimated using a simple cost model with fixed or stochastic rates supplied by the user. Scientific evaluators then apply selected environmental **model formulations** and **parameterizations** to predict aggregate impacts and, where supported, individual attributable impacts.
+
+The framework is intended to be model agnostic and facilitate evaluation of the same physical inventories across alternative model formulations, parameterizations and environmental conditions. The **physical BMP inventory** is the common experimental input. An inventory identifies each implementation, its host spatial unit, physical design, treated units and optional cost. Inventories can also be generated and analyzed for implementation and cost questions without an environmental evaluator.
 
 ```mermaid
 flowchart TD
-    S[Landscape and implementation strategy] --> G[Stochastic physical BMP generation w/ stochastic cost estimation]
-    G --> I[Ensemble (one or more) of individual BMP inventories]
-    I --> D[Ensemble (one or more) of environmental models to simulate BMP impacts]
-    D --> A[Environmental metrics and ensemble analysis]
+    S["Landscape and implementation strategy"] --> G["Stochastic inventory generation and optional costs"]
+    G --> I["Physical inventory ensemble"]
+    I --> E["Scientific evaluation"]
+    I --> A["Ensemble and decision analysis"]
+    E --> A
 ```
 
 - **Generate:** sample eligible locations, practice types, designs and optional costs, subject to implementation constraints. No environmental model is required.
 - **Evaluate:** supply a scientific evaluator that consumes an inventory and returns named environmental metrics with declared units and spatial and temporal supports. 
 - **Inform:** summarize distributions of environmental outcomes, assess joint budget and environmental target attainment, compare strategy trade-offs and investigate variation in implementation, scientific parameters and conditional performance.
 
+One study coordinates all configured strategies under one shared evaluation definition. To compare alternative model formulations, evaluate retained inventories in separate scientific runs or configure separate studies; the study command does not automatically cross a list of formulations. See the [terminology reference](docs/terminology.md) and [study configuration guide](docs/study_execution.md).
+
 Water quality is the original and primary application, but the experimental machinery is not specific to pollutants or a particular environmental model. Problems involving spatially distributed management interventions may be able to use the same approach to evaluate groundwater recharge, flood mitigation, carbon storage, habitat or other environmental outcomes. The selected scientific model must provide the appropriate calculations; these additional applications are not claims of bundled scientific capabilities.
 
 ## Scientific uncertainty
 
-Uncertainty in BMP impacts may reflect **aleatory variability** and/or **epistemic lack of knowledge**. Uncertainty in implementation, design, costs, environmental conditions and BMP performance can reflect aleatory and epistemic uncertainty. Uncertainty in model structure is generally epistemic. Aleatory and epistemic uncertainty is represented in this framework.
+Uncertainty in BMP impacts may reflect **aleatory variability** and/or **epistemic lack of knowledge**. Implementation, design, costs, environmental conditions and BMP performance can involve either or both; uncertainty in model structure is generally epistemic. The framework can propagate these uncertainties when they are represented by the chosen inputs and experimental design. Their classification depends on the study question and available evidence, and is not inferred automatically from a parameter name or probability distribution. Monte Carlo sampling error from a finite ensemble is a separate issue.
 
 Read [concepts and experimental design](docs/concepts.md) and [uncertainty representation](docs/uncertainty_experiments.md) for definitions, sampling scopes and interpretation of variance components. Probability estimates are conditional on the specified strategy, scientific model formulation and assumptions, not unconditional predictions of success.
 
@@ -60,7 +65,7 @@ basin-bmp-run examples/independent/study.yaml outputs/independent_study
 basin-bmp-report outputs/independent_study
 ```
 
-For specialized experiments, see [decomposing the study commands](docs/advanced_commands.md). The four East Fork model/parameterization directories include illustrative animal feeding operation inputs.
+For specialized experiments, see [decomposing the study commands](docs/advanced_commands.md). The four East Fork formulation/parameterization directories include illustrative animal feeding operation inputs.
 
 For real landscapes, read parcel dimensions, eligibility, weights and drainage directly from a GeoPackage and optionally export normalized GIS join tables. See the [GIS workflow](docs/gis_workflow.md) and runnable East Fork example.
 
@@ -75,7 +80,8 @@ To connect your own model, supply a Python factory returning a callable `evaluat
 | Topic | Guide |
 |---|---|
 | Scientific concepts, workflows and scope | [Concepts](docs/concepts.md) |
-| Generate inventories, strategy schema and cost assumptions | [BMP scenario generation](docs/standalone_generation.md) |
+| Terms, configuration roles and source organization | [Terminology reference](docs/terminology.md) |
+| Generate inventories, strategy schema and cost assumptions | [BMP inventory generation](docs/standalone_generation.md) |
 | Connect scientific models, metrics and paired baselines | [Independent evaluation](docs/inventory_evaluation.md) |
 | Aleatory, epistemic and structural uncertainty | [Controlled uncertainty experiments](docs/uncertainty_experiments.md) |
 | Run and report a complete multi-strategy study | [Study execution](docs/study_execution.md) |
@@ -91,6 +97,8 @@ See the [complete documentation index](docs/index.md).
 ## Coupled scientific evaluation (optional)
 
 Some strategies require scientific feedback before selecting the next BMP. The framework also provides an annual, sequential BMI coupling path with bundled statistical and PLET/RUSLE pollutant models and an external annual backend interface. Install the optional dependencies with `python -m pip install -e ".[native]"`. The bundled annual models also evaluate fixed standalone inventories through an optional [water-quality evaluator](docs/bundled_models/independent_inventory.md) (including compatible animal feeding operation configurations). The coupled path remains appropriate for feedback-dependent implementation; neither path defines the core framework. See [bundled scientific implementations](docs/bundled_models/index.md) for scientific assumptions, configurations and examples.
+
+A saved record of a coupled run includes placement-specific scientific draws as well as physical choices, so the original run can be replayed with its original inputs and seeds. This is the meaning of the internal name `CoupledReplayRecord`; it is a different artifact from the physical inventory used to compare formulations. See [the replay explanation](docs/terminology.md#what-is-a-coupled-replay-record).
 
 ## Scope and reproducibility
 

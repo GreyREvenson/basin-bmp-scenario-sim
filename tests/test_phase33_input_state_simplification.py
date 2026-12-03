@@ -17,7 +17,7 @@ from basin_bmp_sim.domain.statistics_validation import (
 from basin_bmp_sim.execution import monte_carlo_driver
 from basin_bmp_sim.science.model_context import ScenarioModelContext
 from basin_bmp_sim.science.prepared_inputs import PreparedModelInputs
-from basin_bmp_sim.scenarios.generator_context import GeneratorModelContext
+from basin_bmp_sim.implementation.coupled_context import CoupledImplementationContext
 from test_phase2_scenario_generation import _case
 from test_serial_stacking_live import _minimal_cfg, _minimal_data
 
@@ -38,7 +38,7 @@ def test_worker_payload_cannot_install_methods_or_realization_state(tmp_path):
     assert callable(ctx._sample_from_stats)
     assert not hasattr(ctx, "current_pathway_load_rates")
     assert ctx.cfg is cfg
-    generator = GeneratorModelContext(ctx, seed)
+    generator = CoupledImplementationContext(ctx, seed)
     assert generator.rng is not ctx.rng
     assert generator.afo_inputs is None
     assert generator.parcel_ids is not ctx.parcel_ids

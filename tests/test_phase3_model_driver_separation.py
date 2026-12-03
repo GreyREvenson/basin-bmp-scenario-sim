@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 
 from basin_bmp_sim.science.model_context import ScenarioModelContext
-from basin_bmp_sim.science.assemblies.annual_model_realization import AnnualModelRealization
-from basin_bmp_sim.scenarios.generator import StochasticScenarioGenerator
+from basin_bmp_sim.science.formulations.annual_realization import AnnualModelRealization
+from basin_bmp_sim.implementation.coupled_generator import CoupledImplementationGenerator
 from test_phase2_scenario_generation import _case
 
 
@@ -22,7 +22,7 @@ def test_native_model_api_preserves_response_and_replay(case, tmp_path):
     initial = scientific.baseline_load_rates.copy()
     np.testing.assert_array_equal(scientific.load_rates, initial)
 
-    generator = StochasticScenarioGenerator(ctx, cfg)
+    generator = CoupledImplementationGenerator(ctx, cfg)
     generator.validate_replay(ctx, 1, seed)
     plan = generator.next_realization(ctx)
     assert plan is not None

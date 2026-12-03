@@ -9,7 +9,7 @@ from basin_bmp_sim.execution import study, stream_inventory
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.execution.input_provenance import evaluation_input_paths, ANNUAL_EVALUATOR
 from basin_bmp_sim.execution.inventory_artifacts import inventory_source
-from basin_bmp_sim.scenarios.strategy_inputs import resolve_strategy
+from basin_bmp_sim.implementation.strategy_inputs import resolve_strategy
 from test_inventory_evaluation import strategy, config
 
 

@@ -11,7 +11,7 @@ import yaml
 from basin_bmp_sim.execution import stream_inventory as runner
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
-from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
+from basin_bmp_sim.implementation.strategy import ImplementationStrategy
 from basin_bmp_sim.analysis.inventory_decisions import decision_summary
 from test_inventory_evaluation import strategy, config
 
@@ -46,7 +46,7 @@ def _counts(out):
 
 
 def test_seed_access_matches_spawn():
-    prepared = StandaloneStrategy(strategy())
+    prepared = ImplementationStrategy(strategy())
     expected = [int(x.generate_state(1, dtype=np.uint64)[0])
                 for x in np.random.SeedSequence(prepared.base_seed).spawn(prepared.n_realizations)]
     assert list(prepared.worker_seeds()) == expected

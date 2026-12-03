@@ -17,7 +17,7 @@ flowchart TD
     W -->|Physical domain, AFO recovery, RNG state| G
     G -->|Realized cost and RNG state| W
     W --> R[Results and accounting]
-    G --> S[Scenario definition for replay]
+    G --> S["Saved record of a coupled run"]
     R --> A[Ensemble analysis of completed model-neutral results]
 ```
 
@@ -32,18 +32,44 @@ routes represent annual scenarios rather than a continuous time series.
 |---|---|
 | `config/` | File loading, normalization, scope resolution, schema and cross-table validation |
 | `domain/`, `common/` | Parcel relationships, parameter domains, shared numerical validation, distributions, units and I/O primitives |
-| `scenarios/` | Placement eligibility, design, stochastic sampling, costs, stopping policy and replay |
+| `implementation/` | Placement eligibility, design, stochastic sampling, costs, stopping policy and replay |
 | `bmp/` | BMP practice definitions, response selection and scientific response algorithms |
-| `science/` | Deterministic input preparation, annual model state, statistical and PLET/RUSLE assemblies, AFOs, routing and accounting |
+| `science/` | Deterministic input preparation, annual scientific state, model formulations, AFOs, routing and accounting |
 | `interfaces/` | BMI adapters, numerical exchange, startup manifests, lifecycle, model-neutral backend contracts |
 | `execution/` | CLI, Monte Carlo and BMI orchestration, ensemble execution, checkpointing, output safety and provenance |
-| `results/` | Native output collection and plotting |
+| `reporting/` | Native output collection and all figure rendering; numerical analysis remains in `analysis/` |
 | `analysis/` | Decision support and post-processing of completed model-neutral ensembles |
 | `certification/` | Contract acceptance, portability and release evidence checks |
 
 `src/reference_backend/` is an independent reference backend for exercising
 interoperability; it is not a replacement scientific formulation or evidence
 of scientific equivalence.
+
+The model-formulation registry, method-plan builder and annual assembly code
+share `science/formulations/`. Statistical and PLET/RUSLE baseline construction
+live in `statistical.py` and `plet_rusle.py`; `annual_realization.py` coordinates
+the selected methods. Reusable process calculations remain in the other
+scientific packages.
+
+## Saved records and replay
+
+In a **coupled run**, implementation selection and scientific evaluation proceed
+together, one BMP at a time, and may use scientific feedback. A **saved record
+of a coupled run** stores its realized choices and placement-specific scientific
+draws. Its internal Python types are `CoupledReplayRecord` and
+`CoupledPlacementRecord` in `implementation.coupled_replay`.
+
+**Replay** means reproducing the run with those recorded choices and response
+draws, together with its original scientific inputs, configuration and seeds.
+The record is not a complete scientific-state snapshot: baseline sampling still
+depends on the original inputs and seed. A physical BMP inventory instead
+describes the implementations without scientific response draws, so it can be
+evaluated under other model formulations. See the [terminology
+reference](../terminology.md#what-is-a-coupled-replay-record).
+
+The existing version-1 replay JSON, `scenario_id`, native output filenames and
+BMI exchange names are retained. The internal class rename introduces no new
+configuration file or command.
 
 ## Input preparation and state ownership
 
@@ -57,11 +83,11 @@ of scientific equivalence.
    fields from the prepared worker payload and owns a worker RNG. Input
    tables and lookup structures are treated as read-only (not deeply frozen);
    the annual model creates its mutable realization state at initialization.
-4. `scenarios.generator_context.GeneratorModelContext` owns a detached copy of
+4. `implementation.coupled_context.CoupledImplementationContext` owns a detached copy of
    the generator inputs and its own RNG. It does not copy scientific load
    arrays. The BMI domain and versioned RNG-state exchanges preserve the
    established native draw order across the separate components.
-5. `science.assemblies.annual_model_realization.AnnualModelRealization` applies
+5. `science.formulations.annual_realization.AnnualModelRealization` applies
    a method plan, establishes baseline loads and processes each BMP against
    the remaining loads. It owns baseline/current totals; the native adapter
    holds a pending scientific response until cost is supplied. The context

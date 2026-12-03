@@ -10,7 +10,7 @@ from basin_bmp_sim.analysis.pareto import pareto_flags
 from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
-from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
+from basin_bmp_sim.implementation.strategy import ImplementationStrategy
 from test_inventory_evaluation import strategy, config
 
 
@@ -34,7 +34,7 @@ def target():
 def test_spatial_counts_include_zero_parcels_and_distinguish_host_treatment():
     cfg = strategy()
     cfg['parcels'].append(dict(pid='c', area_ha=1, perim_m=100, weight=0, eligible_cps=[]))
-    gen = StandaloneStrategy(cfg)
+    gen = ImplementationStrategy(cfg)
     first, second = gen.generate(1, 3), gen.generate(2, 4)
     # A custom external design can affect additional parcels; built-in infield cannot.
     for inv in (first, second):

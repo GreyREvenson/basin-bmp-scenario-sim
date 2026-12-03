@@ -1,9 +1,10 @@
-"""Scientific execution of a single annual watershed-model realization.
+"""Scientific execution of a single annual watershed model realization.
 
 Owns baseline state, sequential BMP response, manure-induced source changes,
 mass accounting, and delivery to outlets. It has no IO, configuration parsing,
 or stochastic BMP placement policy; the driver coordinates those concerns.
-This is a native Python model contract, not yet a CSDMS BMI implementation.
+The independent evaluator and annual BMI adapters use this same scientific
+state; their execution and exchange contracts remain separate.
 """
 from __future__ import annotations
 from basin_bmp_sim.bmp.sampling.selection import _get_bmp_name
@@ -13,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Tuple
 import numpy as np
 from basin_bmp_sim.science.afo.recovery import apply_afo_feedlot_manure_effect
-from basin_bmp_sim.science.formulations.formulation_builder import ScientificMethodPlan, build_method_plan
+from basin_bmp_sim.science.formulations.builder import ScientificMethodPlan, build_method_plan
 from basin_bmp_sim.domain.constants import (
     OUTPUT_TREATED, OUTPUT_REMOVED, OUTPUT_COST_USD, OUTPUT_IMPACTED_PIDS,
     OUTPUT_LINEAR_LENGTH, OUTPUT_BUFFER_AREA, OUTPUT_PORTION_TREATED,
@@ -30,7 +31,7 @@ from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual
 
 @dataclass
 class PendingPlacementResponse:
-    """Physical BMP result before the generator realizes placement cost."""
+    """Scientific BMP response before the coupled placement cost is completed."""
     bmp_record: Dict[str, Any]
     pre_bmp_load_rates: np.ndarray
     mass_rate_outputs: Dict[str, np.ndarray]
@@ -45,7 +46,7 @@ class AnnualModelRealization:
     """Mutable state of one modeled realization, independent of the driver.
 
     All scientific methods use this isolated state and the context passed to
-    the scientific kernels; the driver handles only scenario policy and IO.
+    the scientific kernels; the driver handles implementation policy and IO.
     """
     ctx: Any
     baseline_load_rates: np.ndarray

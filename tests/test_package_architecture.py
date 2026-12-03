@@ -26,18 +26,46 @@ def test_source_tree_has_single_package_and_no_legacy_alias_files():
     assert not (package / "bmp.py").exists()
     assert not (package / "plotting.py").exists()
     assert not (package / "summaries.py").exists()
+    # Internal package migrations must not leave competing Python owners.
+    # Bytecode remnants from an editable installation are harmless.
+    for relative in ("scenarios", "results", "science/assemblies"):
+        assert not any((package / relative).rglob("*.py")), relative
 
 
 def test_internal_python_imports_use_canonical_package_name():
     package = Path(basin_bmp_sim.__file__).parent
+    retired = (
+        "src", "basin_bmp_sim.scenarios", "basin_bmp_sim.results",
+        "basin_bmp_sim.science.assemblies",
+        "basin_bmp_sim.science.formulations.formulation_registry",
+        "basin_bmp_sim.science.formulations.formulation_builder",
+    )
     for file in package.rglob("*.py"):
         tree = ast.parse(file.read_text(encoding="utf-8"), filename=str(file))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
-                assert not any(alias.name == "src" or alias.name.startswith("src.")
-                               for alias in node.names), file
+                modules = [alias.name for alias in node.names]
             elif isinstance(node, ast.ImportFrom) and node.module is not None:
-                assert node.module != "src" and not node.module.startswith("src."), file
+                modules = [node.module]
+            else:
+                continue
+            assert not any(module == prefix or module.startswith(prefix + ".")
+                           for module in modules for prefix in retired), file
+
+
+def test_analysis_does_not_own_figure_renderers():
+    """Keep numerical analysis usable independently of graphical presentation."""
+    analysis = Path(basin_bmp_sim.__file__).parent / "analysis"
+    for file in analysis.glob("*.py"):
+        tree = ast.parse(file.read_text(encoding="utf-8"), filename=str(file))
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                assert not node.name.startswith("render_"), file
+            elif isinstance(node, ast.Import):
+                assert not any(alias.name.split(".")[0] == "matplotlib"
+                               for alias in node.names), file
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                assert node.module.split(".")[0] != "matplotlib", file
 
 
 def test_packaged_scientific_assets_and_public_contract_are_accessible():

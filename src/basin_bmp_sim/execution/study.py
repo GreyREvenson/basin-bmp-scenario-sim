@@ -26,10 +26,10 @@ from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.execution.input_provenance import (
     _file_content_sha256, external_factory_source, scientific_software_manifest, sqlite_companions, evaluation_input_paths,
 )
-from basin_bmp_sim.execution.plot_inventory import KINDS, plot_report
+from basin_bmp_sim.reporting.inventory_figures import KINDS, plot_report
 from basin_bmp_sim.execution.stream_inventory import _publish, _publish_bytes, stream_ensemble
 from basin_bmp_sim.interfaces.inventory_evaluation import parse_metrics
-from basin_bmp_sim.scenarios.strategy_inputs import absolute_strategy_paths, strategy_sources
+from basin_bmp_sim.implementation.strategy_inputs import absolute_strategy_paths, strategy_sources
 
 
 def _yaml(raw):

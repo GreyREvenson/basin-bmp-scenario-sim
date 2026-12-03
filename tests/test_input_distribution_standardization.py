@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import basin_bmp_sim.scenarios.sampling as sampling
+import basin_bmp_sim.implementation.sampling as sampling
 from basin_bmp_sim.config.statistical_loading import _expand_pollutant_load_rate_defaults
 from basin_bmp_sim.config.plet_loading import _load_plet_hydrology_lookup, _load_plet_parameter_table
 from basin_bmp_sim.domain.statistics_validation import validate_numeric_distribution_rows

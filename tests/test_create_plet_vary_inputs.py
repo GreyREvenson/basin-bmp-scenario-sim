@@ -166,7 +166,7 @@ def test_synthetic_inputs_are_copied_and_use_valid_distributions(tmp_path: Path)
     assert groups == [("123456789001", 1)]
 
     # Distinct outcomes are produced by the actual shared sampler.
-    from basin_bmp_sim.scenarios import sampling
+    from basin_bmp_sim.implementation import sampling
     import numpy as np
     class SampleCtx:
         rng = np.random.default_rng(7)

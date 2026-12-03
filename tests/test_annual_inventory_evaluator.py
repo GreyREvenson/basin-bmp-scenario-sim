@@ -8,13 +8,13 @@ import pytest
 
 from basin_bmp_sim.interfaces import annual_inventory_evaluator as adapter
 from basin_bmp_sim.interfaces.inventory_evaluation import MetricSpec, evaluate_inventory
-from basin_bmp_sim.scenarios.standalone import StandaloneStrategy
+from basin_bmp_sim.implementation.strategy import ImplementationStrategy
 from test_phase2_scenario_generation import _case
 from test_input_scopes import inputs, write_tables, plet_domain_tables
 
 
 def _inventory(codes=(340, 412, 656)):
-    strategy = StandaloneStrategy({
+    strategy = ImplementationStrategy({
         'schema_version': 1, 'base_seed': 33, 'n_realizations': 1,
         'max_placements': len(codes), 'deterministic_design': True,
         'practices': [{'cps': cps, 'weight': 1} for cps in codes],
@@ -33,9 +33,9 @@ def test_fixed_inventory_repeated_evaluation(case, tmp_path, monkeypatch):
     cfg.update(bmp_limit_n=0, bmp_limit_usd=0., bmp_fail_rate=0.)
     def forbidden(*args, **kwargs):
         raise AssertionError('Physical implementation or cost was resampled')
-    monkeypatch.setattr('basin_bmp_sim.scenarios.generator.sample_bmp_design', forbidden)
-    monkeypatch.setattr('basin_bmp_sim.scenarios.generator.StochasticScenarioGenerator.next_placement', forbidden)
-    monkeypatch.setattr('basin_bmp_sim.scenarios.sampling_context.SamplingContext._get_bmp_cost', forbidden)
+    monkeypatch.setattr('basin_bmp_sim.implementation.coupled_generator.sample_bmp_design', forbidden)
+    monkeypatch.setattr('basin_bmp_sim.implementation.coupled_generator.CoupledImplementationGenerator.next_placement', forbidden)
+    monkeypatch.setattr('basin_bmp_sim.implementation.sampling_context.SamplingContext._get_bmp_cost', forbidden)
     metrics = tuple(MetricSpec(f'{p}_export', 'kg/yr', 'outlet', ('O1',), 'annual', True)
                     for p in shared['pollutants'])
     def evaluate(value, rng):
