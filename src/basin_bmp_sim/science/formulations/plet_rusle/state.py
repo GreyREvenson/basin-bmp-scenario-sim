@@ -1,14 +1,15 @@
-"""Plet state for the annual PLET/RUSLE model."""
+"""Parcel parameters, concentrations and pathway load rates for one PLET/RUSLE realization."""
 
 from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
+
 import numpy as np
 
 
-
 @dataclass
-class LoadState:
+class PletRusleState:
     """Container for per-parcel scenario state.
 
     The state stores current sampled values, baseline values, parcel ordering,

@@ -1,22 +1,21 @@
-"""Plet initialization for the annual PLET/RUSLE model."""
-
+"""Initialize parcel and AFO baseline loads for the annual PLET/RUSLE formulation."""
 from __future__ import annotations
+
 from typing import Any, Dict, List, Tuple
+
 import numpy as np
-from basin_bmp_sim.domain.constants import (
-    PLET_PATHWAY_VALUES as PLET_PATHWAY_NAMES,
-)
-from basin_bmp_sim.science.plet_defaults import apply_plet_parameter_defaults
-from basin_bmp_sim.science.nutrients.surface_load_plet_emc import calculate_plet_pathway_load_rates
-from basin_bmp_sim.science.plet_sampling import (
-    _sample_concentrations,
-    _sample_parameter_table,
-    _sample_plet_hydrology,
-)
-from basin_bmp_sim.science.plet_state import LoadState
+
+from basin_bmp_sim.domain.constants import PLET_PATHWAY_VALUES
+from basin_bmp_sim.science.afo.feedlot import apply_afo_baseline
+from basin_bmp_sim.science.afo.manure import mass_afo_realization
+
+from .parameters import apply_plet_parameter_defaults
+from .pathway_loads import calculate_plet_pathway_load_rates
+from .sampling import _sample_concentrations, _sample_parameter_table, _sample_plet_hydrology
+from .state import PletRusleState
 
 
-def initialize_plet_rusle_state(ctx: Any, *, process_methods=None) -> Tuple[np.ndarray, LoadState]:
+def initialize_plet_rusle_state(ctx: Any, *, process_methods=None) -> Tuple[np.ndarray, PletRusleState]:
     """Create the initial parcel load state for a scenario.
 
     This function samples parcel-level parameters and concentrations, verifies
@@ -31,7 +30,7 @@ def initialize_plet_rusle_state(ctx: Any, *, process_methods=None) -> Tuple[np.n
 
     Returns
     -------
-    tuple[numpy.ndarray, LoadState]
+    tuple[numpy.ndarray, PletRusleState]
         Baseline parcel loads and the corresponding mutable load state.
 
     Raises
@@ -49,7 +48,7 @@ def initialize_plet_rusle_state(ctx: Any, *, process_methods=None) -> Tuple[np.n
 
     parameters: List[Dict[str, Any]] = []
     load_rates = np.zeros((len(parcel_ids), len(ctx.pollutants)), dtype=float)
-    pathway_load_rates = np.zeros((len(parcel_ids), len(ctx.pollutants), len(PLET_PATHWAY_NAMES)), dtype=float)
+    pathway_load_rates = np.zeros((len(parcel_ids), len(ctx.pollutants), len(PLET_PATHWAY_VALUES)), dtype=float)
     hydrology_cache: Dict[Tuple[str, str], float] = {}
     for i, pid in enumerate(parcel_ids):
         # Input completeness and concentration coverage are validated once in
@@ -80,7 +79,7 @@ def initialize_plet_rusle_state(ctx: Any, *, process_methods=None) -> Tuple[np.n
         pathway_load_rates[i, :, :] = parcel_pathway_load_rates
         load_rates[i, :] = np.sum(pathway_load_rates[i, :, :], axis=1)
 
-    state = LoadState(
+    state = PletRusleState(
         parcel_ids=parcel_ids,
         parameters=parameters,
         concentrations=concentrations,
@@ -93,3 +92,23 @@ def initialize_plet_rusle_state(ctx: Any, *, process_methods=None) -> Tuple[np.n
         baseline_pathway_load_rates=pathway_load_rates.copy(),
     )
     return load_rates, state
+
+
+def initialize_plet_rusle_baseline(ctx, logger, *, process_methods=None):
+    """Sample baseline parcel loads, PLET state, and AFO assignments."""
+    afo_assignments = []
+    manure_mass_ledger = []
+    baseline_load_rates, load_state = initialize_plet_rusle_state(
+        ctx, process_methods=process_methods
+    )
+    ctx.current_pathway_load_rates = load_state.pathway_load_rates
+    if (ctx.afo_inputs or {}).get("method") == "mass_based":
+        afo_assignments, manure_mass_ledger = mass_afo_realization(ctx, state=load_state)
+    else:
+        afo_assignments = apply_afo_baseline(ctx, load_state)
+    if afo_assignments:
+        baseline_load_rates = load_state.pathway_load_rates.sum(axis=2)
+    ctx.pathway_names = ["surface", "subsurface"]
+    logger.info("Generated baseline_load_rates PLET/RUSLE load_rates for surface and subsurface pathways")
+
+    return baseline_load_rates, load_state, afo_assignments, manure_mass_ledger

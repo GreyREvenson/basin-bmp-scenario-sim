@@ -357,7 +357,7 @@ def load_scoped_input_tables(
             if "pathway" in table:
                 from basin_bmp_sim.config.table_sources import _normalize_pathway_column
                 table = _normalize_pathway_column(table, name, logger)
-            from basin_bmp_sim.science.plet_classification import normalize_plet_hsg, normalize_plet_land_cover
+            from basin_bmp_sim.science.formulations.plet_rusle.parameters import normalize_plet_hsg, normalize_plet_land_cover
             for column, normalize in (("land_cover", normalize_plet_land_cover), ("hsg", normalize_plet_hsg)):
                 if column in table:
                     table[column] = table[column].map(normalize)

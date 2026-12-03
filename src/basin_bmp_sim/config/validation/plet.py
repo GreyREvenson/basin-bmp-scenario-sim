@@ -3,11 +3,13 @@
 from __future__ import annotations
 from typing import Dict, List, Optional, Sequence
 import pandas as pd
+from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
+    _rows_for_pid,
+    canonical_parameter_name,
+    normalize_plet_hsg,
+    normalize_plet_land_cover,
+)
 from basin_bmp_sim.domain.constants import COL_PID, COL_POLLUTANT
-from basin_bmp_sim.science.plet_rows import _rows_for_pid
-
-
-
 
 
 def validate_plet_input_table(table: pd.DataFrame, parcel_ids: Sequence[str]) -> pd.DataFrame:
@@ -32,7 +34,6 @@ def validate_plet_input_table(table: pd.DataFrame, parcel_ids: Sequence[str]) ->
 
     """
     from basin_bmp_sim.domain.constants import PLET_CLASSIFICATION_PARAMETERS, PLET_DERIVED_PARAMETERS as _PLET_DERIVED_PARAMETERS
-    from basin_bmp_sim.science.plet_classification import canonical_parameter_name, normalize_plet_hsg, normalize_plet_land_cover
     normalized = table.copy()
     raw_parameter_labels = normalized["parameter"].map(
         lambda value: str(value).strip().lower().replace("-", "_").replace(" ", "_")
@@ -104,7 +105,6 @@ def validate_plet_runtime_inputs(
 
     """
     from basin_bmp_sim.domain.constants import PLET_REQUIRED_INPUTS as _REQUIRED_PLET_INPUTS, RUSLE_REQUIRED_INPUTS as _REQUIRED_RUSLE
-    from basin_bmp_sim.science.plet_classification import canonical_parameter_name
 
     if rusle_inputs is not None and not rusle_inputs.empty and "parameter" in rusle_inputs.columns:
         raw_parameter_labels = rusle_inputs["parameter"].map(

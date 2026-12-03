@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
-from basin_bmp_sim.science.plet_rows import _rows_for_pid
-from basin_bmp_sim.science.plet_classification import normalize_plet_hsg, normalize_plet_land_cover
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Union, Tuple
 import pandas as pd
 from basin_bmp_sim.common.utils import concat_input_rows
+from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
+    _rows_for_pid,
+    canonical_parameter_name,
+    normalize_plet_hsg,
+    normalize_plet_land_cover,
+)
 from basin_bmp_sim.domain.constants import (
     CFG_PARCELS,
     CFG_HUC_PARAMETERS,
@@ -58,7 +62,6 @@ def _effective_plet_classification_pairs(
     table: pd.DataFrame, parcel_ids: Sequence[str]
 ) -> List[Tuple[str, str]]:
     """Return normalized land-cover/HSG pairs actually used by modeled parcels."""
-    from basin_bmp_sim.science.plet_classification import canonical_parameter_name, normalize_plet_hsg, normalize_plet_land_cover
 
     pairs: set[Tuple[str, str]] = set()
     for pid in map(str, parcel_ids):
@@ -95,7 +98,6 @@ def _load_plet_hydrology_records(
         contains duplicate rows, or contains stochastic definitions.
     """
     from basin_bmp_sim.domain.constants import PLET_DERIVED_PARAMETERS as _PLET_DERIVED_PARAMETERS
-    from basin_bmp_sim.science.plet_classification import canonical_parameter_name, normalize_plet_hsg, normalize_plet_land_cover
     path = Path(lookup_path)
     if not path.exists():
         raise FileNotFoundError(f"PLET hydrology lookup table not found: {path}")
@@ -145,7 +147,6 @@ def _load_parameter_stats_table(
     """Load a parcel parameter statistics table from a frame or CSV path(s)."""
     if source is None:
         return None
-    from basin_bmp_sim.science.plet_classification import canonical_parameter_name
     df = _load_table_source(source, [COL_PID, "parameter"], label, logger)
     df = _normalize_identifier_columns(df, [COL_PID], label, allow_null_pid=True)
     if parcel_ids is not None:
@@ -166,7 +167,6 @@ def _load_plet_parameter_table(
     """Load PLET numeric parameters and fixed land-cover/HSG classifications."""
     if source is None:
         return None
-    from basin_bmp_sim.science.plet_classification import canonical_parameter_name
     from basin_bmp_sim.domain.constants import PLET_CLASSIFICATION_PARAMETERS
     df = _load_table_source(source, [COL_PID, "parameter"], LOAD_PLET_INPUTS, logger)
     df = _normalize_identifier_columns(df, [COL_PID], LOAD_PLET_INPUTS, allow_null_pid=True)
@@ -233,7 +233,6 @@ def _load_plet_hydrology_lookup(
             "input_infiltration_fraction in parcels.gpkg"
         )
     from basin_bmp_sim.domain.constants import PLET_HSG_VALUES, PLET_LAND_COVERS
-    from basin_bmp_sim.science.plet_classification import canonical_parameter_name, normalize_plet_hsg, normalize_plet_land_cover
     if isinstance(path, pd.DataFrame):
         table = normalize_columns(path.copy())
         require_columns(
@@ -520,7 +519,6 @@ def _assemble_huc12_plet_parameter_source(
         )
         if parameter in {"r", "k", "ls", "c", "p"}:
             require_columns(table, ["land_cover"], table_name, logger)
-            from basin_bmp_sim.science.plet_classification import normalize_plet_land_cover
             table["land_cover"] = table["land_cover"].map(normalize_plet_land_cover)
         keys = [COL_HUC12] + (["land_cover"] if parameter in {"r", "k", "ls", "c", "p"} else [])
         validate_unique_rows(table, keys, table_name)
@@ -539,7 +537,6 @@ def _assemble_huc12_plet_parameter_source(
         # materialize that context here before unit-aware validation.
         table.insert(1, "parameter", parameter)
         if parameter == "hsg":
-            from basin_bmp_sim.science.plet_classification import normalize_plet_hsg
             require_columns(table, ["value"], table_name, logger)
             other_stats = [col for col in statistic_columns(table.columns) if col != "value"]
             if other_stats and table[other_stats].notna().any(axis=1).any():
@@ -568,7 +565,6 @@ def _merge_huc12_plet_parameters(
     an automatic HUC12/parameter sample group is assigned so one value is drawn
     per HUC12 per scenario and shared by all parcels in that HUC12.
     """
-    from basin_bmp_sim.science.plet_classification import canonical_parameter_name
 
     out = parcel_source.copy()
     if huc_source is None or huc_source.empty:
@@ -641,7 +637,6 @@ def _merge_huc12_plet_concentrations(
     logger: Any,
 ) -> pd.DataFrame:
     """Apply HUC12/land-cover concentrations beneath parcel-specific rows."""
-    from basin_bmp_sim.science.plet_classification import normalize_plet_land_cover
 
     package = ci_get(cfg, CFG_HUC_PARAMETERS)
     if package is None:

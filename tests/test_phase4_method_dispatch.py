@@ -21,7 +21,7 @@ from basin_bmp_sim.science.annual.realization import AnnualModelRealization
 from basin_bmp_sim.science.annual.context import AnnualScientificContext
 from basin_bmp_sim.execution.annual.generation import AnnualPlacementGenerator
 from basin_bmp_sim.execution.annual.context import AnnualPlacementContext
-from test_phase2_scenario_generation import _case
+from test_phase2_scenario_generation import _case, _capture
 
 
 def test_approved_formulations_bind_existing_kernels():
@@ -63,6 +63,28 @@ def test_runoff_and_nutrient_registry_dispatch_actually_executed(tmp_path, monke
     assert scientific.method_plan.formulation.identifier == "plet_rusle_annual_v1"
     assert calls["runoff"] > 0
     assert calls["nutrients"] > 0
+
+
+def test_published_plet_diagnostics_use_resolved_process_methods(tmp_path, monkeypatch):
+    for family, identifier, compute in (
+        ("runoff", "plet_curve_number", lambda params: (1.0, 0.5, 4.0, 6.0)),
+        ("infiltration", "plet_balance", lambda params: 9.0),
+        ("sediment", "rusle", lambda params: 23.0),
+    ):
+        monkeypatch.setitem(PROCESS_IMPLEMENTATIONS[family], identifier,
+                            ProcessImplementation(family, identifier, compute))
+
+    output, _ = _capture(monkeypatch, tmp_path, "mixed_budget")
+    diagnostics = output["tables"]["load_parameters/s1.parquet"]
+    expected = {
+        "event_rainfall_in": 1.0, "event_runoff_in": 0.5,
+        "annual_storm_runoff_in": 4.0, "annual_runoff_in": 6.0,
+        "annual_infiltration_in": 9.0, "sediment_load_rate_kg_ha_yr": 23.0,
+    }
+    for stage in ("initial", "final"):
+        for field, value in expected.items():
+            assert diagnostics[f"{stage}_{field}"] == [value]
+    assert diagnostics["initial_surface_tss_load_rate_kg_ha_yr"] == [23.0]
 
 
 def test_bmp_response_registry_dispatch_used_by_realization(tmp_path, monkeypatch):

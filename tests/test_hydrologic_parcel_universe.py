@@ -23,7 +23,7 @@ from basin_bmp_sim.domain.constants import (
     OUTPUT_TREATED,
     OUTPUT_WETLAND_AREA,
 )
-from basin_bmp_sim.science.plet_initialization import initialize_plet_rusle_state
+from basin_bmp_sim.science.formulations.plet_rusle.baseline import initialize_plet_rusle_state
 from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
 from basin_bmp_sim.science.annual.context import AnnualScientificContext
 
@@ -204,7 +204,7 @@ def test_grassed_design_respects_config(
 
 
 def test_plet_initialization_uses_full_hydrologic_parcel_universe(monkeypatch) -> None:
-    import basin_bmp_sim.science.plet_initialization as lg
+    import basin_bmp_sim.science.formulations.plet_rusle.baseline as lg
 
     ctx = SimpleNamespace(
         parcel_ids=["A", "B", "C"],

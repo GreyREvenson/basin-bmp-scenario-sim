@@ -26,7 +26,7 @@ from basin_bmp_sim.config.scopes import (
 from basin_bmp_sim.config.validation.configuration import validate_config
 from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner
 from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
-from basin_bmp_sim.science.plet_sampling import _sample_parameter_table, _sample_plet_hydrology
+from basin_bmp_sim.science.formulations.plet_rusle.sampling import _sample_parameter_table, _sample_plet_hydrology
 from utils.create_parcel_huc import write_parcel_huc
 
 

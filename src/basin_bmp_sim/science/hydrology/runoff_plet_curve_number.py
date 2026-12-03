@@ -1,7 +1,7 @@
 """PLET curve-number annual runoff and rainfall-correction equations."""
 from __future__ import annotations
 from typing import Any, Mapping, Tuple
-from basin_bmp_sim.science.plet_defaults import apply_plet_parameter_defaults
+from basin_bmp_sim.science.formulations.plet_rusle.parameters import apply_plet_parameter_defaults
 from basin_bmp_sim.domain.constants import NONNEGATIVE_DOMAIN
 from basin_bmp_sim.domain.parameter_validation import validate_parameter_value, validate_scalar_in_domain
 

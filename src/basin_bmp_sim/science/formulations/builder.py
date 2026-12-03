@@ -68,7 +68,7 @@ def build_method_plan(cfg: Mapping[str, Any], mode: str) -> ScientificMethodPlan
         )
     # Selection already validates the approved formulation.
     if mode == "plet_rusle":
-        from basin_bmp_sim.science.formulations.plet_rusle import initialize_plet_rusle_baseline
+        from basin_bmp_sim.science.formulations.plet_rusle.baseline import initialize_plet_rusle_baseline
         methods = resolve_plet_process_methods(form.process_methods)
 
         def initialize(ctx, logger):

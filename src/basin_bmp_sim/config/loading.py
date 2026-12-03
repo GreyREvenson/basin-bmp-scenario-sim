@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from basin_bmp_sim.science.plet_rows import _rows_for_pid
-
 from pathlib import Path
 from typing import Any, Dict, List
 import numpy as np
+from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
+    _rows_for_pid,
+    canonical_parameter_name,
+)
 from basin_bmp_sim.domain.constants import (
     CFG_BMP_EFFICIENCY,
     CFG_BMP_SEL,
@@ -264,7 +266,6 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any, *, include_strategy:
                 raise ValueError(
                     "plet_rusle mode requires dedicated input_* parameter tables in parcels.gpkg"
                 )
-            from basin_bmp_sim.science.plet_classification import canonical_parameter_name
             canonical_names = package_parameters["parameter"].map(canonical_parameter_name)
             rusle_mask = canonical_names.isin(set(RUSLE_PARAMETER_NAMES))
             plet_source = package_parameters.loc[~rusle_mask].copy()

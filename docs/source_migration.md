@@ -64,6 +64,24 @@ scientific completion requires no economic cost, while the native coordinator
 adds the actual sampled cost to its output record. This does not change costs
 stored in physical inventories or treat unknown costs as known zero values.
 
+## PLET/RUSLE Python imports
+
+The annual evaluator factory and the `plet_rusle_annual_v1` formulation ID
+are unchanged. Custom Python scripts that imported internal PLET helpers can
+use the following modules. Paths in the first column are relative to
+`basin_bmp_sim.science`. Paths in the second column are relative to
+`basin_bmp_sim.science.formulations.plet_rusle`.
+
+| Previous module | Current module | Symbols |
+|---|---|---|
+| `plet_classification`, `plet_defaults`, `plet_rows` | `parameters` | Classification, scientific defaults and parcel overrides retain their function names. |
+| `plet_sampling` | `sampling` | Parcel parameters, hydrology and concentration samplers. |
+| `plet_initialization`, `formulations.plet_rusle` | `baseline` | `initialize_plet_rusle_state`, `initialize_plet_rusle_baseline`. |
+| `plet_state` | `state` | `LoadState` is now `PletRusleState`. |
+| `nutrients.surface_load_plet_emc` | `pathway_loads` | `calculate_plet_pathway_load_rates`. |
+| `nutrients.surface_load_plet_emc` | `diagnostics` | `calculate_load_diagnostics`. |
+| `diagnostics.load_parameter_records` | `diagnostics` | `model_parameter_records` is now `build_parameter_diagnostics`. |
+
 ## Integrating another scientific model
 
 A configured factory receives `(parameters, input_files)` and returns a

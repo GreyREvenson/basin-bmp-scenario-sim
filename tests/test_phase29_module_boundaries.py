@@ -5,6 +5,8 @@ from __future__ import annotations
 import ast
 from importlib import import_module
 from pathlib import Path
+import subprocess
+import sys
 
 
 _PACKAGE = Path(__file__).resolve().parents[1] / "src" / "basin_bmp_sim"
@@ -25,6 +27,12 @@ def test_removed_monoliths_have_no_compatibility_stubs() -> None:
     assert not (_PACKAGE / "science" / "model_context.py").exists()
     assert not (_PACKAGE / "science" / "prepared_inputs.py").exists()
     assert not (_PACKAGE / "science" / "formulations" / "annual_realization.py").exists()
+    for retired_module in (
+        "plet_classification.py", "plet_defaults.py", "plet_initialization.py",
+        "plet_rows.py", "plet_sampling.py", "plet_state.py", "formulations/plet_rusle.py",
+        "nutrients/surface_load_plet_emc.py", "diagnostics/load_parameter_records.py",
+    ):
+        assert not (_PACKAGE / "science" / retired_module).exists(), retired_module
 
     # Validate canonical imports rather than relying on old re-export modules.
     names = (
@@ -48,20 +56,27 @@ def test_removed_monoliths_have_no_compatibility_stubs() -> None:
         "science.bmp_response.records",
         "science.bmp_response.sampling",
         "outputs.annual_replay",
-        "science.plet_state",
-        "science.plet_classification",
-        "science.plet_sampling",
-        "science.plet_initialization",
+        "science.formulations.plet_rusle.state",
+        "science.formulations.plet_rusle.parameters",
+        "science.formulations.plet_rusle.sampling",
+        "science.formulations.plet_rusle.baseline",
+        "science.formulations.plet_rusle.pathway_loads",
+        "science.formulations.plet_rusle.diagnostics",
     )
     for name in names:
         import_module("basin_bmp_sim." + name)
 
 
-def test_scientific_classification_does_not_import_input_loaders() -> None:
-    source = (_PACKAGE / "science" / "plet_classification.py").read_text(encoding="utf-8")
-    parsed = ast.parse(source)
-    imports = [node.module for node in ast.walk(parsed) if isinstance(node, ast.ImportFrom)]
-    assert all(not (name or "").startswith("basin_bmp_sim.config") for name in imports)
+def test_plet_classification_and_defaults_work_without_loaders_or_third_party_packages() -> None:
+    code = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from basin_bmp_sim.science.formulations.plet_rusle import parameters
+assert parameters.normalize_plet_hsg("b") == "B"
+assert parameters.apply_plet_parameter_defaults({}, ["TN"])["load_multiplier_tn"] == 1
+assert not any(name.startswith("basin_bmp_sim.config") for name in sys.modules)
+"""
+    subprocess.run([sys.executable, "-I", "-S", "-c", code, str(_PACKAGE.parent)], check=True)
 
 
 def test_code_imports_only_canonical_plet_and_validation_modules() -> None:

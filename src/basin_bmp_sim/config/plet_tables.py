@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 from basin_bmp_sim.common.utils import concat_input_rows
 from basin_bmp_sim.domain.constants import COL_PID
-from basin_bmp_sim.science.plet_defaults import _plet_parameter_defaults
+from basin_bmp_sim.science.formulations.plet_rusle.parameters import _plet_parameter_defaults
 
 
 def _append_parameter_defaults(

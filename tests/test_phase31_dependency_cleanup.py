@@ -13,7 +13,7 @@ from basin_bmp_sim.common.utils import is_nonblank
 from basin_bmp_sim.common.numerics import _safe_mass_ratio
 from basin_bmp_sim.common.distributions import stats_from_row
 from basin_bmp_sim.domain.parameter_validation import validate_parameter_value
-from basin_bmp_sim.science.plet_rows import _rows_for_pid
+from basin_bmp_sim.science.formulations.plet_rusle.parameters import _rows_for_pid
 
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "basin_bmp_sim"
 
@@ -26,7 +26,7 @@ def test_no_obsolete_import_surfaces() -> None:
         assert not (PACKAGE / name).exists(), name
     for name in (
         "common.distributions", "common.units", "domain.parameter_validation",
-        "common.utils", "common.numerics", "science.plet_rows",
+        "common.utils", "common.numerics", "science.formulations.plet_rusle.parameters",
     ):
         import_module("basin_bmp_sim." + name)
     for source in PACKAGE.rglob("*.py"):
@@ -98,7 +98,7 @@ def test_one_owner_for_repeated_helpers() -> None:
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 functions.setdefault(node.name, []).append(source.relative_to(PACKAGE).as_posix())
-    assert functions.get("_rows_for_pid") == ["science/plet_rows.py"]
+    assert functions.get("_rows_for_pid") == ["science/formulations/plet_rusle/parameters.py"]
     assert functions.get("_safe_mass_ratio") == ["common/numerics.py"]
     assert "_nonblank" not in functions
     assert "_row_stats_raw" not in functions

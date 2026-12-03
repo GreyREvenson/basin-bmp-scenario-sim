@@ -215,14 +215,19 @@ Other surface pollutants use runoff concentration only. Non-TSS subsurface
 loads use infiltration volume times subsurface concentration; subsurface TSS
 is zero. The pollutant-specific load multiplier scales both pathways.
 
-Science-owned optional defaults in `science/plet_defaults.py` are `ia_ratio=0`,
+The optional defaults in `science/formulations/plet_rusle/parameters.py` are `ia_ratio=0`,
 unit runoff, groundwater, sediment, sediment-delivery and pollutant-load
 multipliers, enrichment ratio 2, and sediment TN/TP percentages 0. Required
 hydrology and concentration data are not synthesized. These equations describe
 implementation, not calibrated behavior for a given basin. The later
 parcel-to-outlet delivery coefficients are separate from the sediment-generation
-SDR. See `science/hydrology/`, `science/sediment/` and `science/nutrients/`
-for canonical equation owners.
+SDR.
+
+The runoff and infiltration equations live in `science/hydrology/` and the
+RUSLE sediment equation in `science/sediment/`. The PLET/RUSLE formulation
+combines their results in `science/formulations/plet_rusle/pathway_loads.py`.
+Its `diagnostics.py` uses the same resolved runoff, infiltration and sediment
+methods to report the initial and final values for each parcel.
 
 ## Optional mass-based manure loading
 
@@ -230,6 +235,11 @@ An optional mass-based model accepts animal inventories, allocates manure TN
 and TP by field, and calculates annual surface exports using independently
 specified N and P export fractions (default). A runoff-adjusted export option
 uses PLET annual surface runoff relative to user-provided reference runoff.
-Equivalent PLET concentrations are calculated when runoff is positive; the
-default mass export does not depend on runoff. Groundwater stays unchanged.
+For receiving fields in a PLET/RUSLE run, the AFO module uses the parcel's
+PLET curve-number runoff for this adjustment and for converting exported
+or recovered mass to an equivalent concentration when runoff is positive.
+For direct feedlot loads it uses the curve number associated with the
+operation's paved fraction. These AFO calculations are specific to the PLET
+method. Default mass export depends only on the specified export fractions and
+available mass. The manure contribution enters the surface pathway.
 See [Mass-based AFO loading](afo_mass_based.md).

@@ -17,7 +17,7 @@ from basin_bmp_sim.common.landscape_geometry import ensure_metric_crs, reproject
 from basin_bmp_sim.config.table_sources import _merge_csvs, _normalize_integer_identifier_value, _validate_input_package_schema
 from basin_bmp_sim.config.loading import _load_cps
 from basin_bmp_sim.config.plet_loading import _load_plet_hydrology_lookup
-from basin_bmp_sim.science.plet_defaults import _plet_parameter_defaults
+from basin_bmp_sim.science.formulations.plet_rusle.parameters import _plet_parameter_defaults
 from basin_bmp_sim.common.io import MissingInputTableError, read_geopackage_table, read_geopackage_table_info
 
 
@@ -285,7 +285,7 @@ def test_plet_validation_applies_null_classification_defaults_to_integer_pids() 
 
 def test_plet_concentration_sampling_applies_null_defaults_to_integer_pids() -> None:
     """Runtime concentration sampling must honor schema-v3 NULL parcel defaults."""
-    from basin_bmp_sim.science.plet_sampling import _sample_concentrations
+    from basin_bmp_sim.science.formulations.plet_rusle.sampling import _sample_concentrations
 
     class FixedContext:
         @staticmethod

@@ -1,17 +1,20 @@
-"""Plet sampling for the annual PLET/RUSLE model."""
-
+"""Sample parcel parameters, concentrations and hydrology for PLET/RUSLE."""
 from __future__ import annotations
+
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
 import pandas as pd
+
+from basin_bmp_sim.common.distributions import sample_group_key, stats_from_row
 from basin_bmp_sim.domain.constants import (
     PLET_CLASSIFICATION_PARAMETERS,
     PLET_DERIVED_PARAMETERS as _PLET_DERIVED_PARAMETERS,
 )
-from basin_bmp_sim.common.distributions import sample_group_key, stats_from_row
-from basin_bmp_sim.science.random_streams import scientific_stream
-from basin_bmp_sim.science.plet_rows import _rows_for_pid
 from basin_bmp_sim.domain.parameter_validation import sampling_kind_for_parameter
-from basin_bmp_sim.science.plet_classification import (
+from basin_bmp_sim.science.random_streams import scientific_stream
+
+from .parameters import (
+    _rows_for_pid,
     canonical_parameter_name,
     normalize_plet_hsg,
     normalize_plet_land_cover,

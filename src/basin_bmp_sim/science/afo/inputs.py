@@ -11,7 +11,7 @@ from basin_bmp_sim.domain.constants import AFO_FEEDLOT_MAX_CONCENTRATIONS as _FE
 from basin_bmp_sim.common.distributions import stats_from_row
 from basin_bmp_sim.common.utils import is_nonblank
 from basin_bmp_sim.domain.statistics_validation import validate_named_parameter_stats, validate_stats_rows
-from basin_bmp_sim.science.plet_classification import normalize_plet_land_cover
+from basin_bmp_sim.science.formulations.plet_rusle.parameters import normalize_plet_land_cover
 
 from .shared import _animal_species, _need_columns, _finite
 from .excretion import reference_excretion_factors, _EXCRETION_PARAMETERS

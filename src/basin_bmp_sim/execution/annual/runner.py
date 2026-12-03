@@ -27,7 +27,7 @@ from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
 from basin_bmp_sim.science.accounting.afo_accounting import (
     build_operation_budget_rows, build_load_component_rows,
 )
-from basin_bmp_sim.science.diagnostics.load_parameter_records import model_parameter_records
+from basin_bmp_sim.science.formulations.plet_rusle.diagnostics import build_parameter_diagnostics
 from basin_bmp_sim.domain.constants import (
     CFG_BMP_COST,
     CFG_PARALLEL,
@@ -272,7 +272,9 @@ def _run_one_scenario(
 
         # The scientific model owns derived load diagnostics; the driver
         # merely collects and persists the model-supplied records.
-        scenario_load_parameters = model_parameter_records(ctx, sid, load_state)
+        scenario_load_parameters = build_parameter_diagnostics(
+            ctx, sid, load_state, process_methods=run.model.method_plan.process_methods,
+        )
 
         # Build summary tables once, then write parquet outputs.
         summary_df = collector.generate_summary_dataframe()
