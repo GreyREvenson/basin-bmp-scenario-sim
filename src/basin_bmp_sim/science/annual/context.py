@@ -1,4 +1,4 @@
-"""Worker scientific state and shared stochastic sampling operations."""
+"""Prepared scientific inputs and random sampling for one annual worker."""
 from __future__ import annotations
 from typing import Any, Dict
 from numpy.random import default_rng
@@ -10,10 +10,10 @@ from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
 
 
 class AnnualScientificContext:
-    """Per-realization scientific state initialized from prepared annual inputs.
+    """Scientific inputs and sampling operations used to initialize a realization.
 
-    Input tables and lookup structures are shared read-only. The annual
-    model initializes mutable arrays separately for each context.
+    The context owns the random stream. Each model realization owns its
+    baseline, evolving loads and AFO response state.
     """
     _sample_from_stats = _sample_from_stats
     _piecewise_quantile_sample = _piecewise_quantile_sample

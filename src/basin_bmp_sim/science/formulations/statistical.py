@@ -2,12 +2,13 @@
 from __future__ import annotations
 from typing import Any, Dict, Tuple
 import numpy as np
+from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.science.afo.manure import mass_afo_realization
 from basin_bmp_sim.common.distributions import sample_group_key
 from basin_bmp_sim.science.random_streams import scientific_stream
 
 
-def initialize_statistical_baseline(ctx, n_pol, logger):
+def initialize_statistical_baseline(ctx, n_pol, logger, *, response_state: AnnualResponseState):
     """Sample baseline parcel and pathway pollutant loads."""
     load_state = None
     afo_assignments = []
@@ -42,9 +43,9 @@ def initialize_statistical_baseline(ctx, n_pol, logger):
                         entry[path], str(_pid), ctx.pollutants[pol_idx], path
                     )
             baseline_load_rates[i, pol_idx] = float(np.sum(pathway_load_rates[i, pol_idx, :]))
-    ctx.current_pathway_load_rates = pathway_load_rates
+    response_state.pathway_load_rates = pathway_load_rates
     if (ctx.afo_inputs or {}).get("method") == "mass_based":
-        afo_assignments, manure_mass_ledger = mass_afo_realization(ctx)
+        afo_assignments, manure_mass_ledger = mass_afo_realization(ctx, response_state=response_state)
         baseline_load_rates[:, :] = pathway_load_rates.sum(axis=2)
     logger.info(
         "Generated statistical baseline_load_rates parcel load_rates across pathways: "

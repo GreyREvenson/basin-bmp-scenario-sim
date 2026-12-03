@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 from shapely.geometry import box
 
+from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.science.afo.inputs import load_afo_inputs
 from basin_bmp_sim.science.afo.feedlot import apply_afo_baseline, _feedlot_runoff_kg
 from basin_bmp_sim.bmp.pathways.plet_pathway_efficiency import _get_pathway_load_rates, _apply_pathway_reduction
@@ -83,7 +84,8 @@ def test_explicit_allocation_applies_manure_and_feedlot_without_subsurface_incre
     data = load_afo_inputs(_package(tmp_path / "afo.gpkg"), _parcels(), ["TN", "TP"])
     state = _state()
     context = _ctx(data)
-    allocation = apply_afo_baseline(context, state)
+    response = AnnualResponseState(state.pathway_load_rates)
+    allocation = apply_afo_baseline(context, state, response_state=response)
     assert {(x["afo_id"], x["receiving_pid"]) for x in allocation} == {("A1", "1"), ("A1", "3")}
     assert state.concentrations[2]["TN"] == pytest.approx(6.)  # 2+(6/12)*8
     assert state.concentrations[1]["TN"] == 2.
@@ -93,8 +95,8 @@ def test_explicit_allocation_applies_manure_and_feedlot_without_subsurface_incre
     assert state.pathway_load_rates[0, 0, 0] == pytest.approx(
         state.baseline_pathway_load_rates[0, 0, 0]
     )
-    assert context.current_afo_feedlot_pathway_rates[0, 0, 0] > 0.
-    assert context.current_afo_feedlot_pathway_rates[2, 0, 0] == 0.
+    assert response.afo.feedlot_pathway_rates[0, 0, 0] > 0.
+    assert response.afo.feedlot_pathway_rates[2, 0, 0] == 0.
 
 
 def test_manure_increment_is_independent_of_background_concentration(tmp_path):
@@ -107,7 +109,8 @@ def test_manure_increment_is_independent_of_background_concentration(tmp_path):
     data = load_afo_inputs(package, _parcels(), ["TN", "TP"])
     state = _state()
     state.concentrations[2]["TN"] = 20.0  # greater than sampled increment
-    apply_afo_baseline(_ctx(data), state)
+    response = AnnualResponseState(state.pathway_load_rates)
+    apply_afo_baseline(_ctx(data), state, response_state=response)
     assert state.concentrations[2]["TN"] == pytest.approx(20.5)
     assert state.concentrations[0]["TN"] == pytest.approx(2.4)  # host 80% eligible
     assert state.pathway_load_rates[2, 0, 1] == pytest.approx(2.)  # no manure subsurface
@@ -121,7 +124,8 @@ def test_zero_manure_increment_and_reject_negative(tmp_path):
         )
     data = load_afo_inputs(package, _parcels(), ["TN", "TP"])
     state = _state()
-    apply_afo_baseline(_ctx(data), state)
+    response = AnnualResponseState(state.pathway_load_rates)
+    apply_afo_baseline(_ctx(data), state, response_state=response)
     assert state.concentrations[2]["TN"] == pytest.approx(2.)
     with sqlite3.connect(package) as conn:
         conn.execute(
@@ -136,7 +140,9 @@ def test_negative_sampled_manure_increment_rejected(tmp_path):
     context = _ctx(data)
     context._sample_from_stats = lambda stats, kind=None: -0.1
     with pytest.raises(ValueError, match="sampled manure concentration increment"):
-        apply_afo_baseline(context, _state())
+        state = _state()
+        response = AnnualResponseState(state.pathway_load_rates)
+        apply_afo_baseline(context, state, response_state=response)
 
 
 def test_old_absolute_manured_table_is_not_accepted(tmp_path):
@@ -152,12 +158,18 @@ def test_old_absolute_manured_table_is_not_accepted(tmp_path):
 
 def test_sampled_nearest_and_random_assignment(tmp_path):
     data = load_afo_inputs(_package(tmp_path / "afo.gpkg", allocation="sampled"), _parcels(), ["TN", "TP"])
-    assignments = apply_afo_baseline(_ctx(data), _state())
+    state = _state()
+    response = AnnualResponseState(state.pathway_load_rates)
+    assignments = apply_afo_baseline(_ctx(data), state, response_state=response)
     assert [a["receiving_pid"] for a in assignments] == ["1", "2"]
     # The host is included and the random choice is reproducible for a seed.
     data["operations"][0]["selection"] = "random"
-    a = apply_afo_baseline(_ctx(data, seed=8), _state())
-    b = apply_afo_baseline(_ctx(data, seed=8), _state())
+    state = _state()
+    response = AnnualResponseState(state.pathway_load_rates)
+    a = apply_afo_baseline(_ctx(data, seed=8), state, response_state=response)
+    state = _state()
+    response = AnnualResponseState(state.pathway_load_rates)
+    b = apply_afo_baseline(_ctx(data, seed=8), state, response_state=response)
     assert a == b
     assert len(a) == 2 and a[0]["receiving_pid"] == "1"
     assert a[1]["receiving_pid"] in {"2", "3", "4"}
@@ -174,23 +186,22 @@ def test_invalid_host_duplicate_and_unsuitable_receiving_parcel(tmp_path):
     state = _state()
     state.parameters[2]["land_cover"] = "forest"
     with pytest.raises(ValueError, match="lacks eligible"):
-        apply_afo_baseline(_ctx(data), state)
+        response = AnnualResponseState(state.pathway_load_rates)
+        apply_afo_baseline(_ctx(data), state, response_state=response)
 
 
 def test_feedlot_bmp_reduces_only_feedlot_and_field_bmp_preserves_it(tmp_path):
     data = load_afo_inputs(_package(tmp_path / "afo.gpkg"), _parcels(), ["TN", "TP"])
     state = _state()
     context = _ctx(data)
-    apply_afo_baseline(context, state)
-    context.current_pathway_load_rates = state.pathway_load_rates
-    context.current_bmp_targets_feedlot = True
-    feedlot_before = context.current_afo_feedlot_pathway_rates[0, 0, 0]
-    field_before = context.current_pathway_load_rates[0, 0, 0] - feedlot_before
-    assert _get_pathway_load_rates(context, 0, 0, 0)["surface"] == pytest.approx(feedlot_before)
-    _apply_pathway_reduction(context, 0, 0, 1., {"surface": .5, "subsurface": 0.})
-    assert context.current_afo_feedlot_pathway_rates[0, 0, 0] == pytest.approx(feedlot_before * .5)
-    assert context.current_pathway_load_rates[0, 0, 0] == pytest.approx(field_before + feedlot_before*.5)
-    context.current_bmp_targets_feedlot = False
-    _apply_pathway_reduction(context, 0, 0, 1., {"surface": .5, "subsurface": 0.})
-    assert context.current_afo_feedlot_pathway_rates[0, 0, 0] == pytest.approx(feedlot_before * .5)
-    assert context.current_pathway_load_rates[0, 0, 0] == pytest.approx(field_before*.5 + feedlot_before*.5)
+    response = AnnualResponseState(state.pathway_load_rates)
+    apply_afo_baseline(context, state, response_state=response)
+    feedlot_before = response.afo.feedlot_pathway_rates[0, 0, 0]
+    field_before = response.pathway_load_rates[0, 0, 0] - feedlot_before
+    assert _get_pathway_load_rates(context, 0, 0, 0, response_state=response, targets_feedlot=True)["surface"] == pytest.approx(feedlot_before)
+    _apply_pathway_reduction(context, 0, 0, 1., {"surface": .5, "subsurface": 0.}, response_state=response, targets_feedlot=True)
+    assert response.afo.feedlot_pathway_rates[0, 0, 0] == pytest.approx(feedlot_before * .5)
+    assert response.pathway_load_rates[0, 0, 0] == pytest.approx(field_before + feedlot_before*.5)
+    _apply_pathway_reduction(context, 0, 0, 1., {"surface": .5, "subsurface": 0.}, response_state=response)
+    assert response.afo.feedlot_pathway_rates[0, 0, 0] == pytest.approx(feedlot_before * .5)
+    assert response.pathway_load_rates[0, 0, 0] == pytest.approx(field_before*.5 + feedlot_before*.5)

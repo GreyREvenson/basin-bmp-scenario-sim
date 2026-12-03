@@ -9,6 +9,7 @@ from test_afo import _package, _parcels, _state
 from test_afo_mass import _mass_package, _load
 from test_afo_input_cost_validation import _alter
 from test_input_distribution_standardization import Ctx
+from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.science.afo.inputs import load_afo_inputs
 from basin_bmp_sim.science.afo.feedlot import apply_afo_baseline
 from basin_bmp_sim.science.afo.manure import mass_afo_realization
@@ -81,27 +82,28 @@ def _run(root, mode, monkeypatch):
     ctx.parcel_area_ha = np.ones(4)
     ctx.pathway_names = ["surface", "subsurface"]
     state = _state() if mode != "statistical" else None
-    ctx.current_pathway_load_rates = (
-        state.pathway_load_rates if state is not None else np.ones((4, 2, 2))
+    response_state = AnnualResponseState(
+        pathway_load_rates=state.pathway_load_rates if state is not None else np.ones((4, 2, 2))
     )
     if mode == "concentration_increment":
         ctx.afo_inputs = load_afo_inputs(path, _parcels(), ctx.pollutants)
         _forbid_reparsing(monkeypatch)
-        assignments = apply_afo_baseline(ctx, state)
+        assignments = apply_afo_baseline(ctx, state, response_state=response_state)
         ledger, recovery = [], []
     else:
         ctx.afo_inputs = _load(path, mode=mode, feedlot_bmp_cps=[313],
                                runoff_adjusted_export=True, reference_runoff_mm=200)
         _forbid_reparsing(monkeypatch)
-        assignments, ledger = mass_afo_realization(ctx, state=state)
+        assignments, ledger = mass_afo_realization(ctx, state=state, response_state=response_state)
         recovery = apply_afo_feedlot_manure_effect(
-            ctx, "1", 313, ctx.current_pathway_load_rates.sum(axis=2),
+            ctx, "1", 313, response_state.pathway_load_rates.sum(axis=2),
+            response_state=response_state,
         )
     return dict(
         assignments=assignments, ledger=ledger, recovery=recovery,
-        loads=ctx.current_pathway_load_rates.tolist(),
-        feedlot=ctx.current_afo_feedlot_pathway_rates.tolist(),
-        manure=ctx.current_afo_manure_pathway_rates.tolist(),
+        loads=response_state.pathway_load_rates.tolist(),
+        feedlot=response_state.afo.feedlot_pathway_rates.tolist(),
+        manure=response_state.afo.manure_pathway_rates.tolist(),
         next_rng=ctx.rng.random(),
     )
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.bmp.wetland.response.plet_pathway_efficiency import _simulate_wetland
 from basin_bmp_sim.bmp.grassed_waterway.response.plet_pathway_efficiency import _simulate_grassed
 
@@ -85,7 +86,7 @@ def test_wetland_treats_nonselectable_upstream_parcels() -> None:
     ctx._sample_from_stats = lambda stats, kind=None: next(draws)
 
     load_rates = np.full((3, 1), 10.0, dtype=float)
-    ctx.current_pathway_load_rates = np.full((3, 1, 1), 10.0, dtype=float)
+    response_state = AnnualResponseState(pathway_load_rates=np.full((3, 1, 1), 10.0, dtype=float))
     bmp_rec = {}
     bmp_outputs = {
         OUTPUT_TREATED: np.zeros(1, dtype=float),
@@ -98,6 +99,7 @@ def test_wetland_treats_nonselectable_upstream_parcels() -> None:
         load_rates,
         bmp_rec,
         bmp_outputs,
+        response_state=response_state,
     )
 
     assert bmp_rec[OUTPUT_IMPACTED_PIDS] == "C,A,B"
@@ -111,7 +113,7 @@ def test_deterministic_wetland_design_uses_only_selected_parcel() -> None:
     cfg = {CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS: True}
     ctx = AnnualScientificContext(cfg, model, logging.getLogger("test_fixed_wetland"), seed=1)
     ctx._sample_from_stats = lambda *args, **kwargs: pytest.fail("design must not be sampled")
-    ctx.current_pathway_load_rates = np.full((3, 1, 1), 10.0, dtype=float)
+    response_state = AnnualResponseState(pathway_load_rates=np.full((3, 1, 1), 10.0, dtype=float))
     load_rates = np.full((3, 1), 10.0, dtype=float)
     record = {}
     outputs = {
@@ -119,7 +121,7 @@ def test_deterministic_wetland_design_uses_only_selected_parcel() -> None:
         OUTPUT_REMOVED: np.zeros(1, dtype=float),
     }
 
-    _simulate_wetland(ctx, 2, [{"surface": 0.5}], load_rates, record, outputs)
+    _simulate_wetland(ctx, 2, [{"surface": 0.5}], load_rates, record, outputs, response_state=response_state)
 
     assert record[OUTPUT_WETLAND_AREA] == pytest.approx(0.4)
     assert record[OUTPUT_CATCHMENT_RATIO] == pytest.approx(4.0)
@@ -153,7 +155,7 @@ def test_grassed_design_respects_config(
         return next(draw_iter)
 
     ctx._sample_from_stats = sample
-    ctx.current_pathway_load_rates = np.full((3, 1, 1), 10.0, dtype=float)
+    response_state = AnnualResponseState(pathway_load_rates=np.full((3, 1, 1), 10.0, dtype=float))
     load_rates = np.full((3, 1), 10.0, dtype=float)
     record = {}
     outputs = {
@@ -161,7 +163,7 @@ def test_grassed_design_respects_config(
         OUTPUT_REMOVED: np.zeros(1, dtype=float),
     }
 
-    _simulate_grassed(ctx, 2, [{"surface": 0.5}], load_rates, record, outputs)
+    _simulate_grassed(ctx, 2, [{"surface": 0.5}], load_rates, record, outputs, response_state=response_state)
 
     assert len(sampled) == len(draws)
     assert record[OUTPUT_LINEAR_LENGTH] == pytest.approx(100.0 * length_fraction)

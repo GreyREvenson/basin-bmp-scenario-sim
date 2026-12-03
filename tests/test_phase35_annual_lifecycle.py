@@ -26,7 +26,8 @@ def test_plet_state_has_single_pathway_array_and_no_legacy_groundwater(tmp_path)
     ctx = AnnualScientificContext(cfg, science_inputs(shared), logging.getLogger('phase35.state'), seed)
     realization = AnnualModelRealization.initialize(ctx, ctx.logger)
     state = realization.load_state
-    assert ctx.current_pathway_load_rates is state.pathway_load_rates
+    assert realization.response_state.pathway_load_rates is state.pathway_load_rates
+    assert not hasattr(ctx, "current_pathway_load_rates")
     assert not np.shares_memory(state.baseline_pathway_load_rates, state.pathway_load_rates)
     assert not hasattr(state, 'untreated_groundwater_load_rates')
     assert not hasattr(ctx, 'current_untreated_groundwater_load_rates')

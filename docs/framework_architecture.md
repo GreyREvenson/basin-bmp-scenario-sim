@@ -175,8 +175,8 @@ remain unchanged. See [annual execution](bundled_models/annual_execution.md).
 
 The annual evaluator prepares its full parcel domain and scientific lookup tables
 once per parameter set. The native runner prepares parcel-selection weights,
-practice probabilities and costs separately. Scientific kernels still carry
-mutable pathway and AFO state on each realization’s context. See the
+practice probabilities and costs separately. Each scientific realization owns
+the evolving pathway loads and AFO records used by response and reporting. See the
 [bundled model architecture](bundled_models/framework_architecture.md#native-state-and-execution-order)
 for input ownership and draw order.
 

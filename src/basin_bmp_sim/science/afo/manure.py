@@ -1,6 +1,8 @@
 """Mass-based manure loading and annual export."""
 
 from __future__ import annotations
+
+from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.science.random_streams import scientific_stream, animal_rows
 from typing import Any, Mapping
 import numpy as np
@@ -46,11 +48,11 @@ def manure_surface_export_kg(
 
 
 def mass_afo_realization(
-    ctx: Any, *, state: Any = None
+    ctx: Any, *, response_state: AnnualResponseState, state: Any = None
 ) -> tuple[list[dict], list[dict]]:
     """Add AFO loads to PLET or statistical pathway arrays, once per scenario.
 
-    Loads are kg/ha/year in current_pathway_load_rates. The manure allocation
+    Pathway load rates are measured in kg/ha/year. The manure allocation
     ledger records kg, and is unaffected by subsequent BMP applications.
     """
     inputs = ctx.afo_inputs
@@ -94,7 +96,7 @@ def mass_afo_realization(
     by_op: dict[str, list[dict]] = {}
     for rec in assignments:
         by_op.setdefault(rec["afo_id"], []).append(rec)
-    n_parcels, n_pol, n_paths = ctx.current_pathway_load_rates.shape
+    n_parcels, n_pol, n_paths = response_state.pathway_load_rates.shape
     feedlot = np.zeros((n_parcels, n_pol, n_paths), float)
     manure = np.zeros_like(feedlot)
     ledger: list[dict] = []
@@ -147,7 +149,7 @@ def mass_afo_realization(
             # No artificial zero-runoff constraint is imposed in that mode.
             runoff_mm = None
             if adjust_for_runoff:
-                runoff_mm, _, _ = _hydrology(inputs, pid, state, idx, ctx)
+                runoff_mm, _, _ = _hydrology(inputs, pid, state, idx, ctx, response_state=response_state)
             elif state is not None:
                 # Observed PLET runoff is used only for reporting and an
                 # equivalent concentration, never as a factor in Option A.
@@ -205,7 +207,7 @@ def mass_afo_realization(
             )
         else:
             _, host_precip_mm, rain_days = _hydrology(
-                inputs, host, state, host_idx, ctx
+                inputs, host, state, host_idx, ctx, response_state=response_state,
             )
             # Reuse exactly the PLET feedlot CN and concentration calculations
             # already used in PLET/RUSLE mode; no independent runoff input.
@@ -223,7 +225,7 @@ def mass_afo_realization(
             )
     # Baseline over the AFO footprint is displaced, not counted twice. Manure
     # loads are already absolute parcel area-normalized and must not be scaled.
-    baseline = ctx.current_pathway_load_rates
+    baseline = response_state.pathway_load_rates
     for pid, footprint_ha in footprint.items():
         if footprint_ha > 0:
             baseline[idx_map[pid], :, :] *= 1 - footprint_ha / areas[pid]
@@ -231,24 +233,24 @@ def mass_afo_realization(
     if state is not None:
         state.baseline_pathway_load_rates = baseline.copy()
         state.baseline_concentrations = [dict(row) for row in state.concentrations]
-    ctx.afo_bmp_operation_state = operation_state
-    ctx.afo_bmp_sources_by_parcel = sources_by_parcel
+    response_state.afo.operations = operation_state
+    response_state.afo.sources_by_parcel = sources_by_parcel
     effect_index: dict[tuple[str, int], list[dict[str, Any]]] = {}
     for effect in sorted(inputs.get("feedlot_manure_effects", []),
                          key=lambda rec: str(rec["afo_id"])):
         host = operation_state[str(effect["afo_id"])]["host_pid"]
         effect_index.setdefault((host, int(effect["cps"])), []).append(effect)
-    ctx.afo_bmp_effects_by_host_cps = effect_index
-    ctx.afo_bmp_effect_records = []
-    ctx.current_afo_feedlot_pathway_rates = feedlot
-    ctx.current_afo_manure_pathway_rates = manure
-    ctx.baseline_afo_feedlot_pathway_rates = feedlot.copy()
-    ctx.baseline_afo_manure_pathway_rates = manure.copy()
+    response_state.afo.effects_by_host_cps = effect_index
+    response_state.afo.effect_records = []
+    response_state.afo.feedlot_pathway_rates = feedlot
+    response_state.afo.manure_pathway_rates = manure
+    response_state.afo.baseline_feedlot_pathway_rates = feedlot.copy()
+    response_state.afo.baseline_manure_pathway_rates = manure.copy()
     return assignments, ledger
 
 
 def _hydrology(
-    inputs: Mapping, pid: str, state: Any, idx: int, ctx: Any
+    inputs: Mapping, pid: str, state: Any, idx: int, ctx: Any, *, response_state: AnnualResponseState,
 ) -> tuple[float, float, float | None]:
     """Runoff and actual (not runoff-day-corrected) precipitation, in mm/yr."""
     if state is None:
@@ -257,10 +259,7 @@ def _hydrology(
             raise ValueError(f"Statistical AFO parcel {pid} is missing runoff/precipitation inputs")
         # Inherited hydrology draws are shared, and each parcel's draw is reused
         # when multiple operations use that field.
-        cache = getattr(ctx, "_afo_hydro_cache", None)
-        if cache is None:
-            cache = {}
-            ctx._afo_hydro_cache = cache
+        cache = response_state.afo.hydrology_cache
         key = id(supplied)
         if key not in cache:
             source_pid = (min(str(p) for p, row in inputs["hydrology"].items() if row is supplied)

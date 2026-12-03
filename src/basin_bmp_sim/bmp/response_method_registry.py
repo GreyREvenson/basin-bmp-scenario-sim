@@ -5,24 +5,45 @@ how a practice changes scientific model state, without embedding CPS branches
 in the watershed model or allowing arbitrary method mixing.
 """
 from __future__ import annotations
-from basin_bmp_sim.bmp.wetland.response.plet_pathway_efficiency import _simulate_wetland
-from basin_bmp_sim.bmp.grassed_waterway.response.plet_pathway_efficiency import _simulate_grassed
-from basin_bmp_sim.bmp.infield.response.plet_pathway_efficiency import _simulate_infield
 
 from dataclasses import dataclass
 from typing import Callable, Mapping
 
-def _plet_wetland(ctx, parcel_idx, efficiencies, loads, record, mass_rates, design):
-    _simulate_wetland(ctx, parcel_idx, efficiencies, loads, record, mass_rates, design=design)
+from basin_bmp_sim.bmp.grassed_waterway.response.plet_pathway_efficiency import _simulate_grassed
+from basin_bmp_sim.bmp.infield.response.plet_pathway_efficiency import _simulate_infield
+from basin_bmp_sim.bmp.wetland.response.plet_pathway_efficiency import _simulate_wetland
+from basin_bmp_sim.science.annual.state import AnnualResponseState
 
 
-def _plet_grassed(ctx, parcel_idx, efficiencies, loads, record, mass_rates, design):
-    _simulate_grassed(ctx, parcel_idx, efficiencies, loads, record, mass_rates, design=design)
+def _plet_wetland(
+    ctx, parcel_idx, efficiencies, loads, record, mass_rates, design,
+    *, response_state: AnnualResponseState, targets_feedlot: bool = False,
+):
+    _simulate_wetland(
+        ctx, parcel_idx, efficiencies, loads, record, mass_rates, design=design,
+        response_state=response_state, targets_feedlot=targets_feedlot,
+    )
 
 
-def _plet_infield(ctx, parcel_idx, efficiencies, loads, record, mass_rates, design):
-    # The legacy in-field scientific method has no separate design argument.
-    _simulate_infield(ctx, parcel_idx, efficiencies, loads, record, mass_rates)
+def _plet_grassed(
+    ctx, parcel_idx, efficiencies, loads, record, mass_rates, design,
+    *, response_state: AnnualResponseState, targets_feedlot: bool = False,
+):
+    _simulate_grassed(
+        ctx, parcel_idx, efficiencies, loads, record, mass_rates, design=design,
+        response_state=response_state, targets_feedlot=targets_feedlot,
+    )
+
+
+def _plet_infield(
+    ctx, parcel_idx, efficiencies, loads, record, mass_rates, design,
+    *, response_state: AnnualResponseState, targets_feedlot: bool = False,
+):
+    # In-field response treats the full host parcel.
+    _simulate_infield(
+        ctx, parcel_idx, efficiencies, loads, record, mass_rates,
+        response_state=response_state, targets_feedlot=targets_feedlot,
+    )
 
 
 @dataclass(frozen=True)

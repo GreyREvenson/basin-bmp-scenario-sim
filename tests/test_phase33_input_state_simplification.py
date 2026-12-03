@@ -25,7 +25,7 @@ from test_phase2_scenario_generation import _case
 from test_serial_stacking_live import _minimal_cfg, _minimal_data
 
 
-@pytest.mark.parametrize("field", ["cfg", "rng", "logger", "_sample_from_stats", "current_pathway_load_rates"])
+@pytest.mark.parametrize("field", ["cfg", "rng", "logger", "_sample_from_stats", "response_state", "current_pathway_load_rates"])
 def test_prepared_record_cannot_install_worker_fields(tmp_path, field):
     payload, cfg, seed = _case("mixed_budget", tmp_path)
     prepared = science_inputs(payload)
@@ -43,6 +43,7 @@ def test_worker_contexts_own_their_state(tmp_path):
     generator = AnnualPlacementContext(cfg, prepared.science, prepared.placement, logger, seed)
     assert callable(ctx._sample_from_stats)
     assert ctx.logger is logger
+    assert not hasattr(ctx, "response_state")
     assert not hasattr(ctx, "current_pathway_load_rates")
     assert generator.rng is not ctx.rng
     assert not hasattr(ctx, "_get_bmp_cost")

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.bmp.pathways.plet_pathway_efficiency import _apply_pathway_reduction
 from basin_bmp_sim.common.sampling import _piecewise_quantile_sample
 from basin_bmp_sim.common.sampling import _sample_from_stats
@@ -54,8 +55,9 @@ def test_cross_zero_efficiency_distribution_retains_adverse_outcomes() -> None:
 
 
 def test_negative_efficiency_increases_pathway_load() -> None:
-    model = SimpleNamespace(
-        current_pathway_load_rates=np.array([[[10.0, 20.0, 30.0]]], dtype=float)
+    model = SimpleNamespace()
+    response_state = AnnualResponseState(
+        pathway_load_rates=np.array([[[10.0, 20.0, 30.0]]], dtype=float)
     )
 
     removed_load_rate = _apply_pathway_reduction(
@@ -68,10 +70,11 @@ def test_negative_efficiency_increases_pathway_load() -> None:
             "shallow subsurface": 0.0,
             "deep subsurface": 0.0,
         },
+        response_state=response_state,
     )
 
     np.testing.assert_allclose(
-        model.current_pathway_load_rates[0, 0, :],
+        response_state.pathway_load_rates[0, 0, :],
         np.array([12.0, 20.0, 30.0]),
     )
     assert removed_load_rate == pytest.approx(-2.0)

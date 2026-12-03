@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from basin_bmp_sim.bmp.pathways.plet_pathway_efficiency import _apply_pathway_reduction, _get_current_total_load_rate, _get_pathway_load_rates
+from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.bmp.infield.response.plet_pathway_efficiency import _simulate_infield
 from basin_bmp_sim.outputs.annual_records import OUTPUT_REMOVED, OUTPUT_TREATED
 from basin_bmp_sim.common.units import INCH_OVER_HA_TO_LITERS
@@ -39,8 +39,8 @@ def test_infield_bmp_preserves_subsurface_load_with_zero_efficiency() -> None:
         pollutants=["TN"],
         parcel_area_ha=np.array([2.0]),
         pathway_names=["surface", "subsurface"],
-        current_pathway_load_rates=np.array([[[10.0, 4.0]]]),
     )
+    response_state = AnnualResponseState(pathway_load_rates=np.array([[[10.0, 4.0]]]))
 
     load_rates = np.array([[14.0]])
     outputs = {
@@ -54,9 +54,9 @@ def test_infield_bmp_preserves_subsurface_load_with_zero_efficiency() -> None:
         }
     ]
 
-    _simulate_infield(model, 0, efficiency, load_rates, {}, outputs)
+    _simulate_infield(model, 0, efficiency, load_rates, {}, outputs, response_state=response_state)
 
-    assert model.current_pathway_load_rates[0, 0] == pytest.approx([5.0, 4.0])
+    assert response_state.pathway_load_rates[0, 0] == pytest.approx([5.0, 4.0])
     assert load_rates[0, 0] == pytest.approx(9.0)
     assert outputs[OUTPUT_TREATED][0] == pytest.approx(28.0)
     assert outputs[OUTPUT_REMOVED][0] == pytest.approx(10.0)

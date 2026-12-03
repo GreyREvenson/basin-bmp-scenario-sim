@@ -13,6 +13,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Tuple
 import numpy as np
+from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.science.afo.recovery import apply_afo_feedlot_manure_effect
 from basin_bmp_sim.science.formulations.builder import ScientificMethodPlan, build_method_plan
 from basin_bmp_sim.domain.placement import (
@@ -60,13 +61,17 @@ class AnnualModelRealization:
     afo_assignments: list
     manure_mass_ledger: list
     method_plan: ScientificMethodPlan
+    response_state: AnnualResponseState
     delivered_reductions: dict = field(default_factory=lambda: defaultdict(lambda: defaultdict(float)))
 
     @classmethod
     def initialize(cls, ctx: Any, logger) -> "AnnualModelRealization":
         methods = build_method_plan(ctx.cfg, ctx.load_generation_mode)
-        baseline, load_state, afo, ledger = methods.initialize_baseline(ctx, logger)
-        return cls(ctx, baseline, baseline.copy(), load_state, afo, ledger, methods)
+        response_state = AnnualResponseState()
+        baseline, load_state, afo, ledger = methods.initialize_baseline(
+            ctx, logger, response_state=response_state,
+        )
+        return cls(ctx, baseline, baseline.copy(), load_state, afo, ledger, methods, response_state)
 
     def apply_placement(self, placement_plan: BMPResponseInputs, sid: int) -> PendingPlacementResponse:
         """Apply physical treatment and AFO recovery, preserving RNG ordering.
@@ -110,10 +115,10 @@ class AnnualModelRealization:
 
         # Feedlot CPS treat feedlot source only; all other CPS treat
         # agricultural/background loads, not the direct feedlot source.
-        ctx.current_bmp_targets_feedlot = bool(cps in getattr(ctx, "feedlot_bmp_cps", set()))
-        if ctx.current_bmp_targets_feedlot and not getattr(ctx, "afo_inputs", None):
+        targets_feedlot = bool(cps in getattr(ctx, "feedlot_bmp_cps", set()))
+        if targets_feedlot and not getattr(ctx, "afo_inputs", None):
             raise ValueError("feedlot-specific CPS requires configured AFO inputs")
-        if ctx.current_bmp_targets_feedlot and cps in (412, 656, 657):
+        if targets_feedlot and cps in (412, 656, 657):
             raise ValueError("Wetland/buffer CPS cannot be classified as feedlot-only")
 
         # Scientific BMP-response dispatch is resolved from the reviewed
@@ -122,6 +127,7 @@ class AnnualModelRealization:
         response_method.apply(
             ctx, parcel_idx, eff_maps, load_rates, bmp_rec,
             bmp_mass_rate_outputs, placement_plan.design,
+            response_state=self.response_state, targets_feedlot=targets_feedlot,
         )
 
         # A manure-capturing feedlot BMP can increase field application
@@ -130,17 +136,17 @@ class AnnualModelRealization:
         direct_bmp_removed = np.asarray(bmp_mass_rate_outputs[OUTPUT_REMOVED], dtype=float).copy()
         # AFO gains are sampled after BMP response in the original
         # model. Record them so replay avoids any recovery resampling.
-        previous_afo_effects = len(getattr(ctx, "afo_bmp_effect_records", []))
+        previous_afo_effects = len(self.response_state.afo.effect_records)
         manure_changes = (
             apply_afo_feedlot_manure_effect(
                 ctx, str(pid), cps, load_rates,
-                bmp_effect_scale=recovery_effect_scale,
+                response_state=self.response_state, bmp_effect_scale=recovery_effect_scale,
                 realized_recovery_gains=placement_plan.recovery_gains,
-            ) if ctx.current_bmp_targets_feedlot else []
+            ) if targets_feedlot else []
         )
         recovery_gains = tuple(
             float(effect["recovery_fraction"])
-            for effect in getattr(ctx, "afo_bmp_effect_records", [])[previous_afo_effects:]
+            for effect in self.response_state.afo.effect_records[previous_afo_effects:]
         )
         for change in manure_changes:
             bmp_mass_rate_outputs[OUTPUT_REMOVED][change["pol_idx"]] -= change["added_export_kg"]

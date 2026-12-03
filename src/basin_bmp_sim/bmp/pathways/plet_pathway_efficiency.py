@@ -1,22 +1,12 @@
-"""BMP selection and load-reduction helpers.
-
-This module contains the logic used to choose best management practices
-(BMPs), sample their effectiveness, and apply their impacts to parcel-level
-pollutant loads. The functions are implemented as model helpers and operate
-on shared model state such as parcel geometry, pollutant load_rates, and
-simulation outputs.
-"""
-
+"""Read and update pathway-resolved loads during a BMP response."""
 from __future__ import annotations
 
-import pandas as pd
-import numpy as np
-from typing import Any, Callable, Dict, List, Union
+from typing import Any, Dict, List
 
+import numpy as np
 
 from basin_bmp_sim.science.annual.parameters import PATHWAY_VALUES
-
-
+from basin_bmp_sim.science.annual.state import AnnualResponseState
 
 
 def _active_pathways(self: Any) -> List[str]:
@@ -32,7 +22,10 @@ def _active_pathways(self: Any) -> List[str]:
     return list(configured) if configured else list(PATHWAY_VALUES)
 
 
-def _get_pathway_load_rates(self: Any, parcel_idx: int, pol_idx: int, total_load_rate: float) -> Dict[str, float]:
+def _get_pathway_load_rates(
+    self: Any, parcel_idx: int, pol_idx: int, total_load_rate: float,
+    *, response_state: AnnualResponseState, targets_feedlot: bool = False,
+) -> Dict[str, float]:
     """Return current parcel areal load rate contributions by active pathway.
 
         Parameters
@@ -56,20 +49,16 @@ def _get_pathway_load_rates(self: Any, parcel_idx: int, pol_idx: int, total_load
         
     """
     pathways = _active_pathways(self)
-    pathway_load_rates = getattr(self, "current_pathway_load_rates", None)
+    pathway_load_rates = response_state.pathway_load_rates
     if pathway_load_rates is not None:
         values = pathway_load_rates[parcel_idx, pol_idx, :]
-        feedlot = getattr(self, "current_afo_feedlot_pathway_rates", None)
+        feedlot = response_state.afo.feedlot_pathway_rates
         if feedlot is not None:
             direct = feedlot[parcel_idx, pol_idx, :]
-            values = direct if getattr(self, "current_bmp_targets_feedlot", False) else values - direct
+            values = direct if targets_feedlot else values - direct
         return {pathways[i]: float(values[i]) for i in range(len(pathways))}
 
-    fractions = dict(
-        getattr(self, "pollutant_load_rate_pathway_fractions", None)
-        or getattr(self, "pollutant_load_rate_pathway_fractions", {})
-        or {}
-    )
+    fractions = getattr(self, "pollutant_load_rate_pathway_fractions", None) or {}
     if not fractions:
         if len(pathways) != 1:
             raise ValueError("Multiple active pathways require tracked pathway load_rates or pathway fractions")
@@ -78,7 +67,8 @@ def _get_pathway_load_rates(self: Any, parcel_idx: int, pol_idx: int, total_load
 
 
 def _get_current_total_load_rate(
-    self: Any, parcel_idx: int, pol_idx: int, fallback_load_rate: float
+    self: Any, parcel_idx: int, pol_idx: int, fallback_load_rate: float,
+    *, response_state: AnnualResponseState,
 ) -> float:
     """Return the current total across tracked pathways.
 
@@ -97,7 +87,7 @@ def _get_current_total_load_rate(
             Current total pollutant load rate across tracked pathways.
         
     """
-    pathway_load_rates = getattr(self, "current_pathway_load_rates", None)
+    pathway_load_rates = response_state.pathway_load_rates
     if pathway_load_rates is None:
         return float(fallback_load_rate)
     return float(np.sum(pathway_load_rates[parcel_idx, pol_idx, :]))
@@ -109,6 +99,9 @@ def _apply_pathway_reduction(
     pol_idx: int,
     treatment_fraction: float,
     eff_map: Dict[str, float],
+    *,
+    response_state: AnnualResponseState,
+    targets_feedlot: bool = False,
 ) -> float:
     """Apply pathway-specific BMP reduction to in-memory pathway load_rates.
 
@@ -135,20 +128,21 @@ def _apply_pathway_reduction(
     float
         Total load removed across all pathways.
     """
-    pathway_load_rates = getattr(self, "current_pathway_load_rates", None)
+    pathway_load_rates = response_state.pathway_load_rates
     if pathway_load_rates is None:
         return 0.0
 
     removed_load_rate = 0.0
+    direct_component = response_state.afo.feedlot_pathway_rates
     for path_idx, path in enumerate(_active_pathways(self)):
-        total_load_rate = float(pathway_load_rates[parcel_idx, pol_idx, path_idx])
-        direct_component = getattr(self, "current_afo_feedlot_pathway_rates", None)
+        index = (parcel_idx, pol_idx, path_idx)
+        total_load_rate = float(pathway_load_rates[index])
         if direct_component is None:
             current_load_rate = total_load_rate
-        elif getattr(self, "current_bmp_targets_feedlot", False):
-            current_load_rate = float(direct_component[parcel_idx, pol_idx, path_idx])
+        elif targets_feedlot:
+            current_load_rate = float(direct_component[index])
         else:
-            current_load_rate = total_load_rate - float(direct_component[parcel_idx, pol_idx, path_idx])
+            current_load_rate = total_load_rate - float(direct_component[index])
         eff = float(eff_map[path])
         if current_load_rate < 0.0:
             raise RuntimeError("Current pathway load rate cannot be negative")
@@ -158,22 +152,21 @@ def _apply_pathway_reduction(
             raise RuntimeError("BMP efficiency must not exceed 1 after input validation")
         new_value = current_load_rate * (1.0 - treatment_fraction * eff)
         removed_load_rate += current_load_rate - new_value
-        if direct_component is not None and getattr(self, "current_bmp_targets_feedlot", False):
-            direct_component[parcel_idx, pol_idx, path_idx] = new_value
-        if direct_component is not None and not getattr(self, "current_bmp_targets_feedlot", False):
+
+        if direct_component is None:
+            pathway_load_rates[index] = new_value
+        elif targets_feedlot:
+            direct_component[index] = new_value
+            pathway_load_rates[index] = (total_load_rate - current_load_rate) + new_value
+        else:
             multiplier = 1.0 - treatment_fraction * eff
-            manure = getattr(self, "current_afo_manure_pathway_rates", None)
+            manure = response_state.afo.manure_pathway_rates
             if manure is not None:
-                manure[parcel_idx, pol_idx, path_idx] *= multiplier
-            for source in getattr(self, "afo_bmp_sources_by_parcel", {}).get(parcel_idx, []):
+                manure[index] *= multiplier
+            for source in response_state.afo.sources_by_parcel.get(parcel_idx, ()):
                 if source["pol_idx"] == pol_idx and source["path_idx"] == path_idx:
                     source["full_rate"] *= multiplier
                     source["current_rate"] *= multiplier
-        if direct_component is None:
-             pathway_load_rates[parcel_idx, pol_idx, path_idx] = new_value
-        elif getattr(self, "current_bmp_targets_feedlot", False):
-             pathway_load_rates[parcel_idx, pol_idx, path_idx] = (total_load_rate - current_load_rate) + new_value
-        else:
-             pathway_load_rates[parcel_idx, pol_idx, path_idx] = float(direct_component[parcel_idx, pol_idx, path_idx]) + new_value
+            pathway_load_rates[index] = float(direct_component[index]) + new_value
     return float(removed_load_rate)
 

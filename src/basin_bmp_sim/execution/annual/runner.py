@@ -158,6 +158,7 @@ def _run_one_scenario(
         scientific_model = run.model
         baseline_load_rates = scientific_model.baseline_load_rates.copy()
         load_state = scientific_model.load_state
+        response_state = scientific_model.response_state
         afo_assignments = scientific_model.afo_assignments
         manure_mass_ledger = scientific_model.manure_mass_ledger
 
@@ -253,11 +254,11 @@ def _run_one_scenario(
             manure_dir.mkdir(parents=True, exist_ok=True)
             manure_df = pd.DataFrame([dict(scenario=sid, **rec) for rec in manure_mass_ledger])
             _write_parquet_atomic(manure_df, manure_dir / f"s{sid}.parquet", logger=logger)
-            budget_rows = build_operation_budget_rows(ctx, sid, manure_df)
+            budget_rows = build_operation_budget_rows(ctx, sid, manure_df, response_state=response_state)
             budgets_dir = outputs_dir / "afo_operation_budgets"
             budgets_dir.mkdir(parents=True, exist_ok=True)
             _write_parquet_atomic(pd.DataFrame(budget_rows), budgets_dir / f"s{sid}.parquet", logger=logger)
-            effects = getattr(ctx, "afo_bmp_effect_records", [])
+            effects = response_state.afo.effect_records
             if effects:
                 effects_dir = outputs_dir / "afo_manure_bmp_effects"
                 effects_dir.mkdir(parents=True, exist_ok=True)
@@ -267,7 +268,7 @@ def _run_one_scenario(
         # Direct feedlot and manure-field components retained independently
         # through BMP application (kg/year) to enable source-specific auditing.
         if afo_assignments:
-            component_rows = build_load_component_rows(ctx, sid)
+            component_rows = build_load_component_rows(ctx, sid, response_state=response_state)
             component_dir = outputs_dir / "afo_load_components"
             component_dir.mkdir(parents=True, exist_ok=True)
             _write_parquet_atomic(pd.DataFrame(component_rows), component_dir / f"s{sid}.parquet", logger=logger)

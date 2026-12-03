@@ -1,8 +1,10 @@
 """AFO source accounting and conservation checks owned by the scientific model."""
 from __future__ import annotations
+
+from basin_bmp_sim.science.annual.state import AnnualResponseState
 import numpy as np
 
-def build_operation_budget_rows(ctx, sid: int, manure_df) -> list[dict]:
+def build_operation_budget_rows(ctx, sid: int, manure_df, *, response_state: AnnualResponseState) -> list[dict]:
     """Compute per-operation nutrient allocation budgets and enforce conservation."""
     # One row per operation prevents accidentally summing replicated
     # operation-wide excretion figures across multiple receiving fields.
@@ -21,7 +23,7 @@ def build_operation_budget_rows(ctx, sid: int, manure_df) -> list[dict]:
         for key in ("tn_applied_kg", "tp_applied_kg",
                     "tn_exported_kg", "tp_exported_kg"):
             budget[key] = float(grouped[key].sum())
-        op_state = getattr(ctx, "afo_bmp_operation_state", {}).get(op_id)
+        op_state = response_state.afo.operations.get(op_id)
         if op_state:
             for nutrient in ("tn", "tp"):
                 full = op_state["available_full"][nutrient.upper()]
@@ -30,8 +32,8 @@ def build_operation_budget_rows(ctx, sid: int, manure_df) -> list[dict]:
                 pol_idx = next(i for i, pol in enumerate(ctx.pollutants)
                                if str(pol).upper() == nutrient.upper())
                 budget[f"final_{nutrient}_exported_kg"] = sum(
-                    basin_bmp_sim["current_rate"] * float(ctx.parcel_area_ha[basin_bmp_sim["parcel_idx"]])
-                    for basin_bmp_sim in op_state["sources"] if basin_bmp_sim["pol_idx"] == pol_idx
+                    source["current_rate"] * float(ctx.parcel_area_ha[source["parcel_idx"]])
+                    for source in op_state["sources"] if source["pol_idx"] == pol_idx
                 )
         for nutrient in ("tn", "tp"):
             if not np.isclose(budget[f"{nutrient}_available_kg"], budget[f"{nutrient}_applied_kg"], rtol=1e-10, atol=1e-8):
@@ -40,18 +42,20 @@ def build_operation_budget_rows(ctx, sid: int, manure_df) -> list[dict]:
     return budget_rows
 
 
-def build_load_component_rows(ctx, sid: int) -> list[dict]:
+def build_load_component_rows(ctx, sid: int, *, response_state: AnnualResponseState) -> list[dict]:
     """Expose initial and final direct-feedlot/manure-field source contributions."""
+    if response_state.afo.feedlot_pathway_rates is None:
+        return []
     component_rows = []
     for idx, pid in enumerate(ctx.parcel_ids):
         area_ha = float(ctx.parcel_area_ha[idx])
         for pol_idx, pollutant in enumerate(ctx.pollutants):
             row = {"scenario": sid, "pid": str(pid), "pollutant": pollutant}
             for label, initial, final in (
-                ("direct_feedlot", ctx.baseline_afo_feedlot_pathway_rates,
-                 ctx.current_afo_feedlot_pathway_rates),
-                ("manure_field", ctx.baseline_afo_manure_pathway_rates,
-                 ctx.current_afo_manure_pathway_rates),
+                ("direct_feedlot", response_state.afo.baseline_feedlot_pathway_rates,
+                 response_state.afo.feedlot_pathway_rates),
+                ("manure_field", response_state.afo.baseline_manure_pathway_rates,
+                 response_state.afo.manure_pathway_rates),
             ):
                 for path_idx, path in enumerate(ctx.pathway_names):
                     row[f"baseline_{label}_{path}_kg_yr"] = float(initial[idx, pol_idx, path_idx]) * area_ha

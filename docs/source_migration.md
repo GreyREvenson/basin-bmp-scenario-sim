@@ -268,15 +268,24 @@ records. Its `prepared.science` holds the full parcel domain and scientific
 lookups. Its `prepared.placement` holds eligible host indices, ordered practice
 probabilities and cost assumptions.
 
+## Inspecting a scientific realization
+
+For scripts that inspected `AnnualScientificContext`, read current pathway
+loads from `model.response_state.pathway_load_rates`, where `model` is the
+initialized `AnnualModelRealization`. Use `model.response_state.afo` for the
+current feedlot and manure components, baseline copies and recovery records.
+When invoking the bundled baseline, BMP response or AFO kernels directly, pass
+the realization’s `response_state` as a keyword argument. The response method
+also accepts `targets_feedlot=True` for a placement treating the feedlot source.
+The evaluator factory, study commands and replay format keep their existing
+interfaces.
+
 ## Work intentionally deferred
 
 The refactor removes the execution machinery that was no longer needed while
 preserving scientific equations, draw order and versioned outputs. It does not
 claim that every scientific module has reached its final organization.
 
-- Each annual scientific realization keeps mutable pathway arrays and AFO
-  bookkeeping on its context. The prepared scientific and placement records
-  are reusable across realizations.
 - The native annual coordinator is specific to the bundled formulations; it
   is not a generic scientific lifecycle or automatic adaptive BMP optimizer.
 - Physical design families and model-specific scientific compatibility still

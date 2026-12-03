@@ -1,26 +1,17 @@
-"""BMP selection and load-reduction helpers.
-
-This module contains the logic used to choose best management practices
-(BMPs), sample their effectiveness, and apply their impacts to parcel-level
-pollutant loads. The functions are implemented as model helpers and operate
-on shared model state such as parcel geometry, pollutant load_rates, and
-simulation outputs.
-"""
-
+"""Apply pathway-specific pollutant reductions from grassed waterways."""
 from __future__ import annotations
 
-from basin_bmp_sim.bmp.pathways.plet_pathway_efficiency import _apply_pathway_reduction, _get_current_total_load_rate, _get_pathway_load_rates
+from typing import Any, Dict, Sequence
 
-import pandas as pd
 import numpy as np
-from typing import Any, Callable, Dict, List, Sequence, Union
 
-
-from basin_bmp_sim.outputs.annual_records import OUTPUT_REMOVED, OUTPUT_TREATED
+from basin_bmp_sim.bmp.pathways.plet_pathway_efficiency import (
+    _active_pathways, _apply_pathway_reduction, _get_current_total_load_rate, _get_pathway_load_rates,
+)
 from basin_bmp_sim.common.logging import log_scope
+from basin_bmp_sim.outputs.annual_records import OUTPUT_REMOVED, OUTPUT_TREATED
+from basin_bmp_sim.science.annual.state import AnnualResponseState
 
-
-from basin_bmp_sim.bmp.pathways.plet_pathway_efficiency import _active_pathways
 
 def _simulate_grassed(
     self: Any,
@@ -30,6 +21,9 @@ def _simulate_grassed(
     bmp_rec: Dict[str, Any],
     bmp_mass_rate_outputs: Dict[str, np.ndarray],
     design=None,
+    *,
+    response_state: AnnualResponseState,
+    targets_feedlot: bool = False,
 ) -> None:
     """Apply a grassed buffer BMP to the selected parcel.
 
@@ -69,7 +63,10 @@ def _simulate_grassed(
         parcel_area_ha = float(self.parcel_area_ha[parcel_idx])
         for pol_idx, pollutant in enumerate(self.pollutants):
             load_rate = float(load_rates[parcel_idx, pol_idx])
-            pathway_load_rates_by_name = _get_pathway_load_rates(self, parcel_idx, pol_idx, load_rate)
+            pathway_load_rates_by_name = _get_pathway_load_rates(
+                self, parcel_idx, pol_idx, load_rate,
+                response_state=response_state, targets_feedlot=targets_feedlot,
+            )
             efficiency_by_pathway = eff_maps[pol_idx]
 
             treated_baseline_mass_rate_kg_per_yr = sum(pathway_load_rates_by_name.values()) * (parcel_area_ha * treated_area_fraction)
@@ -77,10 +74,18 @@ def _simulate_grassed(
                 pathway_load_rates_by_name[path] * efficiency_by_pathway[path]
                 for path in _active_pathways(self)
             )
-            _apply_pathway_reduction(self, parcel_idx, pol_idx, treated_area_fraction, efficiency_by_pathway)
+            _apply_pathway_reduction(
+                self, parcel_idx, pol_idx, treated_area_fraction, efficiency_by_pathway,
+                response_state=response_state, targets_feedlot=targets_feedlot,
+            )
 
             bmp_mass_rate_outputs[OUTPUT_TREATED][pol_idx] += treated_baseline_mass_rate_kg_per_yr
             bmp_mass_rate_outputs[OUTPUT_REMOVED][pol_idx] += removed_mass_rate_kg_per_yr
-            updated_load_rate = _get_current_total_load_rate(self, parcel_idx, pol_idx, load_rate) if getattr(self, "current_pathway_load_rates", None) is not None else (load_rate - removed_mass_rate_kg_per_yr / parcel_area_ha)
+            if response_state.pathway_load_rates is None:
+                updated_load_rate = load_rate - removed_mass_rate_kg_per_yr / parcel_area_ha
+            else:
+                updated_load_rate = _get_current_total_load_rate(
+                    self, parcel_idx, pol_idx, load_rate, response_state=response_state,
+                )
             load_rates[parcel_idx, pol_idx] = updated_load_rate
 

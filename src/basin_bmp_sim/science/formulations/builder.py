@@ -71,8 +71,10 @@ def build_method_plan(cfg: Mapping[str, Any], mode: str) -> ScientificMethodPlan
         from basin_bmp_sim.science.formulations.plet_rusle.baseline import initialize_plet_rusle_baseline
         methods = resolve_plet_process_methods(form.process_methods)
 
-        def initialize(ctx, logger):
-            return initialize_plet_rusle_baseline(ctx, logger, process_methods=methods)
+        def initialize(ctx, logger, *, response_state):
+            return initialize_plet_rusle_baseline(
+                ctx, logger, response_state=response_state, process_methods=methods,
+            )
     else:
         methods = None
         initialize = resolve_process_method(

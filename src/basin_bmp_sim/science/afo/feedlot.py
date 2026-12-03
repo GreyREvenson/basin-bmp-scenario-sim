@@ -1,6 +1,8 @@
 """Feedlot runoff and baseline scientific loads."""
 
 from __future__ import annotations
+
+from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.science.random_streams import scientific_stream, animal_rows
 from typing import Any, Mapping, Sequence
 import numpy as np
@@ -54,7 +56,7 @@ def _feedlot_runoff_kg(op: Mapping[str, Any], animals: Sequence[Mapping[str, Any
     return outputs
 
 
-def apply_afo_baseline(ctx: Any, state: Any) -> list[dict[str, Any]]:
+def apply_afo_baseline(ctx: Any, state: Any, *, response_state: AnnualResponseState) -> list[dict[str, Any]]:
     """Apply operation runoff and manure-exposure to sampled PLET pathway loads.
 
     Called only for enabled AFO runs, once per worker before BMPs. The sampled
@@ -99,8 +101,9 @@ def apply_afo_baseline(ctx: Any, state: Any) -> list[dict[str, Any]]:
         for r in inputs["manure_concentration_increments"]
     }
     drawn_increments = {}
-    field_component = state.pathway_load_rates.copy()
-    manure_component = np.zeros_like(state.pathway_load_rates)
+    pathway_load_rates = response_state.pathway_load_rates
+    field_component = pathway_load_rates.copy()
+    manure_component = np.zeros_like(pathway_load_rates)
     for pid, months in manure_months.items():
         if months == 0.:
             continue
@@ -130,13 +133,13 @@ def apply_afo_baseline(ctx: Any, state: Any) -> list[dict[str, Any]]:
             state.concentrations[idx][pol] = base + incremental_concentration
             runoff_in = plet_annual_surface_runoff_in(state.parameters[idx])[3]
             increment = runoff_in * INCH_OVER_HA_TO_LITERS * incremental_concentration / 1_000_000.
-            state.pathway_load_rates[idx, pol_idx, 0] += increment * float(state.parameters[idx][f"load_multiplier_{pol.lower()}"])
+            pathway_load_rates[idx, pol_idx, 0] += increment * float(state.parameters[idx][f"load_multiplier_{pol.lower()}"])
             # Field component is later restricted to non-feedlot acreage.
             field_component[idx, pol_idx, 0] += (increment / area_fraction) * float(state.parameters[idx][f"load_multiplier_{pol.lower()}"])
             manure_component[idx, pol_idx, 0] += (increment / area_fraction) * float(state.parameters[idx][f"load_multiplier_{pol.lower()}"])
     # Separate direct feedlot source so feedlot-only and agricultural BMPs do
     # not automatically treat one another's loads.
-    feedlot_component = np.zeros_like(state.pathway_load_rates)
+    feedlot_component = np.zeros_like(pathway_load_rates)
     for op in operations:
         pid = str(op["pid"])
         idx = pid_to_index[pid]
@@ -154,11 +157,11 @@ def apply_afo_baseline(ctx: Any, state: Any) -> list[dict[str, Any]]:
         # feedlot groundwater pathway is not modeled; avoid double counting.
         field_component[idx, :, :] *= (1. - fraction)
         manure_component[idx, :, :] *= (1. - fraction)
-    state.pathway_load_rates[:, :, :] = field_component + feedlot_component
-    state.baseline_pathway_load_rates = state.pathway_load_rates.copy()
+    pathway_load_rates[:, :, :] = field_component + feedlot_component
+    state.baseline_pathway_load_rates = pathway_load_rates.copy()
     state.baseline_concentrations = [dict(x) for x in state.concentrations]
-    ctx.current_afo_feedlot_pathway_rates = feedlot_component
-    ctx.current_afo_manure_pathway_rates = manure_component
-    ctx.baseline_afo_feedlot_pathway_rates = feedlot_component.copy()
-    ctx.baseline_afo_manure_pathway_rates = manure_component.copy()
+    response_state.afo.feedlot_pathway_rates = feedlot_component
+    response_state.afo.manure_pathway_rates = manure_component
+    response_state.afo.baseline_feedlot_pathway_rates = feedlot_component.copy()
+    response_state.afo.baseline_manure_pathway_rates = manure_component.copy()
     return assignments

@@ -19,6 +19,7 @@ from basin_bmp_sim.domain.annual_input_keys import (
     DATA_POLLUTANT_LOAD_RATE, DATA_POLLUTANT_LOAD_RATE_IS_AGGREGATE,
     DATA_POLLUTANT_LOAD_RATE_PATHWAY_FRACTIONS, DATA_POLLUTANTS, DATA_RUSLE_INPUTS,
 )
+from basin_bmp_sim.science.formulations.plet_rusle.parameters import PLET_PATHWAY_VALUES
 from basin_bmp_sim.science.formulations.registry import validate_formulation_selection
 
 
@@ -92,7 +93,7 @@ class PreparedAnnualInputs:
 
     Parcel indices cover the full hydrologic domain. Tables and lookup mappings
     belong to this prepared snapshot and are read-only by convention. The
-    scientific context owns the RNG, sampled arrays and realization state.
+    scientific context owns the RNG. Each realization owns its sampled loads.
     """
 
     parcel_ids: tuple[str, ...]
@@ -147,6 +148,7 @@ class PreparedAnnualInputs:
             bmp_cps = tuple(sorted(int(code) for code in data[DATA_CPS]))
             generation = deepcopy(dict(data.get(DATA_LOAD_GENERATION) or {}))
             mode = str(generation["mode"]).strip().lower()
+            default_pathways = PLET_PATHWAY_VALUES if mode == LOAD_MODE_PLET_RUSLE else ("surface",)
             aggregate = bool(data[DATA_POLLUTANT_LOAD_RATE_IS_AGGREGATE])
             routes = data[DATA_PARCEL_OUT_MAP]
             afo = data.get("afo_inputs")
@@ -166,7 +168,7 @@ class PreparedAnnualInputs:
                 pollutant_load_rate_stats=_load_rate_statistics(
                     data.get(DATA_POLLUTANT_LOAD_RATE), pid_to_index, pollutant_to_index,
                     aggregate, mode),
-                pathway_names=tuple(data.get(DATA_PATHWAYS) or ("surface",)),
+                pathway_names=tuple(data.get(DATA_PATHWAYS) or default_pathways),
                 pollutant_load_rate_pathway_fractions=dict(
                     data.get(DATA_POLLUTANT_LOAD_RATE_PATHWAY_FRACTIONS) or {}),
                 pollutant_load_rate_is_aggregate=aggregate,

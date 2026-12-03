@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.bmp.wetland.response.plet_pathway_efficiency import _simulate_wetland
 
 import logging
@@ -27,14 +28,14 @@ def _wetland_run(model, *, wet_area=1.0, catchment_ratio=2.0):
     )
     draws = iter((wet_area, catchment_ratio))
     ctx._sample_from_stats = lambda stats, kind=None: next(draws)
-    ctx.current_pathway_load_rates = np.full((3, 1, 1), 10.0)
+    response_state = AnnualResponseState(pathway_load_rates=np.full((3, 1, 1), 10.0))
     load_rates = np.full((3, 1), 10.0)
     record = {}
     outputs = {
         OUTPUT_TREATED: np.zeros(1),
         OUTPUT_REMOVED: np.zeros(1),
     }
-    _simulate_wetland(ctx, 2, [{"surface": .5}], load_rates, record, outputs)
+    _simulate_wetland(ctx, 2, [{"surface": .5}], load_rates, record, outputs, response_state=response_state)
     return load_rates, record, outputs
 
 

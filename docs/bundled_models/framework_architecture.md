@@ -35,7 +35,8 @@ All paths below are relative to `src/basin_bmp_sim/`.
 |---|---|
 | `config/`, including `config/annual/assets.py` | Read, resolve and validate scientific inputs; discover nested assets before evaluator execution. |
 | `science/annual/inputs.py` | Prepare the full hydrologic domain, scientific tables and lookup values in `PreparedAnnualInputs`. |
-| `science/annual/context.py` | `AnnualScientificContext`: explicit prepared fields, scientific samplers and worker-local state. |
+| `science/annual/context.py` | Prepared fields, scientific samplers and the worker random stream. |
+| `science/annual/state.py` | Current pathway loads and the AFO source components, recovery records and hydrology draws for one realization. |
 | `science/annual/realization.py` | `AnnualModelRealization`: baseline, sequential response, AFO changes, mass accounting and delivery. |
 | `science/annual/evaluator.py` | Interpret a fixed physical inventory for annual science and extract declared metrics/attribution. |
 | `science/formulations/` | Supported formulation registry, method-plan builder and statistical baseline. |
@@ -100,10 +101,12 @@ Negative removal can represent a valid load increase and is retained.
 
 ## Scientific state and its current limits
 
-`AnnualModelRealization` owns baseline/current total load arrays and its method
-plan. The context still carries pathway arrays and AFO bookkeeping used by
-scientific kernels. In PLET the context and `PletRusleState` reference the current
-pathway array; the baseline snapshot is separate. Groundwater loads belong to
+`AnnualModelRealization` owns the baseline and current total loads, the method
+plan and an `AnnualResponseState`. BMPs in one realization update that same
+response state in placement order. It holds the current pathway array and the
+AFO source rates, operation budgets and recovery records used for attribution.
+In PLET/RUSLE, the diagnostic state references the same current pathway array
+and keeps a separate baseline snapshot. Groundwater loads belong to
 the subsurface pathway. Scientific accounting can include receiving parcels
 outside a feedlot BMP's host because recovered manure can increase field loads
 elsewhere.

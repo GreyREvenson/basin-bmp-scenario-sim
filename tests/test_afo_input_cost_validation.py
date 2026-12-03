@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.bmp_generation.costs import feedlot_bmp_cost_quantities
 from basin_bmp_sim.science.afo.inputs import load_afo_inputs
 from basin_bmp_sim.science.afo.excretion import animal_production
@@ -237,8 +238,10 @@ def test_legacy_concentration_mode_samples_prefixed_animal_count(tmp_path):
     _alter(package, 'afo_animals', 'count_value', 10)
     data = load_afo_inputs(package, _parcels(), ['TN', 'TP'])
     ctx = _ctx(data)
-    apply_afo_baseline(ctx, _state())
-    assert ctx.current_afo_feedlot_pathway_rates[0, 0, 0] > 0
+    state = _state()
+    response = AnnualResponseState(state.pathway_load_rates)
+    apply_afo_baseline(ctx, state, response_state=response)
+    assert response.afo.feedlot_pathway_rates[0, 0, 0] > 0
 
 
 @pytest.mark.parametrize('table,base,extra', [

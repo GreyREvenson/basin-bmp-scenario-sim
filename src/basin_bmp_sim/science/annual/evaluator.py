@@ -98,7 +98,6 @@ def _outlet_loads(ctx, rates):
 def evaluate_annual_inventory(cfg, prepared: PreparedAnnualInputs, inventory, rng, logger, *, feedlot_practice_codes=None, attributed_impacts=False):
     """Evaluate one fixed inventory with a newly initialized scientific context."""
     validate_inventory(inventory)
-    # Prepared data are read-only; mutable realization arrays belong to ctx.
     ctx = AnnualScientificContext(deepcopy(cfg), prepared, logger, seed=0)
     if "landscape_sha256" in inventory and inventory["landscape_sha256"] != fingerprint_upstream(
             ctx.parcel_ids, ctx.parcel_area_ha, ctx.parcel_perim_m, ctx.parcel_up_idxs):

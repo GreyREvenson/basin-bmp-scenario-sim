@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.science.afo.excretion import animal_production, reference_excretion_factors
 from basin_bmp_sim.science.afo.inputs import load_afo_inputs
 from basin_bmp_sim.science.afo.manure import mass_afo_realization
@@ -298,14 +299,14 @@ def test_mass_realization_uses_loaded_reference_and_preserves_nutrients(tmp_path
     ctx.parcel_ids = ["1", "2", "3", "4"]
     ctx.pathway_names = ["surface", "subsurface"]
     state = _state() if mode == "plet_rusle" else None
-    ctx.current_pathway_load_rates = state.pathway_load_rates if state is not None else np.ones((4, 2, 2))
+    response = AnnualResponseState(state.pathway_load_rates if state is not None else np.ones((4, 2, 2)))
     ctx.pollutants = ["TN", "TP"]
 
     def unexpected_read(*args, **kwargs):
         pytest.fail("Reference CSV must not be read inside a realization")
 
     monkeypatch.setattr("basin_bmp_sim.science.afo.inputs.reference_excretion_factors", unexpected_read)
-    _, ledger = mass_afo_realization(ctx, state=state)
+    _, ledger = mass_afo_realization(ctx, response_state=response, state=state)
     for generated, applied, retained in [
         ("animal_n_produced_kg", "tn_applied_kg", .8 * .9 * .7),
         ("animal_p_produced_kg", "tp_applied_kg", .8 * .9 * .9),

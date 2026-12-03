@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.science.afo.feedlot import STAT_FEEDLOT_RAIN_DAYS, STAT_FEEDLOT_RAIN_CORRECTION, STAT_FEEDLOT_RUNOFF_DAY_FRACTION, _feedlot_runoff_kg
 from basin_bmp_sim.science.afo.inputs import load_afo_inputs
 from basin_bmp_sim.science.afo.manure import mass_afo_realization
@@ -17,8 +18,8 @@ def test_statistical_feedlot_uses_plet_cn_with_annual_precip(tmp_path):
     inputs = _load(_mass_package(tmp_path), mode="statistical")
     ctx = _ctx(inputs)
     ctx.parcel_ids = ["1", "2", "3", "4"]
-    ctx.current_pathway_load_rates = np.zeros((4, 2, 2))
-    mass_afo_realization(ctx)
+    response = AnnualResponseState(np.zeros((4, 2, 2)))
+    mass_afo_realization(ctx, response_state=response)
     op = inputs["operations"][0]
     animals = [dict(a, count=a["count"]) for a in inputs["animals"]]
     expected = _feedlot_runoff_kg(
@@ -29,7 +30,7 @@ def test_statistical_feedlot_uses_plet_cn_with_annual_precip(tmp_path):
          "runoff_day_fraction": STAT_FEEDLOT_RUNOFF_DAY_FRACTION},
         ["TN", "TP"],
     )
-    assert ctx.current_afo_feedlot_pathway_rates[0, 0, 0] == pytest.approx(
+    assert response.afo.feedlot_pathway_rates[0, 0, 0] == pytest.approx(
         expected["TN"] / inputs["area_ha"]["1"])
     # With zero initial abstraction, CN-based runoff cannot exceed annual P.
     for paved, cn in ((0, 91), (30, 92), (50, 93), (100, 94)):
@@ -59,15 +60,15 @@ def test_statistical_rain_days_and_precipitation_distribution(tmp_path):
     inputs = _load(path, mode="statistical")
     ctx = _ctx(inputs)
     ctx.parcel_ids = ["1", "2", "3", "4"]
-    ctx.current_pathway_load_rates = np.zeros((4, 2, 2))
-    mass_afo_realization(ctx)
+    response = AnnualResponseState(np.zeros((4, 2, 2)))
+    mass_afo_realization(ctx, response_state=response)
     animals = [dict(a, count=a["count"]) for a in inputs["animals"]]
     expected = _feedlot_runoff_kg(
         inputs["operations"][0], animals,
         {"annual_precip_in": 1200 / 25.4, "rain_days": 80,
          "rain_correction_fraction": STAT_FEEDLOT_RAIN_CORRECTION,
          "runoff_day_fraction": STAT_FEEDLOT_RUNOFF_DAY_FRACTION}, ["TN", "TP"])
-    assert ctx.current_afo_feedlot_pathway_rates[0, 1, 0] == pytest.approx(
+    assert response.afo.feedlot_pathway_rates[0, 1, 0] == pytest.approx(
         expected["TP"] / inputs["area_ha"]["1"])
 
 
@@ -77,13 +78,13 @@ def test_no_feedlot_sediment_source_displaces_background_tss(tmp_path):
     ctx = _ctx(inputs)
     ctx.pollutants = ["TN", "TP", "TSS"]
     ctx.parcel_ids = ["1", "2", "3", "4"]
-    ctx.current_pathway_load_rates = np.ones((4, 3, 2))
-    ctx.current_pathway_load_rates[:, 2, :] = [6, 4]
-    mass_afo_realization(ctx)
-    assert np.all(ctx.current_afo_feedlot_pathway_rates[:, 2, :] == 0)
-    assert ctx.current_pathway_load_rates[0, 2, 0] == pytest.approx(6 * 0.8)
-    assert ctx.current_pathway_load_rates[0, 2, 1] == pytest.approx(4 * 0.8)
-    assert ctx.current_pathway_load_rates[2, 2, 0] == pytest.approx(6)
+    response = AnnualResponseState(np.ones((4, 3, 2)))
+    response.pathway_load_rates[:, 2, :] = [6, 4]
+    mass_afo_realization(ctx, response_state=response)
+    assert np.all(response.afo.feedlot_pathway_rates[:, 2, :] == 0)
+    assert response.pathway_load_rates[0, 2, 0] == pytest.approx(6 * 0.8)
+    assert response.pathway_load_rates[0, 2, 1] == pytest.approx(4 * 0.8)
+    assert response.pathway_load_rates[2, 2, 0] == pytest.approx(6)
 
 
 def test_missing_landcover_pollutant_increment_rejected_on_input(tmp_path):

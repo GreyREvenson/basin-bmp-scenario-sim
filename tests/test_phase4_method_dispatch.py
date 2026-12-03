@@ -94,9 +94,9 @@ def test_bmp_response_registry_dispatch_used_by_realization(tmp_path, monkeypatc
     family = "infield"
     method = RESPONSE_IMPLEMENTATIONS[family]["plet_pathway_efficiency"]
 
-    def observing_response(*args):
-        events.append(args[1])
-        return method.apply(*args)
+    def observing_response(*args, response_state, targets_feedlot=False):
+        events.append(response_state)
+        return method.apply(*args, response_state=response_state, targets_feedlot=targets_feedlot)
 
     monkeypatch.setitem(
         RESPONSE_IMPLEMENTATIONS[family], method.identifier,
@@ -114,7 +114,7 @@ def test_bmp_response_registry_dispatch_used_by_realization(tmp_path, monkeypatc
     placement = generator.next_realization(generation)
     assert placement.choice.cps == 340
     pending = scientific.apply_placement(placement, 1)
-    assert len(events) == 1
+    assert len(events) == 1 and events[0] is scientific.response_state
     generator.complete_placement(generation, placement, recovery_gains=pending.recovery_gains)
     scientific.complete_placement(pending)
 
