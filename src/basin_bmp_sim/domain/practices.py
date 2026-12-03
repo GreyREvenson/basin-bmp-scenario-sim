@@ -1,0 +1,57 @@
+"""Practice labels and default physical design families for conservation practice codes.
+
+Scientific response methods are selected separately by the scientific model.
+An unlisted code defaults to a full-host (infield) physical design.
+"""
+from __future__ import annotations
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class PracticeDefinition:
+    """Default physical design for a conservation practice standard."""
+
+    cps: int
+    name: str
+    design_family: str
+
+
+CPS_GRASSED_WATERWAY = 412
+CPS_CONSTRUCTED_WETLAND = 656
+
+# Labels used in reports and selection logs.
+BMP_CPS_NAME_MAP = {
+    313: "Waste Storage Facility",
+    329: "Residue Management (No-Till)",
+    340: "Cover Crop",
+    412: "Grassed Waterway",
+    590: "Nutrient Management",
+    656: "Constructed Wetland",
+}
+
+CONSTRUCTED_WETLAND = PracticeDefinition(CPS_CONSTRUCTED_WETLAND, "Constructed wetland", "wetland")
+WETLAND_RESTORATION = PracticeDefinition(657, "Wetland restoration", "wetland")
+GRASSED_WATERWAY = PracticeDefinition(CPS_GRASSED_WATERWAY, "Grassed waterway", "grassed")
+COVER_CROP = PracticeDefinition(340, "Cover crop", "infield")
+NO_TILL = PracticeDefinition(329, "No till", "infield")
+NUTRIENT_MANAGEMENT = PracticeDefinition(590, "Nutrient management", "infield")
+
+PRACTICES = {p.cps: p for p in (
+    CONSTRUCTED_WETLAND, WETLAND_RESTORATION, GRASSED_WATERWAY,
+    COVER_CROP, NO_TILL, NUTRIENT_MANAGEMENT,
+)}
+
+
+def practice_report_name(cps: int | str) -> str:
+    """Return the display label used in annual BMP records and summaries."""
+    code = int(cps)
+    return BMP_CPS_NAME_MAP.get(code, f"CPS {code}")
+
+
+def resolve_practice(cps: int) -> PracticeDefinition:
+    code = int(cps)
+    return PRACTICES.get(code, PracticeDefinition(code, f"CPS {code}", "infield"))
+
+
+def design_family(cps: int) -> str:
+    return resolve_practice(cps).design_family

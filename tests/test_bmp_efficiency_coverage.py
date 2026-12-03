@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from basin_bmp_sim.science.bmp_response.sampling import _sample_efficiency_map
-from basin_bmp_sim.domain.constants import CFG_BMP_EFFICIENCY
+from basin_bmp_sim.config.keys import CFG_BMP_EFFICIENCY
 from basin_bmp_sim.config.bmp_loading import _load_bmp_efficiency
 
 

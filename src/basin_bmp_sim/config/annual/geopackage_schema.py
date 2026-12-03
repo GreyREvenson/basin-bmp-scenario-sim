@@ -1,0 +1,189 @@
+"""Declarative schema for consolidated model input GeoPackages.
+
+The registry in this module is the single source of truth for user-facing
+``input_*`` tables. Its keys describe parcel inputs; HUC tables substitute
+``huc_id`` for ``pid`` and domain tables omit the spatial key. Hydrology lookups
+retain their classification keys and may optionally include a parcel ``pid``.
+Where a variable supports a package-wide default, ``pid IS NULL`` represents
+that default and exact integer ``pid`` rows override it. Loaders may still perform
+variable-specific semantic validation, but table discovery, key columns,
+required modes, and basic input kinds are defined here so the contract is not
+spread across several modules.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
+    PLET_CLASSIFICATION_PARAMETERS,
+    PLET_REQUIRED_PARAMETERS,
+)
+
+# Input schema metadata
+INPUT_SCHEMA_TABLE = "model_input_schema"
+INPUT_SCHEMA_VERSION = 3
+
+# Canonical tables/layers in consolidated GeoPackage inputs.
+# Structural tables have no ``input_`` prefix. Every user-supplied parcel-side
+# model variable is stored in its own ``input_*`` table.
+GPKG_PARCELS_LAYER = "parcels"
+GPKG_PARCEL_DOWN_TABLE = "parcel_down"
+GPKG_PARCEL_OUTLETS_TABLE = "parcel_outlets"
+GPKG_PARCEL_HUC12_TABLE = "parcel_huc12"
+GPKG_PLET_HUC12_LAYER = "huc12"
+GPKG_OUTLETS_LAYER = "outlets"
+GPKG_OUTLET_STATS_TABLE = "outlet_stats"
+
+# Standard per-variable parcel input tables. Values in these tables all use the
+# same fixed-value/distribution columns; only their key columns differ.
+PARCEL_PARAMETER_INPUT_TABLES = {
+    "annual_precip_in": "input_annual_precip_in",
+    "avg_rain_in": "input_avg_rain_in",
+    "rain_days": "input_rain_days",
+    "rain_correction_fraction": "input_rain_correction_fraction",
+    "runoff_day_fraction": "input_runoff_day_fraction",
+    "land_cover": "input_land_cover",
+    "hsg": "input_hsg",
+    "ia_ratio": "input_ia_ratio",
+    "r": "input_rusle_r",
+    "k": "input_rusle_k",
+    "ls": "input_rusle_ls",
+    "c": "input_rusle_c",
+    "p": "input_rusle_p",
+    "sdr": "input_sediment_delivery_ratio",
+    "sediment_n_pct": "input_sediment_n_pct",
+    "sediment_p_pct": "input_sediment_p_pct",
+    "enrichment_ratio": "input_enrichment_ratio",
+}
+GPKG_INPUT_SELECTION_WEIGHT = "input_selection_weight"
+GPKG_INPUT_CURVE_NUMBER = "input_curve_number"
+GPKG_INPUT_INFILTRATION_FRACTION = "input_infiltration_fraction"
+GPKG_INPUT_POLLUTANT_LOAD_RATE = "input_pollutant_load_rate"
+GPKG_INPUT_SURFACE_CONCENTRATION = "input_surface_concentration"
+GPKG_INPUT_SUBSURFACE_CONCENTRATION = "input_subsurface_concentration"
+GPKG_DELIVERY_RATIO_TABLES = {
+    "sdr_f_to_s": "input_sdr_f_to_s",
+    "sdr_s_to_o": "input_sdr_s_to_o",
+    "ndr_f_to_s": "input_ndr_f_to_s",
+    "ndr_s_to_o": "input_ndr_s_to_o",
+}
+
+# HUC12-scale PLET forcing uses the same one-variable-per-table pattern as
+# parcels.gpkg, but rows are keyed by huc12 instead of pid.  The spatial
+# ``huc12`` layer contains only WBD geometry/metadata; model forcing belongs in
+# these attribute tables so every value may be fixed or distributional.
+HUC12_PLET_PARAMETER_INPUT_TABLES = {
+    "avg_rain_in": "input_avg_rain_in",
+    "annual_precip_in": "input_annual_precip_in",
+    "rain_days": "input_rain_days",
+    "rain_correction_fraction": "input_rain_correction_fraction",
+    "runoff_day_fraction": "input_runoff_day_fraction",
+    "hsg": "input_hsg",
+    "r": "input_rusle_r",
+    "k": "input_rusle_k",
+    "ls": "input_rusle_ls",
+    "c": "input_rusle_c",
+    "p": "input_rusle_p",
+    "sediment_n_pct": "input_sediment_n_pct",
+    "sediment_p_pct": "input_sediment_p_pct",
+}
+
+
+# Consolidated input schema
+@dataclass(frozen=True)
+class InputVariableSpec:
+    """Description of one user-facing ``input_*`` table."""
+
+    name: str
+    table: str
+    key_columns: tuple[str, ...]
+    kind: str
+    required_modes: tuple[str, ...] = ()
+    canonical_units: str | None = None
+    default_row_allowed: bool = False
+
+
+def _build_input_variable_specs() -> dict[str, InputVariableSpec]:
+    registry: dict[str, InputVariableSpec] = {}
+    for parameter, table in PARCEL_PARAMETER_INPUT_TABLES.items():
+        kind = (
+            "classification"
+            if parameter in PLET_CLASSIFICATION_PARAMETERS
+            else "numeric_distribution"
+        )
+        required_modes = ("plet_rusle",) if parameter in PLET_REQUIRED_PARAMETERS else ()
+        registry[table] = InputVariableSpec(
+            name=parameter,
+            table=table,
+            key_columns=("pid",),
+            kind=kind,
+            required_modes=required_modes,
+            default_row_allowed=True,
+        )
+    registry[GPKG_INPUT_SELECTION_WEIGHT] = InputVariableSpec(
+        name="selection_weight",
+        table=GPKG_INPUT_SELECTION_WEIGHT,
+        key_columns=("pid",),
+        kind="fixed_numeric",
+        default_row_allowed=True,
+    )
+    registry[GPKG_INPUT_CURVE_NUMBER] = InputVariableSpec(
+        name="cn",
+        table=GPKG_INPUT_CURVE_NUMBER,
+        key_columns=("land_cover", "hsg"),
+        kind="numeric_distribution",
+        required_modes=("plet_rusle",),
+    )
+    registry[GPKG_INPUT_INFILTRATION_FRACTION] = InputVariableSpec(
+        name="infiltration_fraction",
+        table=GPKG_INPUT_INFILTRATION_FRACTION,
+        key_columns=("land_cover", "hsg"),
+        kind="numeric_distribution",
+        required_modes=("plet_rusle",),
+    )
+    registry[GPKG_INPUT_POLLUTANT_LOAD_RATE] = InputVariableSpec(
+        name="pollutant_load_rate",
+        table=GPKG_INPUT_POLLUTANT_LOAD_RATE,
+        key_columns=("pid", "pollutant"),
+        kind="numeric_distribution",
+        required_modes=("statistical",),
+        default_row_allowed=True,
+    )
+    registry[GPKG_INPUT_SURFACE_CONCENTRATION] = InputVariableSpec(
+        name="surface_concentration",
+        table=GPKG_INPUT_SURFACE_CONCENTRATION,
+        key_columns=("pid", "pollutant"),
+        kind="numeric_distribution",
+        default_row_allowed=True,
+    )
+    registry[GPKG_INPUT_SUBSURFACE_CONCENTRATION] = InputVariableSpec(
+        name="subsurface_concentration",
+        table=GPKG_INPUT_SUBSURFACE_CONCENTRATION,
+        key_columns=("pid", "pollutant"),
+        kind="numeric_distribution",
+        default_row_allowed=True,
+    )
+    for name, table in GPKG_DELIVERY_RATIO_TABLES.items():
+        registry[table] = InputVariableSpec(
+            name=name,
+            table=table,
+            key_columns=("pid", "oid"),
+            kind="fixed_numeric",
+            default_row_allowed=True,
+        )
+    return registry
+
+
+INPUT_VARIABLE_SPECS: dict[str, InputVariableSpec] = _build_input_variable_specs()
+KNOWN_INPUT_TABLES = frozenset(INPUT_VARIABLE_SPECS)
+
+
+def required_input_tables(mode: str) -> frozenset[str]:
+    """Return tables that must exist across the selected input scopes for a mode."""
+    normalized = str(mode).strip().lower()
+    return frozenset(
+        spec.table
+        for spec in INPUT_VARIABLE_SPECS.values()
+        if normalized in spec.required_modes
+    )

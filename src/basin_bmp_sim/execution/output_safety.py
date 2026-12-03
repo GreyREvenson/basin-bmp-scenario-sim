@@ -12,7 +12,7 @@ from basin_bmp_sim.common.paths import _resolved, validate_output_paths
 from basin_bmp_sim.config.annual.assets import scientific_input_references
 from basin_bmp_sim.common.provenance import _files_for_path
 from basin_bmp_sim.common.provenance import sqlite_companions
-from basin_bmp_sim.domain.constants import CFG_OUTPUTS
+from basin_bmp_sim.config.keys import CFG_OUTPUTS
 
 
 def _input_paths(cfg, base, extra=()):

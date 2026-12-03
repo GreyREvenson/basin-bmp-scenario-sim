@@ -82,6 +82,66 @@ use the following modules. Paths in the first column are relative to
 | `nutrients.surface_load_plet_emc` | `diagnostics` | `calculate_load_diagnostics`. |
 | `diagnostics.load_parameter_records` | `diagnostics` | `model_parameter_records` is now `build_parameter_diagnostics`. |
 
+## Imports from the former constants module
+
+For scripts that imported `basin_bmp_sim.domain.constants`, select the module
+that defines the field, unit or scientific parameter you use. Module paths
+below are relative to `basin_bmp_sim`.
+
+| Previous symbols or families | Current module | Details |
+|---|---|---|
+| `CFG_*`, `CONFIG_PATH_KEYS`, `LOAD_MODE_*` | `config.keys` | YAML keys, path keys and load-generation settings. |
+| `InputVariableSpec`, `INPUT_VARIABLE_SPECS`, `KNOWN_INPUT_TABLES`, `GPKG_*` | `config.annual.geopackage_schema` | GeoPackage table names and the registered model-input schema. |
+| `COL_*` | `common.columns` | Shared table column names. |
+| `DATA_*` | `domain.annual_input_keys` | Keys in the validated annual input mapping. |
+| `UnitSpec`, conversion factors and unit specifications | `common.units` | Includes `FT_TO_M` and `LOAD_RATE_SPEC`. |
+| `PhysicalDomain`, `FRACTION_DOMAIN` and other general intervals | `common.parameter_bounds` | Import `PhysicalDomain` by its new name, `ParameterBounds`. |
+| `CN_DOMAIN`, `IA_RATIO_DOMAIN` | `common.parameter_bounds` | Numeric intervals for curve number and initial abstraction. |
+| `PERCENTILE_PREFIX`, `DISTRIBUTION_STAT_ALIASES`, `DISTRIBUTION_NAMED_STATS` | `common.distributions` | Distribution summaries and accepted aliases. |
+| `VERBOSE_LEVEL_NUM` | `common.logging` | Verbose logging level. |
+| `BMP_CPS_NAME_MAP`, `CPS_CONSTRUCTED_WETLAND`, `CPS_GRASSED_WATERWAY` | `domain.practices` | Practice identifiers and names. |
+| `DEFAULT_BUFFER_DEPTH_FT`, `DEFAULT_BMP_FAIL_REDUCTION` | `config.settings` | Configured defaults shared by input normalization and model execution. |
+| Wetland and grassed waterway design statistics | `bmp_generation.designs` | Physical design defaults. |
+| `MIN_BMP_SELECTION_COST_USD`, `PROB_EST_*`, `WETLAND_AREA_COST_CPS` | `bmp_generation.costs` | Cost and selection estimates. |
+| `POLLUTANT_CANONICAL`, `POLLUTANT_ALIAS_MAP` | `science.pollutants` | Canonical pollutant labels and their aliases. |
+| `AFO_*` | `science.afo.parameters` | Feedlot assumptions, seasonal phosphorus weights and species definitions. |
+| `CURRENT_TIMESTEP_YEARS`, `PATHWAY_VALUES` | `science.annual.parameters` | Time and pathway conventions for the annual model. |
+| PLET/RUSLE parameter names, requirements, classification and aliases | `science.formulations.plet_rusle.parameters` | Includes `PLET_PARAMETER_ALIASES`, `PLET_PATHWAY_VALUES` and `RUSLE_REQUIRED_INPUTS`. |
+| `OUTPUT_LINEAR_LENGTH`, `OUTPUT_BUFFER_AREA`, `OUTPUT_PORTION_TREATED`, `OUTPUT_WETLAND_AREA`, `OUTPUT_CATCHMENT_RATIO`, `OUTPUT_IMPACTED_PIDS` | `domain.placement` | Built-in physical BMP design metadata shared by inventory and annual records. |
+| Remaining `OUTPUT_*` fields, mass and ratio prefixes, `MASS_SUFFIX`, `DIR_SCENARIO_METRICS` | `outputs.annual_records` | Native annual BMP records and scenario summaries. |
+| `XAXIS_*`, `YAXIS_*`, `DIR_OUTLET_TRAJECTORIES`, `FILE_ALL_SCENARIOS_PARQUET` | `outputs.annual_trajectories` | Axis IDs stored in the trajectory table and its published path. |
+
+The GeoPackage registry and `required_input_tables` previously imported from
+`config.schema` now live in `config.annual.geopackage_schema`. For
+parameter-name lookups, import `parameter_unit_kind`, `physical_parameter_domain`,
+`sampling_kind_for_parameter` and `validate_parameter_value` from
+`science.annual.parameters`. The generic `physical_domain_for_sampling_kind`
+and `validate_scalar_in_domain` functions belong to `common.parameter_bounds`.
+
+For pollutant label normalization, replace
+`common.utils.normalize_pollutant_label` with
+`science.pollutants.normalize_pollutant_label`.
+
+### Physical practice definitions
+
+Import `PracticeDefinition` (formerly in `bmp.practice_definition`) and
+`PRACTICES`, `resolve_practice` or `design_family` (formerly in
+`bmp.practice_registry`) from `domain.practices`. Scripts that imported
+`PRACTICE` from a practice-specific module can request the same definition by
+CPS code. For example, `resolve_practice(657)` returns the wetland restoration
+definition with its wetland design family. Use `domain.practices.practice_report_name`
+for the labels written to annual records. CPS 657 retains its historical
+output label `CPS 657`.
+
+| Previous module, relative to `basin_bmp_sim.bmp` | CPS code for `resolve_practice` |
+|---|---|
+| `infield.no_till_329` | 329 |
+| `infield.cover_crop_340` | 340 |
+| `grassed_waterway.grassed_waterway_412` | 412 |
+| `infield.nutrient_management_590` | 590 |
+| `wetland.constructed_wetland_656` | 656 |
+| `wetland.wetland_restoration_657` | 657 |
+
 ## Integrating another scientific model
 
 A configured factory receives `(parameters, input_files)` and returns a
@@ -201,9 +261,6 @@ The refactor removes the execution machinery that was no longer needed while
 preserving scientific equations, draw order and versioned outputs. It does not
 claim that every scientific module has reached its final organization.
 
-- Some PLET preparation/helpers remain at the `science` package root; a complete
-  PLET source reorganization is deferred.
-- The large constants catalogue has not been fully split by domain owner.
 - Annual prepared inputs remain a shared mapping with some selection-related
   fields; scientific kernels still keep mutable pathway/AFO state on their
   context. A fully typed, immutable scientific/physical payload split is

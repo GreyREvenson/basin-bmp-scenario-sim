@@ -6,11 +6,11 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import pandas as pd
 
 from basin_bmp_sim.common.distributions import sample_group_key, stats_from_row
-from basin_bmp_sim.domain.constants import (
+from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
     PLET_CLASSIFICATION_PARAMETERS,
     PLET_DERIVED_PARAMETERS as _PLET_DERIVED_PARAMETERS,
 )
-from basin_bmp_sim.domain.parameter_validation import sampling_kind_for_parameter
+from basin_bmp_sim.science.annual.parameters import sampling_kind_for_parameter
 from basin_bmp_sim.science.random_streams import scientific_stream
 
 from .parameters import (

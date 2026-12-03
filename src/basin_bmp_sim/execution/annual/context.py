@@ -12,7 +12,11 @@ from copy import deepcopy
 
 import numpy as np
 
-from basin_bmp_sim.domain.constants import DATA_BMP_COST, DATA_AVG_AREA_HA, DATA_AVG_PERIM_M
+from basin_bmp_sim.domain.annual_input_keys import (
+    DATA_BMP_COST,
+    DATA_AVG_AREA_HA,
+    DATA_AVG_PERIM_M,
+)
 from basin_bmp_sim.common.sampling import (
     _piecewise_quantile_sample, _sample_from_stats, _trunc_normal,
 )

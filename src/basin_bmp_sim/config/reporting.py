@@ -4,7 +4,8 @@ from pathlib import Path
 from typing import Any, List, Mapping
 import geopandas as gpd
 import pandas as pd
-from basin_bmp_sim.domain.constants import COL_PID, CFG_PARCELS
+from basin_bmp_sim.common.columns import COL_PID
+from basin_bmp_sim.config.keys import CFG_PARCELS
 from basin_bmp_sim.common.utils import ci_get
 from basin_bmp_sim.common.io import list_geopackage_tables
 

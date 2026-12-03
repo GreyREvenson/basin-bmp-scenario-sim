@@ -8,7 +8,12 @@ from basin_bmp_sim.domain.parcel import _get_delivery_coeffs, _get_parcel_out_oi
 
 from typing import Any, Dict, List, Tuple
 import numpy as np
-from basin_bmp_sim.domain.constants import COL_SDR_F_TO_S, COL_SDR_S_TO_O, COL_NDR_F_TO_S, COL_NDR_S_TO_O
+from basin_bmp_sim.common.columns import (
+    COL_SDR_F_TO_S,
+    COL_SDR_S_TO_O,
+    COL_NDR_F_TO_S,
+    COL_NDR_S_TO_O,
+)
 
 def _accumulate_delivered_bmp_reductions(
     ctx: Any,

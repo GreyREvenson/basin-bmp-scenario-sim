@@ -1,6 +1,6 @@
 """Scientific BMP-response dispatch for approved formulation methods.
 
-Practice/CPS resolution lives in practice_registry. This registry selects
+Practice/CPS resolution lives in domain.practices. This registry selects
 how a practice changes scientific model state, without embedding CPS branches
 in the watershed model or allowing arbitrary method mixing.
 """

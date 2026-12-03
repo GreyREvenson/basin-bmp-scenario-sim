@@ -9,20 +9,17 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from basin_bmp_sim.domain.constants import (
-    CFG_BUFFER_DEPTH_FT,
-    CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS,
-    DATA_AVG_AREA_HA,
-    DATA_AVG_PERIM_M,
+from basin_bmp_sim.config.keys import CFG_BUFFER_DEPTH_FT, CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS
+from basin_bmp_sim.domain.annual_input_keys import DATA_AVG_AREA_HA, DATA_AVG_PERIM_M
+from basin_bmp_sim.domain.placement import (
     OUTPUT_BUFFER_AREA,
     OUTPUT_CATCHMENT_RATIO,
     OUTPUT_IMPACTED_PIDS,
     OUTPUT_LINEAR_LENGTH,
     OUTPUT_PORTION_TREATED,
-    OUTPUT_REMOVED,
-    OUTPUT_TREATED,
     OUTPUT_WETLAND_AREA,
 )
+from basin_bmp_sim.outputs.annual_records import OUTPUT_REMOVED, OUTPUT_TREATED
 from basin_bmp_sim.science.formulations.plet_rusle.baseline import initialize_plet_rusle_state
 from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
 from basin_bmp_sim.science.annual.context import AnnualScientificContext

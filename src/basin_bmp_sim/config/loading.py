@@ -8,8 +8,11 @@ import numpy as np
 from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
     _rows_for_pid,
     canonical_parameter_name,
+    PLET_PATHWAY_VALUES,
+    RUSLE_PARAMETER_NAMES,
 )
-from basin_bmp_sim.domain.constants import (
+from basin_bmp_sim.common.columns import COL_MEAN, COL_OID, COL_PID, COL_TARGET, COL_PATHWAY
+from basin_bmp_sim.config.keys import (
     CFG_BMP_EFFICIENCY,
     CFG_BMP_SEL,
     CFG_BMP_LIMIT_N,
@@ -26,16 +29,10 @@ from basin_bmp_sim.domain.constants import (
     LOAD_RUSLE_INPUTS,
     LOAD_GROUNDWATER_LOADS,
     LOAD_TREAT_GROUNDWATER_WITH_BMPS,
-    COL_MEAN,
-    COL_OID,
-    COL_PID,
-    COL_TARGET,
-    COL_PATHWAY,
-    PLET_PATHWAY_VALUES,
-    GPKG_PARCEL_OUTLETS_TABLE,
-    RUSLE_PARAMETER_NAMES,
 )
-from basin_bmp_sim.common.utils import ci_get, normalize_pollutant_label
+from basin_bmp_sim.config.annual.geopackage_schema import GPKG_PARCEL_OUTLETS_TABLE
+from basin_bmp_sim.common.utils import ci_get
+from basin_bmp_sim.science.pollutants import normalize_pollutant_label
 from basin_bmp_sim.common.logging import log_scope
 from basin_bmp_sim.domain.statistics_validation import validate_unique_rows
 from basin_bmp_sim.config.validation.configuration import validate_config

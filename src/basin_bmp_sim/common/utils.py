@@ -4,7 +4,6 @@ Utility helpers (stateless).
 Contains small utilities used across the codebase:
 - Case-insensitive config lookup
 - DataFrame column normalization
-- Pollutant label normalization to canonical names
 - Percentile key parsing
 """
 
@@ -64,32 +63,6 @@ def normalize_columns(df: Any) -> Any:
     """
     df.columns = [str(c).strip().lower() for c in df.columns]
     return df
-
-
-def normalize_pollutant_label(label: str) -> str:
-    """Normalize a pollutant label to a canonical form.
-
-    Parameters
-    ----------
-    label : str
-        Arbitrary label (e.g., 'tp', 'TP', 'phosphorus').
-
-    Returns
-    -------
-    str
-        Canonical label recognized by the model ('TN', 'TP', 'TSS').
-
-    Raises
-    ------
-    ValueError
-        If the label cannot be mapped to a known canonical name.
-    """
-    from basin_bmp_sim.domain.constants import POLLUTANT_ALIAS_MAP
-
-    canonical = POLLUTANT_ALIAS_MAP.get(str(label).strip().lower())
-    if canonical is None:
-        raise ValueError(f"Unknown pollutant label: {label}")
-    return canonical
 
 
 def parse_percent_keys(cols: Iterable[Any]) -> Dict[int, Any]:

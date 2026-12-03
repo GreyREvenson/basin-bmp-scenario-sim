@@ -8,8 +8,8 @@ from __future__ import annotations
 from basin_bmp_sim.common.numerics import _safe_mass_ratio
 from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
-from basin_bmp_sim.domain.constants import CURRENT_TIMESTEP_YEARS as _CURRENT_TIMESTEP_YEARS
-from basin_bmp_sim.domain.constants import OUTPUT_IMPACTED_PIDS
+from basin_bmp_sim.science.annual.parameters import CURRENT_TIMESTEP_YEARS as _CURRENT_TIMESTEP_YEARS
+from basin_bmp_sim.domain.placement import OUTPUT_IMPACTED_PIDS
 
 
 

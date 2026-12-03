@@ -8,22 +8,25 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from basin_bmp_sim.domain.constants import (
+from basin_bmp_sim.common.columns import (
+    COL_NDR_F_TO_S,
+    COL_NDR_S_TO_O,
+    COL_SDR_F_TO_S,
+    COL_SDR_S_TO_O,
+)
+from basin_bmp_sim.common.units import INCH_OVER_HA_TO_LITERS, TON_PER_ACRE_TO_KG_PER_HA
+from basin_bmp_sim.config.keys import (
     CFG_BMP_COST,
     CFG_BMP_FAIL_RATE,
     CFG_BMP_FAIL_REDUCTION,
     CFG_BUFFER_DEPTH_FT,
     CFG_OUTPUTS,
     CFG_VERBOSE,
-    COL_NDR_F_TO_S,
-    COL_NDR_S_TO_O,
-    COL_SDR_F_TO_S,
-    COL_SDR_S_TO_O,
+)
+from basin_bmp_sim.domain.annual_input_keys import (
     DATA_AVG_AREA_HA,
     DATA_AVG_PERIM_M,
     DATA_BMP_COST,
-    INCH_OVER_HA_TO_LITERS,
-    TON_PER_ACRE_TO_KG_PER_HA,
 )
 from basin_bmp_sim.execution.annual.runner import _run_one_scenario
 

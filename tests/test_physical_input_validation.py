@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from basin_bmp_sim.domain.constants import (
+from basin_bmp_sim.config.keys import (
     CFG_BMP_COST,
     CFG_BMP_EFFICIENCY,
     CFG_BMP_FAIL_RATE,
@@ -212,7 +212,7 @@ def test_delivery_ratio_nan_is_rejected():
 
 
 def test_aggregate_pathway_fraction_nan_is_rejected():
-    from basin_bmp_sim.domain.constants import CFG_POLLUTANT_LOAD_RATE_PATHWAY_FRACTIONS
+    from basin_bmp_sim.config.keys import CFG_POLLUTANT_LOAD_RATE_PATHWAY_FRACTIONS
     from basin_bmp_sim.config.statistical_loading import _resolve_aggregate_pathway_fractions
 
     cfg = {

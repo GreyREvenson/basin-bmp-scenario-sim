@@ -4,7 +4,7 @@ from pathlib import Path
 
 import yaml
 
-from basin_bmp_sim.domain.constants import (
+from basin_bmp_sim.config.keys import (
     CFG_BMP_EFFICIENCY,
     CFG_DOMAIN,
     CFG_OUTPUTS,

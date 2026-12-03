@@ -13,17 +13,17 @@ import numpy as np
 
 from basin_bmp_sim.common.logging import log_scope  # installs Logger.verbose
 from basin_bmp_sim.common.validation import fields as _fields, integer as _integer, finite, list_value
-from basin_bmp_sim.domain.constants import (
-    CFG_BUFFER_DEPTH_FT, CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS,
-    DEFAULT_BUFFER_DEPTH_FT, OUTPUT_LINEAR_LENGTH,
+from basin_bmp_sim.config.settings import DEFAULT_BUFFER_DEPTH_FT
+from basin_bmp_sim.bmp_generation.designs import (
+    DESIGN_FAMILIES,
+    sample_bmp_design,
 )
+from basin_bmp_sim.config.keys import CFG_BUFFER_DEPTH_FT, CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS
+from basin_bmp_sim.domain.placement import OUTPUT_LINEAR_LENGTH, BMPDesign
 from basin_bmp_sim.domain.parcel import _sample_parcel_index
 from basin_bmp_sim.domain.parcel_graph import validate_acyclic_downstream_map
 from basin_bmp_sim.domain.statistics_validation import _validate_numeric_stats
-from basin_bmp_sim.bmp.practice_registry import design_family
-from basin_bmp_sim.bmp_generation.designs import DESIGN_FAMILIES
-from basin_bmp_sim.domain.placement import BMPDesign
-from basin_bmp_sim.bmp_generation.designs import sample_bmp_design
+from basin_bmp_sim.domain.practices import design_family
 from basin_bmp_sim.bmp_generation.selection import PhysicalPlacementSelector
 from basin_bmp_sim.common.sampling import (
     _sample_from_stats, _piecewise_quantile_sample, _trunc_normal,

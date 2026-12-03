@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner
-from basin_bmp_sim.domain.constants import (
+from basin_bmp_sim.domain.annual_input_keys import (
     DATA_RANDOM_SEED,
     DATA_PARCELS,
     DATA_POLLUTANTS,

@@ -145,8 +145,11 @@ def test_scenario_recovery_offsets_feedlot_removal_and_updates_budgets(
 
 def test_recovery_field_load_is_delivered_from_receiver_not_host(tmp_path, monkeypatch):
     from shapely.geometry import box
-    from basin_bmp_sim.domain.constants import (
-        COL_NDR_F_TO_S, COL_NDR_S_TO_O, COL_SDR_F_TO_S, COL_SDR_S_TO_O,
+    from basin_bmp_sim.common.columns import (
+        COL_NDR_F_TO_S,
+        COL_NDR_S_TO_O,
+        COL_SDR_F_TO_S,
+        COL_SDR_S_TO_O,
     )
     written = {}
     monkeypatch.setattr('basin_bmp_sim.execution.annual.runner._write_parquet_atomic',

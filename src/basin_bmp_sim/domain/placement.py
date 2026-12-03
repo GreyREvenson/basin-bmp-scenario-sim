@@ -9,6 +9,15 @@ from dataclasses import dataclass
 from typing import Any
 
 
+# Physical design metadata shared by inventories and annual BMP records.
+OUTPUT_LINEAR_LENGTH = "linear_length_m"
+OUTPUT_BUFFER_AREA = "buffer_area_ha"
+OUTPUT_PORTION_TREATED = "portion_treated"
+OUTPUT_WETLAND_AREA = "wetland_area_ha"
+OUTPUT_CATCHMENT_RATIO = "catchment_to_wetland_ratio"
+OUTPUT_IMPACTED_PIDS = "impacted_pids"
+
+
 @dataclass(frozen=True)
 class PlacementChoice:
     parcel_index: int

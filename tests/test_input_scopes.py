@@ -434,7 +434,7 @@ def write_registered_domain_inputs(path):
     Registering the tables as GeoPackage attributes verifies their physical
     format without depending on shipped project data.
     """
-    from basin_bmp_sim.config.schema import INPUT_VARIABLE_SPECS
+    from basin_bmp_sim.config.annual.geopackage_schema import INPUT_VARIABLE_SPECS
 
     rows_by_table = {
         "input_hsg": [{"value": "B", "units": "classification"}],
@@ -480,7 +480,7 @@ def write_registered_domain_inputs(path):
 
 def test_synthetic_domain_tables_follow_registry_and_geopackage_format(inputs):
     """Generated domain tables use the registered model schema and GPKG format."""
-    from basin_bmp_sim.config.schema import INPUT_VARIABLE_SPECS
+    from basin_bmp_sim.config.annual.geopackage_schema import INPUT_VARIABLE_SPECS
 
     _, paths, _, _ = inputs
     expected_tables = write_registered_domain_inputs(paths["domain"])

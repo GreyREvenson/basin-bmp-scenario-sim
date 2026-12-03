@@ -9,7 +9,7 @@ from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
     normalize_plet_hsg,
     normalize_plet_land_cover,
 )
-from basin_bmp_sim.domain.constants import COL_PID, COL_POLLUTANT
+from basin_bmp_sim.common.columns import COL_PID, COL_POLLUTANT
 
 
 def validate_plet_input_table(table: pd.DataFrame, parcel_ids: Sequence[str]) -> pd.DataFrame:
@@ -33,7 +33,10 @@ def validate_plet_input_table(table: pd.DataFrame, parcel_ids: Sequence[str]) ->
             If PLET classifications or parameter rows violate the PLET input contract.
 
     """
-    from basin_bmp_sim.domain.constants import PLET_CLASSIFICATION_PARAMETERS, PLET_DERIVED_PARAMETERS as _PLET_DERIVED_PARAMETERS
+    from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
+        PLET_CLASSIFICATION_PARAMETERS,
+        PLET_DERIVED_PARAMETERS as _PLET_DERIVED_PARAMETERS,
+    )
     normalized = table.copy()
     raw_parameter_labels = normalized["parameter"].map(
         lambda value: str(value).strip().lower().replace("-", "_").replace(" ", "_")
@@ -104,7 +107,10 @@ def validate_plet_runtime_inputs(
             If any parcel lacks required PLET/RUSLE parameters or pollutant concentrations for runtime load generation.
 
     """
-    from basin_bmp_sim.domain.constants import PLET_REQUIRED_INPUTS as _REQUIRED_PLET_INPUTS, RUSLE_REQUIRED_INPUTS as _REQUIRED_RUSLE
+    from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
+        PLET_REQUIRED_INPUTS as _REQUIRED_PLET_INPUTS,
+        RUSLE_REQUIRED_INPUTS as _REQUIRED_RUSLE,
+    )
 
     if rusle_inputs is not None and not rusle_inputs.empty and "parameter" in rusle_inputs.columns:
         raw_parameter_labels = rusle_inputs["parameter"].map(

@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Sequence
 import numpy as np
 import pandas as pd
-from basin_bmp_sim.domain.constants import COL_CPS, COL_PROBABILITY
+from basin_bmp_sim.common.columns import COL_CPS, COL_PROBABILITY
 
 
 

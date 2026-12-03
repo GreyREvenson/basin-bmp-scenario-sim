@@ -7,7 +7,7 @@ The independent evaluator and native annual coordinator use this same
 scientific state; execution policy remains outside the formulation.
 """
 from __future__ import annotations
-from basin_bmp_sim.bmp.sampling.selection import _get_bmp_name
+from basin_bmp_sim.domain.practices import practice_report_name
 
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -15,12 +15,16 @@ from typing import Any, Dict, List, Tuple
 import numpy as np
 from basin_bmp_sim.science.afo.recovery import apply_afo_feedlot_manure_effect
 from basin_bmp_sim.science.formulations.builder import ScientificMethodPlan, build_method_plan
-from basin_bmp_sim.domain.constants import (
-    OUTPUT_TREATED, OUTPUT_REMOVED, OUTPUT_IMPACTED_PIDS,
-    OUTPUT_LINEAR_LENGTH, OUTPUT_BUFFER_AREA, OUTPUT_PORTION_TREATED,
-    OUTPUT_WETLAND_AREA, OUTPUT_CATCHMENT_RATIO, OUTPUT_BMP_FAILED,
-    CURRENT_TIMESTEP_YEARS as _CURRENT_TIMESTEP_YEARS,
+from basin_bmp_sim.domain.placement import (
+    OUTPUT_IMPACTED_PIDS,
+    OUTPUT_LINEAR_LENGTH,
+    OUTPUT_BUFFER_AREA,
+    OUTPUT_PORTION_TREATED,
+    OUTPUT_WETLAND_AREA,
+    OUTPUT_CATCHMENT_RATIO,
 )
+from basin_bmp_sim.outputs.annual_records import OUTPUT_TREATED, OUTPUT_REMOVED, OUTPUT_BMP_FAILED
+from basin_bmp_sim.science.annual.parameters import CURRENT_TIMESTEP_YEARS as _CURRENT_TIMESTEP_YEARS
 from basin_bmp_sim.science.accounting.bmp_mass import (
     _bmp_impacted_parcel_indices, _baseline_mass_before_bmp_kg,
     _add_mass_metrics_to_bmp_record, _removed_mass_by_parcel_kg,
@@ -83,7 +87,7 @@ class AnnualModelRealization:
         bmp_rec: Dict[str, Any] = dict(
             scenario=sid,
             cps=cps,
-            cps_name=_get_bmp_name(ctx, cps),
+            cps_name=practice_report_name(cps),
             pid=str(pid),
             **{
                 OUTPUT_IMPACTED_PIDS: "",

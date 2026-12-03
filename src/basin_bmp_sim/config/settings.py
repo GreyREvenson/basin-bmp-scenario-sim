@@ -3,15 +3,27 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, Union
 from basin_bmp_sim.common.utils import ci_get
-from basin_bmp_sim.domain.constants import (
-    CFG_N_SCENARIOS, CFG_OUTPUTS, CFG_VERBOSE, CFG_BUFFER_DEPTH_FT,
-    CFG_BMP_SEL_PROB_VIA_COSTS, CFG_BMP_FAIL_RATE, CFG_BMP_FAIL_REDUCTION,
-    CFG_DETERMINISTIC_PARCEL_ORDER, CFG_DETERMINISTIC_BMP_TYPE_ORDER,
-    CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS, CFG_PARALLEL, CFG_LOAD_GENERATION,
-    DEFAULT_BUFFER_DEPTH_FT, DEFAULT_BMP_FAIL_REDUCTION,
+from basin_bmp_sim.config.keys import (
+    CFG_N_SCENARIOS,
+    CFG_OUTPUTS,
+    CFG_VERBOSE,
+    CFG_BUFFER_DEPTH_FT,
+    CFG_BMP_SEL_PROB_VIA_COSTS,
+    CFG_BMP_FAIL_RATE,
+    CFG_BMP_FAIL_REDUCTION,
+    CFG_DETERMINISTIC_PARCEL_ORDER,
+    CFG_DETERMINISTIC_BMP_TYPE_ORDER,
+    CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS,
+    CFG_PARALLEL,
+    CFG_LOAD_GENERATION,
     CONFIG_PATH_KEYS as _CONFIG_PATH_KEYS,
     LOAD_GENERATION_PATH_KEYS as _LOAD_GENERATION_PATH_KEYS,
 )
+
+
+DEFAULT_BUFFER_DEPTH_FT = 35.0
+DEFAULT_BMP_FAIL_REDUCTION = 0.25
+
 
 def _normalized_keys(mapping: Dict[str, Any]) -> Dict[str, Any]:
     """Normalize keys without silently choosing among equivalent spellings."""

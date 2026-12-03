@@ -11,24 +11,28 @@ from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
     canonical_parameter_name,
     normalize_plet_hsg,
     normalize_plet_land_cover,
+    PLET_PATHWAY_VALUES,
 )
-from basin_bmp_sim.domain.constants import (
+from basin_bmp_sim.common.columns import (
+    COL_PID,
+    COL_POLLUTANT,
+    COL_PATHWAY,
+    COL_HUC12,
+    COL_AREA_FRACTION,
+)
+from basin_bmp_sim.config.keys import (
     CFG_PARCELS,
     CFG_HUC_PARAMETERS,
     LOAD_PLET_INPUTS,
     LOAD_CONCENTRATIONS,
-    COL_PID,
-    COL_POLLUTANT,
-    COL_PATHWAY,
-    PLET_PATHWAY_VALUES,
     PLET_HYDROLOGY_LABEL as _PLET_HYDROLOGY_LABEL,
+)
+from basin_bmp_sim.config.annual.geopackage_schema import (
     GPKG_PARCEL_HUC12_TABLE,
     GPKG_PLET_HUC12_LAYER,
     HUC12_PLET_PARAMETER_INPUT_TABLES,
     GPKG_INPUT_SURFACE_CONCENTRATION,
     GPKG_INPUT_SUBSURFACE_CONCENTRATION,
-    COL_HUC12,
-    COL_AREA_FRACTION,
 )
 from basin_bmp_sim.common.io import (
     MissingInputTableError,
@@ -38,7 +42,7 @@ from basin_bmp_sim.common.io import (
 )
 from basin_bmp_sim.common.utils import ci_get, normalize_columns
 from basin_bmp_sim.common.distributions import statistic_columns, stats_from_row
-from basin_bmp_sim.domain.constants import FRACTION_DOMAIN
+from basin_bmp_sim.common.parameter_bounds import FRACTION_DOMAIN
 from basin_bmp_sim.domain.statistics_validation import (
     require_columns,
     validate_distribution_bounds,
@@ -97,7 +101,7 @@ def _load_plet_hydrology_records(
         If the deterministic lookup is missing required columns or values,
         contains duplicate rows, or contains stochastic definitions.
     """
-    from basin_bmp_sim.domain.constants import PLET_DERIVED_PARAMETERS as _PLET_DERIVED_PARAMETERS
+    from basin_bmp_sim.science.formulations.plet_rusle.parameters import PLET_DERIVED_PARAMETERS as _PLET_DERIVED_PARAMETERS
     path = Path(lookup_path)
     if not path.exists():
         raise FileNotFoundError(f"PLET hydrology lookup table not found: {path}")
@@ -167,7 +171,7 @@ def _load_plet_parameter_table(
     """Load PLET numeric parameters and fixed land-cover/HSG classifications."""
     if source is None:
         return None
-    from basin_bmp_sim.domain.constants import PLET_CLASSIFICATION_PARAMETERS
+    from basin_bmp_sim.science.formulations.plet_rusle.parameters import PLET_CLASSIFICATION_PARAMETERS
     df = _load_table_source(source, [COL_PID, "parameter"], LOAD_PLET_INPUTS, logger)
     df = _normalize_identifier_columns(df, [COL_PID], LOAD_PLET_INPUTS, allow_null_pid=True)
     _validate_explicit_references(
@@ -232,7 +236,10 @@ def _load_plet_hydrology_lookup(
             "PLET hydrology requires input_curve_number and "
             "input_infiltration_fraction in parcels.gpkg"
         )
-    from basin_bmp_sim.domain.constants import PLET_HSG_VALUES, PLET_LAND_COVERS
+    from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
+        PLET_HSG_VALUES,
+        PLET_LAND_COVERS,
+    )
     if isinstance(path, pd.DataFrame):
         table = normalize_columns(path.copy())
         require_columns(

@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Tuple
 
 import numpy as np
 
-from basin_bmp_sim.domain.constants import PLET_PATHWAY_VALUES
+from basin_bmp_sim.science.formulations.plet_rusle.parameters import PLET_PATHWAY_VALUES
 from basin_bmp_sim.science.afo.feedlot import apply_afo_baseline
 from basin_bmp_sim.science.afo.manure import mass_afo_realization
 

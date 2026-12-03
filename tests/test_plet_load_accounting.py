@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from basin_bmp_sim.domain.constants import INCH_OVER_HA_TO_LITERS
+from basin_bmp_sim.common.units import INCH_OVER_HA_TO_LITERS
 from basin_bmp_sim.science.formulations.plet_rusle.pathway_loads import calculate_plet_pathway_load_rates
 from basin_bmp_sim.science.hydrology.infiltration_plet_balance import plet_annual_infiltration_in
 from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual_surface_runoff_in

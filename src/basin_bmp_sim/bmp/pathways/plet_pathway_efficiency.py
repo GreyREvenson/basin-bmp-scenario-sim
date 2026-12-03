@@ -14,7 +14,7 @@ import numpy as np
 from typing import Any, Callable, Dict, List, Union
 
 
-from basin_bmp_sim.domain.constants import PATHWAY_VALUES
+from basin_bmp_sim.science.annual.parameters import PATHWAY_VALUES
 
 
 

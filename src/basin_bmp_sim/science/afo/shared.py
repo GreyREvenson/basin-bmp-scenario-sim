@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any, Mapping, Sequence
 import numpy as np
 import pandas as pd
-from basin_bmp_sim.domain.constants import AFO_SPECIES_ALIASES as _SPECIES_ALIAS, AFO_SPECIES
+from basin_bmp_sim.science.afo.parameters import AFO_SPECIES_ALIASES as _SPECIES_ALIAS, AFO_SPECIES
 from basin_bmp_sim.common.distributions import sample_stats_bounded
 
 def _animal_species(value: Any) -> str:

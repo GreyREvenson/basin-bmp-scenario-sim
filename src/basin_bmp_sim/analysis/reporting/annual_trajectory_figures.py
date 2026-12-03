@@ -13,25 +13,25 @@ from typing import Any, Dict, List, Optional, Tuple
 import matplotlib.pyplot as plt
 from matplotlib.collections import LineCollection
 import numpy as np
-from basin_bmp_sim.domain.constants import (
-    CFG_BMP_COST,
-    COL_MEAN,
-    COL_OID,
-    COL_POLLUTANT,
-    COL_TARGET,
+from basin_bmp_sim.common.columns import COL_MEAN, COL_OID, COL_POLLUTANT, COL_TARGET
+from basin_bmp_sim.config.keys import CFG_BMP_COST
+from basin_bmp_sim.domain.annual_input_keys import (
     DATA_OUTLET_LOC,
     DATA_OUTLET_MEAN,
     DATA_OUTLET_TARGET,
     DATA_POLLUTANTS,
+)
+from basin_bmp_sim.outputs.annual_trajectories import (
     XAXIS_COUNT,
     XAXIS_COST,
     YAXIS_MEAN,
     YAXIS_TARGET,
     YAXIS_TOTAL,
+    load_trajectory_records,
+    DIR_OUTLET_TRAJECTORIES,
+    FILE_ALL_SCENARIOS_PARQUET,
 )
 from basin_bmp_sim.common.logging import log_scope
-from basin_bmp_sim.outputs.annual_trajectories import load_trajectory_records
-from basin_bmp_sim.domain.constants import DIR_OUTLET_TRAJECTORIES, FILE_ALL_SCENARIOS_PARQUET
 
 
 def _build_denominator_maps(

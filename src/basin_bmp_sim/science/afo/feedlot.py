@@ -4,10 +4,10 @@ from __future__ import annotations
 from basin_bmp_sim.science.random_streams import scientific_stream, animal_rows
 from typing import Any, Mapping, Sequence
 import numpy as np
-from basin_bmp_sim.domain.constants import (
+from basin_bmp_sim.common.units import INCH_OVER_HA_TO_LITERS
+from basin_bmp_sim.science.afo.parameters import (
     AFO_FEEDLOT_CURVE_NUMBERS as _FEEDLOT_CN,
     AFO_FEEDLOT_MAX_CONCENTRATIONS as _FEEDLOT_MAX_CONC,
-    INCH_OVER_HA_TO_LITERS,
 )
 from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual_surface_runoff_in
 

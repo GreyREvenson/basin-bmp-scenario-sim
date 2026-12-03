@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from basin_bmp_sim.bmp.sampling.selection import _get_bmp_selection_probs
+from basin_bmp_sim.bmp_generation.selection import _get_bmp_selection_probs
 from basin_bmp_sim.config.bmp_loading import load_bmp_selection_probabilities
 from basin_bmp_sim.domain.statistics_validation import (
     validate_named_parameter_stats, validate_numeric_distribution_rows,

@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from basin_bmp_sim.bmp_generation.eligibility import BMPEligibilityPool
-from basin_bmp_sim.domain.constants import CFG_DETERMINISTIC_PARCEL_ORDER
+from basin_bmp_sim.config.keys import CFG_DETERMINISTIC_PARCEL_ORDER
 from basin_bmp_sim.domain.parcel import _sample_parcel_index
 
 

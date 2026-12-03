@@ -3,7 +3,13 @@
 from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict
-from basin_bmp_sim.domain.constants import (
+from basin_bmp_sim.common.parameter_bounds import (
+    FRACTION_DOMAIN,
+    NONNEGATIVE_DOMAIN,
+    POSITIVE_DOMAIN,
+    validate_scalar_in_domain,
+)
+from basin_bmp_sim.config.keys import (
     CFG_BMP_FAIL_RATE,
     CFG_BMP_FAIL_REDUCTION,
     CFG_BMP_LIMIT_N,
@@ -14,12 +20,8 @@ from basin_bmp_sim.domain.constants import (
     CFG_DETERMINISTIC_PARCEL_ORDER,
     CFG_N_SCENARIOS,
     CFG_PARALLEL,
-    FRACTION_DOMAIN,
-    NONNEGATIVE_DOMAIN,
-    POSITIVE_DOMAIN,
 )
 from basin_bmp_sim.common.utils import ci_get
-from basin_bmp_sim.domain.parameter_validation import validate_scalar_in_domain
 
 
 def validate_config(cfg: Dict[str, Any]) -> None:

@@ -12,7 +12,7 @@ import pandas as pd
 from basin_bmp_sim.common.utils import is_nonblank
 from basin_bmp_sim.common.numerics import _safe_mass_ratio
 from basin_bmp_sim.common.distributions import stats_from_row
-from basin_bmp_sim.domain.parameter_validation import validate_parameter_value
+from basin_bmp_sim.science.annual.parameters import validate_parameter_value
 from basin_bmp_sim.science.formulations.plet_rusle.parameters import _rows_for_pid
 
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "basin_bmp_sim"

@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 
 from basin_bmp_sim.common.validation import integer
-from basin_bmp_sim.domain.constants import OUTPUT_COST_USD
+from basin_bmp_sim.outputs.annual_records import OUTPUT_COST_USD
 from basin_bmp_sim.domain.parcel_graph import validate_acyclic_upstream_map
 from basin_bmp_sim.execution.annual.context import AnnualPlacementContext
 from basin_bmp_sim.execution.annual.generation import AnnualPlacementGenerator

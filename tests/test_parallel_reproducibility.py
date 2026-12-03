@@ -12,10 +12,12 @@ from test_reproducibility_helpers import (
     read_canonical_outputs,
 )
 from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner
-from basin_bmp_sim.domain.constants import (
+from basin_bmp_sim.config.keys import (
     CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS,
     CFG_DETERMINISTIC_BMP_TYPE_ORDER,
     CFG_DETERMINISTIC_PARCEL_ORDER,
+)
+from basin_bmp_sim.domain.annual_input_keys import (
     DATA_BMP_EFFICIENCY,
     DATA_CPS,
     DATA_PARCELS,

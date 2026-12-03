@@ -7,9 +7,13 @@ import re
 
 from basin_bmp_sim.common.validation import fields, finite, integer, list_value, text
 from basin_bmp_sim.domain.parcel_graph import iter_full_upstream_by_distance
-from basin_bmp_sim.domain.constants import (
-    OUTPUT_BUFFER_AREA, OUTPUT_CATCHMENT_RATIO, OUTPUT_IMPACTED_PIDS,
-    OUTPUT_LINEAR_LENGTH, OUTPUT_PORTION_TREATED, OUTPUT_WETLAND_AREA,
+from basin_bmp_sim.domain.placement import (
+    OUTPUT_BUFFER_AREA,
+    OUTPUT_CATCHMENT_RATIO,
+    OUTPUT_IMPACTED_PIDS,
+    OUTPUT_LINEAR_LENGTH,
+    OUTPUT_PORTION_TREATED,
+    OUTPUT_WETLAND_AREA,
 )
 
 INVENTORY_SCHEMA_VERSION = 1

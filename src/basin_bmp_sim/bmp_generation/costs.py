@@ -11,24 +11,25 @@ import pandas as pd
 from typing import Any, Dict, Mapping, Optional, Union
 
 
-from basin_bmp_sim.domain.constants import (
-    COL_CPS,
-    COL_COST_COMPONENT,
+from basin_bmp_sim.config.settings import DEFAULT_BUFFER_DEPTH_FT
+from basin_bmp_sim.common.columns import COL_CPS, COL_COST_COMPONENT, COL_PROBABILITY, COL_UNIT
+from basin_bmp_sim.common.units import FT_TO_M, row_unit
+from basin_bmp_sim.config.keys import CFG_BUFFER_DEPTH_FT
+from basin_bmp_sim.domain.annual_input_keys import (
     DATA_AVG_PERIM_M,
     DATA_AVG_AREA_HA,
     DATA_BMP_COST,
     DATA_CPS,
-    COL_PROBABILITY,
-    COL_UNIT,
-    CFG_BUFFER_DEPTH_FT,
-    DEFAULT_BUFFER_DEPTH_FT,
-    FT_TO_M,
-    PROB_EST_BUFFER_PERIM_FRACTION,
-    PROB_EST_WETLAND_MAX_AREA_HA,
 )
 from basin_bmp_sim.common.logging import log_scope
 from basin_bmp_sim.common.distributions import stats_from_row
-from basin_bmp_sim.common.units import row_unit
+
+
+WETLAND_AREA_COST_CPS = (656, 657)
+PROB_EST_WETLAND_MAX_AREA_HA = 0.8
+PROB_EST_BUFFER_PERIM_FRACTION = 0.2
+MIN_BMP_SELECTION_COST_USD = 0.01
+
 
 def feedlot_bmp_cost_quantities(inputs: Mapping[str, Any], host_pid: str, cps: int) -> tuple[float, float | None]:
     """Return treated feedlot area and optional configured length for one BMP.
@@ -255,7 +256,7 @@ def _scale_cost_rate_to_total(
 
     if unit == "usd/ha":
         if use_selection_heuristics or not (quantity and quantity > 0):
-            if int(cps) in (656, 657):
+            if int(cps) in WETLAND_AREA_COST_CPS:
                 area_ha = float(min(PROB_EST_WETLAND_MAX_AREA_HA, self.data[DATA_AVG_AREA_HA]))
             else:
                 area_ha = float(self.data[DATA_AVG_AREA_HA])
@@ -474,7 +475,7 @@ def _estimate_costs_for_probabilities(self: Any) -> pd.DataFrame:
             if not np.isfinite(total):
                 raise ValueError(f"Computed non-finite representative BMP cost for cps={cps}: {total}")
 
-            rows.append({"cps": int(cps), "est_total_cost": float(max(total, 0.01))})
+            rows.append({"cps": int(cps), "est_total_cost": float(max(total, MIN_BMP_SELECTION_COST_USD))})
 
         df = pd.DataFrame(rows)
         if df.empty:

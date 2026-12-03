@@ -14,12 +14,16 @@ import math
 from typing import Any, Optional
 
 from basin_bmp_sim.bmp_generation.costs import feedlot_bmp_cost_quantities
-from basin_bmp_sim.bmp.practice_registry import design_family
+from basin_bmp_sim.domain.practices import design_family
 from basin_bmp_sim.bmp_generation.selection import PhysicalPlacementSelector
-from basin_bmp_sim.domain.placement import PlacementChoice
-from basin_bmp_sim.domain.constants import (
-    OUTPUT_WETLAND_AREA, OUTPUT_CATCHMENT_RATIO, OUTPUT_IMPACTED_PIDS,
-    OUTPUT_BUFFER_AREA, OUTPUT_LINEAR_LENGTH, OUTPUT_PORTION_TREATED,
+from basin_bmp_sim.domain.placement import (
+    PlacementChoice,
+    OUTPUT_WETLAND_AREA,
+    OUTPUT_CATCHMENT_RATIO,
+    OUTPUT_IMPACTED_PIDS,
+    OUTPUT_BUFFER_AREA,
+    OUTPUT_LINEAR_LENGTH,
+    OUTPUT_PORTION_TREATED,
 )
 from basin_bmp_sim.bmp_generation.designs import sample_bmp_design
 from basin_bmp_sim.outputs.annual_replay import PlacementReplayRecord, AnnualReplayRecord

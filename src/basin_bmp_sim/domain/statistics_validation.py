@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 from basin_bmp_sim.common.distributions import stats_from_row
-from basin_bmp_sim.domain.constants import COL_CPS
+from basin_bmp_sim.common.columns import COL_CPS
 from basin_bmp_sim.common.utils import is_nonblank
 from basin_bmp_sim.domain.parameter_validation import (
     validate_physical_distribution_rows,

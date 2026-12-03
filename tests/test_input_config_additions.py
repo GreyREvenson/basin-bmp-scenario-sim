@@ -7,7 +7,7 @@ import pytest
 
 import basin_bmp_sim.config.loading as input_config
 import basin_bmp_sim.config.plet_loading as plet_inputs
-from basin_bmp_sim.domain.constants import (
+from basin_bmp_sim.config.keys import (
     CFG_CPS,
     CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS,
     CFG_DETERMINISTIC_BMP_TYPE_ORDER,

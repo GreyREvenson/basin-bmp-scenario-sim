@@ -12,7 +12,7 @@ from typing import Any
 
 import pandas as pd
 
-from basin_bmp_sim.domain.constants import (
+from basin_bmp_sim.config.keys import (
     CFG_BMP_COST,
     CFG_BMP_FAIL_RATE,
     CFG_BMP_FAIL_REDUCTION,
@@ -23,6 +23,10 @@ from basin_bmp_sim.domain.constants import (
     CFG_OUTPUTS,
     CFG_PARALLEL,
     CFG_VERBOSE,
+    LOAD_MODE_PLET_RUSLE,
+    LOAD_MODE_STATISTICAL,
+)
+from basin_bmp_sim.domain.annual_input_keys import (
     DATA_AVG_AREA_HA,
     DATA_AVG_PERIM_M,
     DATA_BMP_COST,
@@ -47,8 +51,6 @@ from basin_bmp_sim.domain.constants import (
     DATA_RANDOM_SEED,
     DATA_RUSLE_INPUTS,
     DATA_GROUNDWATER_CONCENTRATIONS,
-    LOAD_MODE_PLET_RUSLE,
-    LOAD_MODE_STATISTICAL,
 )
 
 

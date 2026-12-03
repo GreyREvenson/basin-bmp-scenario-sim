@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from basin_bmp_sim.domain.constants import RUSLE_REQUIRED_INPUTS
+from basin_bmp_sim.science.formulations.plet_rusle.parameters import RUSLE_REQUIRED_INPUTS
 from basin_bmp_sim.science.hydrology.infiltration_plet_balance import plet_annual_infiltration_in
 from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual_surface_runoff_in
 from basin_bmp_sim.science.sediment.soil_loss_rusle import rusle_sediment_load_rate_kg_ha_yr

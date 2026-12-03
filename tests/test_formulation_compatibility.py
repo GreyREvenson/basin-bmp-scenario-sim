@@ -2,7 +2,7 @@
 from __future__ import annotations
 import pytest
 from basin_bmp_sim.science.formulations.registry import validate_formulation_selection
-from basin_bmp_sim.bmp.practice_registry import resolve_practice, design_family
+from basin_bmp_sim.domain.practices import design_family, practice_report_name, resolve_practice
 
 
 @pytest.mark.parametrize("mode,identifier", [
@@ -40,3 +40,9 @@ def test_practice_registry_preserves_existing_response_classes():
     assert design_family(412) == "grassed"
     assert all(design_family(c) == "infield" for c in (340,329,590,999))
     assert resolve_practice(656).cps == 656
+
+    # Reports keep their published labels even when design metadata has a different name.
+    assert practice_report_name(313) == "Waste Storage Facility"
+    assert practice_report_name("657") == "CPS 657"
+    assert resolve_practice(657).name == "Wetland restoration"
+    assert practice_report_name(999) == "CPS 999"

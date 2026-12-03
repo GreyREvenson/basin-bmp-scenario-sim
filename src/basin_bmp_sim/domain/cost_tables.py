@@ -4,7 +4,8 @@ from typing import List
 import pandas as pd
 from basin_bmp_sim.common.io import read_csv_table
 from basin_bmp_sim.common.utils import normalize_columns
-from basin_bmp_sim.domain.constants import CFG_BMP_COST, COL_CPS, COL_UNIT, COL_COST_COMPONENT
+from basin_bmp_sim.common.columns import COL_CPS, COL_UNIT, COL_COST_COMPONENT
+from basin_bmp_sim.config.keys import CFG_BMP_COST
 from basin_bmp_sim.domain.statistics_validation import require_columns, validate_stats_rows, normalize_cps_column
 
 

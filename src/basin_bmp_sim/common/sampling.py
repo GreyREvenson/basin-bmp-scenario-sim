@@ -11,8 +11,11 @@ import numpy as np
 from typing import Any, Dict, Optional, Tuple
 
 from basin_bmp_sim.common.units import convert_sampling_mapping
-from basin_bmp_sim.domain.constants import PhysicalDomain
-from basin_bmp_sim.domain.parameter_validation import physical_domain_for_sampling_kind, validate_scalar_in_domain
+from basin_bmp_sim.common.parameter_bounds import (
+    ParameterBounds,
+    physical_domain_for_sampling_kind,
+    validate_scalar_in_domain,
+)
 
 
 def _first_present(mapping: Dict[str, float], names: Tuple[str, ...]) -> float:
@@ -246,7 +249,7 @@ def _sample_from_stats(
         "percent": "percent",
     }.get(kind)
     cols = convert_sampling_mapping(stats, expected_kind=unit_kind)
-    domain: Optional[PhysicalDomain] = physical_domain_for_sampling_kind(kind)
+    domain: Optional[ParameterBounds] = physical_domain_for_sampling_kind(kind)
     if kind is not None and domain is None:
         raise ValueError(f"Unknown sampling kind: {kind!r}")
 

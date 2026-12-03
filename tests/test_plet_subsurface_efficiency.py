@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from basin_bmp_sim.domain.constants import CFG_BMP_EFFICIENCY
+from basin_bmp_sim.config.keys import CFG_BMP_EFFICIENCY
 from basin_bmp_sim.config.bmp_loading import _complete_plet_bmp_efficiency_coverage
 from basin_bmp_sim.domain.statistics_validation import validate_stats_rows
 

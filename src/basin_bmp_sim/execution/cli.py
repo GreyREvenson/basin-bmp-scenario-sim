@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 import sys
 
-from basin_bmp_sim.domain.constants import (
+from basin_bmp_sim.config.keys import (
     CFG_BMP_LIMIT_N,
     CFG_N_SCENARIOS,
     CFG_OUTPUTS,

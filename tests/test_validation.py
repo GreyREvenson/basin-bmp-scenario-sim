@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from basin_bmp_sim.config.bmp_loading import load_bmp_selection_probabilities
-from basin_bmp_sim.domain.constants import DATA_PARCELS
+from basin_bmp_sim.domain.annual_input_keys import DATA_PARCELS
 import basin_bmp_sim.config.loading as input_config
 from basin_bmp_sim.config.spatial_loading import _build_parcel_down_map
 from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs

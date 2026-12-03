@@ -3,12 +3,9 @@ import pandas as pd
 
 from basin_bmp_sim.bmp_generation.costs import _get_bmp_cost
 from basin_bmp_sim.bmp_generation.costs import _estimate_costs_for_probabilities
-from basin_bmp_sim.domain.constants import (
-    COL_CPS,
-    COL_COST_COMPONENT,
-    COL_PROBABILITY,
-    COL_UNIT,
-    CFG_BUFFER_DEPTH_FT,
+from basin_bmp_sim.common.columns import COL_CPS, COL_COST_COMPONENT, COL_PROBABILITY, COL_UNIT
+from basin_bmp_sim.config.keys import CFG_BUFFER_DEPTH_FT
+from basin_bmp_sim.domain.annual_input_keys import (
     DATA_AVG_AREA_HA,
     DATA_AVG_PERIM_M,
     DATA_BMP_COST,

@@ -6,19 +6,16 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from basin_bmp_sim.domain.constants import (
-    CFG_BMP_COST,
-    COL_CPS,
-    COL_OID,
-    COL_UNIT,
+from basin_bmp_sim.common.columns import COL_CPS, COL_OID, COL_UNIT
+from basin_bmp_sim.config.keys import CFG_BMP_COST
+from basin_bmp_sim.domain.annual_input_keys import (
     DATA_AVG_AREA_HA,
     DATA_AVG_PERIM_M,
     DATA_BMP_COST,
     DATA_OUTLET_LOC,
     DATA_POLLUTANTS,
-    XAXIS_COST,
-    YAXIS_TOTAL,
 )
+from basin_bmp_sim.outputs.annual_trajectories import XAXIS_COST, YAXIS_TOTAL
 from basin_bmp_sim.bmp_generation.costs import _get_bmp_cost
 from basin_bmp_sim.bmp_generation.costs import _select_cost_rate_median
 from basin_bmp_sim.analysis.reporting.annual_trajectory_figures import _build_line_segments, make_summary_plots

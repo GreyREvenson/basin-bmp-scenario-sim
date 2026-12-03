@@ -7,17 +7,16 @@ from typing import Any, Dict, List, Optional, Sequence, Union, Tuple
 import numpy as np
 import pandas as pd
 from basin_bmp_sim.common.utils import concat_input_rows
-from basin_bmp_sim.domain.constants import (
-    CFG_BMP_COST,
-    CFG_BMP_EFFICIENCY,
+from basin_bmp_sim.common.columns import (
     COL_CPS,
     COL_COST_COMPONENT,
     COL_POLLUTANT,
     COL_PROBABILITY,
     COL_UNIT,
     COL_PATHWAY,
-    PLET_PATHWAY_VALUES,
 )
+from basin_bmp_sim.config.keys import CFG_BMP_COST, CFG_BMP_EFFICIENCY
+from basin_bmp_sim.science.formulations.plet_rusle.parameters import PLET_PATHWAY_VALUES
 from basin_bmp_sim.common.io import read_csv_table
 from basin_bmp_sim.domain.cost_tables import load_cost_table
 from basin_bmp_sim.common.utils import ci_get, normalize_columns

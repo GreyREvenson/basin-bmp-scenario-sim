@@ -5,16 +5,15 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from basin_bmp_sim.domain.constants import (
-    CFG_BMP_COST,
-    COL_MEAN,
-    COL_OID,
-    COL_POLLUTANT,
-    COL_TARGET,
+from basin_bmp_sim.common.columns import COL_MEAN, COL_OID, COL_POLLUTANT, COL_TARGET
+from basin_bmp_sim.config.keys import CFG_BMP_COST
+from basin_bmp_sim.domain.annual_input_keys import (
     DATA_OUTLET_LOC,
     DATA_OUTLET_MEAN,
     DATA_OUTLET_TARGET,
     DATA_POLLUTANTS,
+)
+from basin_bmp_sim.outputs.annual_trajectories import (
     DIR_OUTLET_TRAJECTORIES,
     FILE_ALL_SCENARIOS_PARQUET,
     XAXIS_COST,

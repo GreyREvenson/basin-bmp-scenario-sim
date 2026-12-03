@@ -9,14 +9,16 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
 import geopandas as gpd
 import numpy as np
 import pandas as pd
-from basin_bmp_sim.domain.constants import (
-    CFG_PARCELS,
+from basin_bmp_sim.common.columns import (
     COL_CPS,
     COL_OID,
     COL_PID,
     COL_PID_DOWN,
     COL_POLLUTANT,
     COL_PATHWAY,
+)
+from basin_bmp_sim.config.keys import CFG_PARCELS
+from basin_bmp_sim.config.annual.geopackage_schema import (
     GPKG_PARCELS_LAYER,
     GPKG_PARCEL_DOWN_TABLE,
     GPKG_PARCEL_OUTLETS_TABLE,
@@ -26,6 +28,11 @@ from basin_bmp_sim.domain.constants import (
     GPKG_INPUT_INFILTRATION_FRACTION,
     GPKG_INPUT_SURFACE_CONCENTRATION,
     GPKG_INPUT_SUBSURFACE_CONCENTRATION,
+    INPUT_SCHEMA_TABLE,
+    INPUT_SCHEMA_VERSION,
+    INPUT_VARIABLE_SPECS,
+    KNOWN_INPUT_TABLES,
+    required_input_tables,
 )
 from basin_bmp_sim.common.io import (
     MissingInputTableError,
@@ -34,17 +41,11 @@ from basin_bmp_sim.common.io import (
     read_geopackage_table,
     read_geopackage_table_info,
 )
-from basin_bmp_sim.common.utils import ci_get, normalize_columns, normalize_pollutant_label
+from basin_bmp_sim.common.utils import ci_get, normalize_columns
+from basin_bmp_sim.science.pollutants import normalize_pollutant_label
 from basin_bmp_sim.common.distributions import statistic_columns, stats_from_row
 from basin_bmp_sim.domain.statistics_validation import require_columns, validate_unique_rows, normalize_cps_column as _normalize_cps_column
 from basin_bmp_sim.domain.parameter_validation import validate_numeric_columns_in_domain
-from basin_bmp_sim.config.schema import (
-    INPUT_SCHEMA_TABLE,
-    INPUT_SCHEMA_VERSION,
-    INPUT_VARIABLE_SPECS,
-    KNOWN_INPUT_TABLES,
-    required_input_tables,
-)
 
 
 

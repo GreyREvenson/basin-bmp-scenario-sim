@@ -13,7 +13,7 @@ from basin_bmp_sim.common.provenance import _files_for_path, _require_stable_dat
 
 from basin_bmp_sim.common.io import read_config
 from basin_bmp_sim.common.utils import ci_get
-from basin_bmp_sim.domain.constants import CONFIG_PATH_KEYS, LOAD_GENERATION_PATH_KEYS
+from basin_bmp_sim.config.keys import CONFIG_PATH_KEYS, LOAD_GENERATION_PATH_KEYS
 
 _INPUT_PATH_KEYS = tuple(key for key in CONFIG_PATH_KEYS if key != "outputs")
 

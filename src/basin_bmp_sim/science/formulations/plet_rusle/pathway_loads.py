@@ -6,15 +6,15 @@ from typing import Any, Mapping, Optional, Sequence
 
 import numpy as np
 
-from basin_bmp_sim.domain.constants import (
-    INCH_OVER_HA_TO_LITERS,
-    NONNEGATIVE_DOMAIN,
+from basin_bmp_sim.common.parameter_bounds import NONNEGATIVE_DOMAIN, validate_scalar_in_domain
+from basin_bmp_sim.common.units import INCH_OVER_HA_TO_LITERS
+from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
     PLET_PATHWAY_VALUES as PLET_PATHWAY_NAMES,
     PLET_REQUIRED_RESOLVED_INPUTS as _REQUIRED_RESOLVED_PLET,
     RUSLE_REQUIRED_INPUTS as _REQUIRED_RUSLE,
+    apply_plet_parameter_defaults,
 )
-from basin_bmp_sim.domain.parameter_validation import validate_parameter_value, validate_scalar_in_domain
-from basin_bmp_sim.science.formulations.plet_rusle.parameters import apply_plet_parameter_defaults
+from basin_bmp_sim.science.annual.parameters import validate_parameter_value
 from basin_bmp_sim.science.hydrology.infiltration_plet_balance import plet_annual_infiltration_in
 from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual_surface_runoff_in
 from basin_bmp_sim.science.sediment.soil_loss_rusle import rusle_sediment_load_rate_kg_ha_yr

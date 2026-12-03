@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from basin_bmp_sim.execution import cli as run_model
-from basin_bmp_sim.domain.constants import CFG_OUTPUTS, CFG_RANDOM_SEED, CFG_VERBOSE
+from basin_bmp_sim.config.keys import CFG_OUTPUTS, CFG_RANDOM_SEED, CFG_VERBOSE
 
 
 class DummyLogger:

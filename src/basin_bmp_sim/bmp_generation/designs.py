@@ -6,18 +6,27 @@ connectivity, configuration, and the supplied stochastic sampler are used.
 """
 from __future__ import annotations
 
-from basin_bmp_sim.domain.placement import BMPDesign
-from typing import Any
-
-from basin_bmp_sim.bmp.practice_registry import design_family
-from basin_bmp_sim.domain.constants import (
-    CFG_BUFFER_DEPTH_FT, CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS,
-    FT_TO_M, OUTPUT_BUFFER_AREA, OUTPUT_CATCHMENT_RATIO,
-    OUTPUT_IMPACTED_PIDS, OUTPUT_LINEAR_LENGTH, OUTPUT_PORTION_TREATED,
+from basin_bmp_sim.domain.placement import (
+    BMPDesign,
+    OUTPUT_BUFFER_AREA,
+    OUTPUT_CATCHMENT_RATIO,
+    OUTPUT_IMPACTED_PIDS,
+    OUTPUT_LINEAR_LENGTH,
+    OUTPUT_PORTION_TREATED,
     OUTPUT_WETLAND_AREA,
 )
+from typing import Any
+
+from basin_bmp_sim.domain.practices import design_family
+from basin_bmp_sim.common.units import FT_TO_M
+from basin_bmp_sim.config.keys import CFG_BUFFER_DEPTH_FT, CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS
 from basin_bmp_sim.domain.parcel_graph import iter_full_upstream_by_distance
 
+
+WETLAND_AREA_HA_STATS = {"min": 0.1, "p25": 0.4, "p50": 0.81, "p75": 2.0, "max": 4.0}
+WETLAND_CATCHMENT_RATIO_STATS = {"min": 1.0, "p25": 2.0, "p50": 5.0, "p75": 10.0, "max": 100.0}
+GRASSED_WATERWAY_PERIMETER_FRACTION_STATS = {"min": 0.1, "max": 0.3, "mean": 0.2}
+GRASSED_WATERWAY_TREATED_FRACTION_STATS = {"min": 0.2, "max": 0.4, "mean": 0.3}
 
 DESIGN_FAMILIES = frozenset({"infield", "grassed", "wetland"})
 
@@ -38,7 +47,7 @@ def sample_bmp_design(ctx: Any, parcel_idx: int, cps: int, *, family: str | None
         if deterministic:
             wet_area = 0.20 * area_field_ha
         else:
-            wet_area_stats = {"min": 0.1, "p25": 0.4, "p50": 0.81, "p75": 2.0, "max": 4.0}
+            wet_area_stats = WETLAND_AREA_HA_STATS.copy()
             wet_area = ctx._sample_from_stats(stats=wet_area_stats, kind=None)
             wet_area = min(wet_area, area_field_ha)
         ctx.logger.verbose(
@@ -47,7 +56,7 @@ def sample_bmp_design(ctx: Any, parcel_idx: int, cps: int, *, family: str | None
         if deterministic:
             cat_ratio = 4.0
         else:
-            ratio_stats = {"min": 1.0, "p25": 2.0, "p50": 5.0, "p75": 10.0, "max": 100.0}
+            ratio_stats = WETLAND_CATCHMENT_RATIO_STATS.copy()
             cat_ratio = float(ctx._sample_from_stats(stats=ratio_stats, kind=None))
 
         impacted_idxs = [parcel_idx]
@@ -103,7 +112,7 @@ def sample_bmp_design(ctx: Any, parcel_idx: int, cps: int, *, family: str | None
         if deterministic:
             perim_frac = 0.25
         else:
-            frac_stats = {"min": 0.1, "max": 0.3, "mean": 0.2}
+            frac_stats = GRASSED_WATERWAY_PERIMETER_FRACTION_STATS.copy()
             perim_frac = ctx._sample_from_stats(stats=frac_stats, kind=None)
         length_m = perim_m * perim_frac
         ctx.logger.verbose(
@@ -118,7 +127,7 @@ def sample_bmp_design(ctx: Any, parcel_idx: int, cps: int, *, family: str | None
         if deterministic:
             fraction = 0.25
         else:
-            frac_stats = {"min": 0.2, "max": 0.4, "mean": 0.3}
+            frac_stats = GRASSED_WATERWAY_TREATED_FRACTION_STATS.copy()
             fraction = ctx._sample_from_stats(stats=frac_stats, kind=None)
         return BMPDesign(
             family="grassed",

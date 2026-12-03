@@ -3,14 +3,8 @@
 from __future__ import annotations
 from typing import List, Sequence, Tuple
 import pandas as pd
-from basin_bmp_sim.domain.constants import (
-    CFG_BMP_EFFICIENCY,
-    CFG_POLLUTANT_LOAD_RATE,
-    COL_CPS,
-    COL_PATHWAY,
-    COL_PID,
-    COL_POLLUTANT,
-)
+from basin_bmp_sim.common.columns import COL_CPS, COL_PATHWAY, COL_PID, COL_POLLUTANT
+from basin_bmp_sim.config.keys import CFG_BMP_EFFICIENCY, CFG_POLLUTANT_LOAD_RATE
 from basin_bmp_sim.domain.statistics_validation import validate_stats_rows, validate_unique_rows
 
 

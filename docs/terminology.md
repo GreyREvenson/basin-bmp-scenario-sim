@@ -187,6 +187,9 @@ Update an old annual evaluator factory in `evaluation.yaml` to
 retains nested scientific asset discovery. Independent evaluators keep the
 factory/callable contract described in [model integration](model_integration.md).
 
+Scripts using the former constants module can find unit specifications, field
+names and scientific parameters in the [constants import mapping](source_migration.md#imports-from-the-former-constants-module).
+
 The primary commands remain `basin-bmp-run` and `basin-bmp-report`.
 `basin-bmp-sim` remains the optional native annual command; the former
 selected-backend options and external annual BMI protocol are retired.

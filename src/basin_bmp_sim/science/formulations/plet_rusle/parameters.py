@@ -3,17 +3,103 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Union
 
-from basin_bmp_sim.domain.constants import (
-    COL_PID,
-    PLET_HSG_VALUES,
-    PLET_LAND_COVER_ALIASES as _PLET_LAND_COVER_ALIASES,
-    PLET_LAND_COVERS,
-    PLET_PARAMETER_ALIASES as _PARAMETER_ALIASES,
-)
+from basin_bmp_sim.common.columns import COL_PID
 
 if TYPE_CHECKING:
     import pandas as pd
 
+
+PLET_REQUIRED_PARAMETERS = frozenset({"land_cover"})
+
+# PLET/RUSLE parameter schema and lookup metadata
+PLET_CLASSIFICATION_PARAMETERS = ("land_cover", "hsg")
+PLET_LAND_COVERS = ("urban", "cropland", "pastureland", "forest", "user_defined")
+PLET_HSG_VALUES = ("A", "B", "C", "D")
+PLET_DERIVED_PARAMETERS = ("cn", "infiltration_fraction")
+PLET_REQUIRED_INPUTS = (
+    "rain_days",
+    "runoff_day_fraction",
+    "land_cover",
+    "hsg",
+)
+PLET_PRECIPITATION_INPUT_ALTERNATIVES = (
+    ("avg_rain_in",),
+    ("annual_precip_in", "rain_correction_fraction"),
+)
+PLET_REQUIRED_RESOLVED_INPUTS = (
+    "rain_days",
+    "runoff_day_fraction",
+    "cn",
+    "infiltration_fraction",
+)
+RUSLE_REQUIRED_INPUTS = ("r", "k", "ls", "c", "p")
+PLET_LAND_COVER_ALIASES = {
+    "urban": "urban",
+    "developed": "urban",
+    "cropland": "cropland",
+    "crop": "cropland",
+    "row_crop": "cropland",
+    "row_crops": "cropland",
+    "pasture": "pastureland",
+    "pastureland": "pastureland",
+    "forest": "forest",
+    "forested": "forest",
+    "woodland": "forest",
+    "woods": "forest",
+    "user_defined": "user_defined",
+    "userdefined": "user_defined",
+}
+PLET_PARAMETER_ALIASES = {
+    "annual_rainfall_in": "annual_precip_in",
+    "avg_rain": "avg_rain_in",
+    "average_rain": "avg_rain_in",
+    "average_rain_in": "avg_rain_in",
+    "average_rainfall": "avg_rain_in",
+    "average_rainfall_in": "avg_rain_in",
+    "annual_precipitation_in": "annual_precip_in",
+    "ar": "annual_precip_in",
+    "rdays": "rain_days",
+    "rainfall_correction": "rain_correction_fraction",
+    "rcor": "rain_correction_fraction",
+    "rain_day_correction": "runoff_day_fraction",
+    "rdcor": "runoff_day_fraction",
+    "curve_number": "cn",
+    "land_use": "land_cover",
+    "landuse": "land_cover",
+    "land_cover_class": "land_cover",
+    "land_cover_classification": "land_cover",
+    "hydrologic_soil_group": "hsg",
+    "soil_hydrologic_group": "hsg",
+    "soil_group": "hsg",
+    "hsg_classification": "hsg",
+    "shg": "hsg",
+    "initial_abstraction_ratio": "ia_ratio",
+    "alpha": "ia_ratio",
+    "rusle_r": "r",
+    "rusle_k": "k",
+    "rusle_ls": "ls",
+    "rusle_c": "c",
+    "rusle_p": "p",
+    "delivery_ratio": "sdr",
+    "sediment_delivery_ratio": "sdr",
+    "soil_n_percent": "sediment_n_pct",
+    "soil_p_percent": "sediment_p_pct",
+    "enrichment": "enrichment_ratio",
+    "infiltration_frac": "infiltration_fraction",
+    "infiltration_factor": "infiltration_fraction",
+    "gw_infiltration_fraction": "infiltration_fraction",
+    "groundwater_infiltration_fraction": "infiltration_fraction",
+    "shallow_subsurface_fraction": "fraction_subsurface_shallow",
+    "fraction_shallow_subsurface": "fraction_subsurface_shallow",
+    "subsurface_shallow_fraction": "fraction_subsurface_shallow",
+}
+
+RUSLE_PARAMETER_NAMES = (
+    "r", "k", "ls", "c", "p", "sdr",
+    "sediment_n_pct", "sediment_p_pct", "enrichment_ratio",
+)
+
+PLET_PATHWAY_VALUES = ("surface", "subsurface")
 
 def canonical_parameter_name(value: Any) -> str:
     """Normalize an input parameter label to the internal canonical name.
@@ -35,7 +121,7 @@ def canonical_parameter_name(value: Any) -> str:
     """
 
     label = str(value).strip().lower().replace("-", "_").replace(" ", "_")
-    return _PARAMETER_ALIASES[label] if label in _PARAMETER_ALIASES else label
+    return PLET_PARAMETER_ALIASES.get(label, label)
 
 
 def normalize_plet_land_cover(value: Any) -> str:
@@ -59,7 +145,7 @@ def normalize_plet_land_cover(value: Any) -> str:
     """
 
     label = str(value).strip().lower().replace("-", "_").replace(" ", "_")
-    canonical = _PLET_LAND_COVER_ALIASES.get(label)
+    canonical = PLET_LAND_COVER_ALIASES.get(label)
     if canonical is None:
         allowed = ", ".join(PLET_LAND_COVERS)
         raise ValueError(

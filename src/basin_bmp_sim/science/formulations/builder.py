@@ -12,7 +12,7 @@ from basin_bmp_sim.science.formulations.registry import Formulation, validate_fo
 from basin_bmp_sim.bmp.response_method_registry import (
     BMPResponseMethod, resolve_response_method,
 )
-from basin_bmp_sim.bmp.practice_registry import design_family
+from basin_bmp_sim.domain.practices import design_family
 from basin_bmp_sim.science.process_method_registry import (
     PletProcessMethods, resolve_process_method, resolve_plet_process_methods,
 )

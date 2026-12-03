@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional, Tuple
 
-from basin_bmp_sim.domain.constants import VERBOSE_LEVEL_NUM
+VERBOSE_LEVEL_NUM = 15
 
 # Define a VERBOSE level between INFO (20) and DEBUG (10)
 logging.addLevelName(VERBOSE_LEVEL_NUM, "VERBOSE")

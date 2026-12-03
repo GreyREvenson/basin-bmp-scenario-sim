@@ -10,12 +10,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from basin_bmp_sim.domain.constants import (
-    OUTPUT_CATCHMENT_RATIO,
-    OUTPUT_IMPACTED_PIDS,
-    OUTPUT_REMOVED,
-    OUTPUT_TREATED,
-)
+from basin_bmp_sim.domain.placement import OUTPUT_CATCHMENT_RATIO, OUTPUT_IMPACTED_PIDS
+from basin_bmp_sim.outputs.annual_records import OUTPUT_REMOVED, OUTPUT_TREATED
 from basin_bmp_sim.config.spatial_loading import _build_parcel_down_map
 from basin_bmp_sim.science.annual.context import AnnualScientificContext
 from basin_bmp_sim.domain.parcel_graph import iter_full_upstream_by_distance

@@ -18,11 +18,20 @@ import numpy as np
 import pandas as pd
 
 from basin_bmp_sim.common.units import convert_row_statistics, row_unit
-from basin_bmp_sim.domain.constants import (
-    COL_SAMPLE_GROUP as SAMPLE_GROUP,
-    DISTRIBUTION_NAMED_STATS as _CANONICAL_NAMED_STATS,
-    DISTRIBUTION_STAT_ALIASES as _STAT_ALIASES,
-)
+from basin_bmp_sim.common.columns import COL_SAMPLE_GROUP as SAMPLE_GROUP
+
+
+PERCENTILE_PREFIX = "p"
+DISTRIBUTION_STAT_ALIASES = {
+    "average": "mean",
+    "avg": "mean",
+    "std": "sd",
+    "minimum": "min",
+    "maximum": "max",
+    "p0": "min",
+    "p100": "max",
+}
+DISTRIBUTION_NAMED_STATS = ("value", "mean", "sd", "min", "max")
 
 
 def _percentile_number(name: Any) -> Optional[int]:
@@ -40,7 +49,7 @@ def _percentile_number(name: Any) -> Optional[int]:
         unrecognized.
     """
     label = str(name).strip().lower()
-    if label.startswith("p") and label[1:].isdigit():
+    if label.startswith(PERCENTILE_PREFIX) and label[1:].isdigit():
         value = int(label[1:])
         if 0 <= value <= 100:
             return value
@@ -62,8 +71,8 @@ def _canonical_statistic_name(name: Any) -> Optional[str]:
         recognized statistic column.
     """
     label = str(name).strip().lower()
-    canonical = _STAT_ALIASES.get(label, label)
-    if canonical in _CANONICAL_NAMED_STATS:
+    canonical = DISTRIBUTION_STAT_ALIASES.get(label, label)
+    if canonical in DISTRIBUTION_NAMED_STATS:
         return canonical
 
     percentile = _percentile_number(canonical)

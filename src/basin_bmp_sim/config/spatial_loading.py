@@ -9,11 +9,7 @@ import numpy as np
 import pandas as pd
 from basin_bmp_sim.common.landscape_geometry import read_domain, prepare_parcel_geometry, read_parcel_layer, reproject_geometry
 from basin_bmp_sim.domain.parcel_graph import validate_acyclic_downstream_map
-from basin_bmp_sim.domain.constants import (
-    CFG_DELIVERY_RATIOS,
-    CFG_DOMAIN,
-    CFG_OUTLETS,
-    CFG_PARCELS,
+from basin_bmp_sim.common.columns import (
     COL_MEAN,
     COL_OID,
     COL_PID,
@@ -25,6 +21,9 @@ from basin_bmp_sim.domain.constants import (
     COL_SDR_S_TO_O,
     COL_NDR_F_TO_S,
     COL_NDR_S_TO_O,
+)
+from basin_bmp_sim.config.keys import CFG_DELIVERY_RATIOS, CFG_DOMAIN, CFG_OUTLETS, CFG_PARCELS
+from basin_bmp_sim.config.annual.geopackage_schema import (
     GPKG_PARCELS_LAYER,
     GPKG_PARCEL_DOWN_TABLE,
     GPKG_PARCEL_OUTLETS_TABLE,
@@ -38,7 +37,11 @@ from basin_bmp_sim.common.io import (
     read_geodataframe,
 )
 from basin_bmp_sim.common.utils import ci_get
-from basin_bmp_sim.domain.constants import FRACTION_DOMAIN, NONNEGATIVE_DOMAIN, POSITIVE_DOMAIN
+from basin_bmp_sim.common.parameter_bounds import (
+    FRACTION_DOMAIN,
+    NONNEGATIVE_DOMAIN,
+    POSITIVE_DOMAIN,
+)
 from basin_bmp_sim.domain.statistics_validation import require_columns, validate_unique_rows
 from basin_bmp_sim.domain.parameter_validation import validate_numeric_columns_in_domain
 from basin_bmp_sim.config.table_sources import (

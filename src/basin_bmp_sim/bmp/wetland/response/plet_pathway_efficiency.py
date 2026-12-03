@@ -16,7 +16,7 @@ import numpy as np
 from typing import Any, Callable, Dict, List, Sequence, Union
 
 
-from basin_bmp_sim.domain.constants import OUTPUT_REMOVED, OUTPUT_TREATED
+from basin_bmp_sim.outputs.annual_records import OUTPUT_REMOVED, OUTPUT_TREATED
 from basin_bmp_sim.common.logging import log_scope
 
 

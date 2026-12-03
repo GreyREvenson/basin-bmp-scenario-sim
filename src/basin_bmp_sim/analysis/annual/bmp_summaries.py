@@ -18,12 +18,14 @@ from typing import Any, Dict, List, Optional, Sequence
 import numpy as np
 import pandas as pd
 
-from basin_bmp_sim.domain.constants import (
-    BMP_CPS_NAME_MAP,
+from basin_bmp_sim.domain.placement import (
     OUTPUT_BUFFER_AREA,
     OUTPUT_CATCHMENT_RATIO,
     OUTPUT_LINEAR_LENGTH,
     OUTPUT_WETLAND_AREA,
+)
+from basin_bmp_sim.domain.practices import practice_report_name
+from basin_bmp_sim.outputs.annual_records import (
     OUTPUT_COST_USD,
     OUTPUT_TOTAL_COST_USD,
     OUTPUT_BMP_FAILED,
@@ -299,7 +301,7 @@ class BMPSummaryCollector:
             summary: Dict[str, Any] = {
                 "scenario": self.scenario_id,
                 "cps": cps,
-                "cps_name": BMP_CPS_NAME_MAP[cps] if cps in BMP_CPS_NAME_MAP else f"CPS {cps}",
+                "cps_name": practice_report_name(cps),
                 "bmp_count": len(records),
                 "failures_count": int(np.sum(np.asarray(attrs["failed"] if "failed" in attrs else [], dtype=float)))
                 if "failed" in attrs

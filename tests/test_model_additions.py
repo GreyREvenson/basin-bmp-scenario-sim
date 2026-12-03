@@ -5,11 +5,11 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from basin_bmp_sim.domain.constants import (
+from basin_bmp_sim.config.keys import (
     CFG_DETERMINISTIC_BMP_TYPE_ORDER,
     CFG_DETERMINISTIC_PARCEL_ORDER,
-    OUTPUT_IMPACTED_PIDS,
 )
+from basin_bmp_sim.domain.placement import OUTPUT_IMPACTED_PIDS
 from basin_bmp_sim.science.accounting.bmp_mass import _add_mass_metrics_to_bmp_record, _baseline_mass_before_bmp_kg, _bmp_impacted_parcel_indices
 from basin_bmp_sim.bmp_generation.deterministic_selection import _next_deterministic_bmp_type
 from basin_bmp_sim.domain.parcel import _sample_parcel_index

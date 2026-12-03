@@ -14,7 +14,16 @@ import numpy as np
 import pandas as pd
 
 from basin_bmp_sim.common.io import read_parquet_table
-from basin_bmp_sim.domain.constants import DIR_OUTLET_TRAJECTORIES, FILE_ALL_SCENARIOS_PARQUET
+
+DIR_OUTLET_TRAJECTORIES = "outlet_trajectories"
+FILE_ALL_SCENARIOS_PARQUET = "all_scenarios.parquet"
+
+# Axis IDs serialized in each annual trajectory row.
+XAXIS_COST = "cost"
+XAXIS_COUNT = "count"
+YAXIS_TOTAL = "total"
+YAXIS_TARGET = "target"
+YAXIS_MEAN = "mean"
 
 
 def _flatten_plot_records(

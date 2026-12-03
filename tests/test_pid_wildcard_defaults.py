@@ -4,7 +4,7 @@ from basin_bmp_sim.config import spatial_loading
 import pandas as pd
 import pytest
 
-from basin_bmp_sim.domain.constants import (
+from basin_bmp_sim.common.columns import (
     COL_NDR_F_TO_S,
     COL_NDR_S_TO_O,
     COL_OID,

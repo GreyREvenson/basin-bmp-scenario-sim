@@ -5,7 +5,7 @@ worker payload. It does not schedule Monte Carlo workers or write outputs.
 The native annual workflow and fixed-inventory evaluator use it.
 """
 from __future__ import annotations
-from basin_bmp_sim.bmp.sampling.selection import _get_bmp_selection_probs
+from basin_bmp_sim.bmp_generation.selection import _get_bmp_selection_probs
 
 import logging
 from typing import Any, Dict
@@ -15,16 +15,28 @@ import pandas as pd
 
 from basin_bmp_sim.science.formulations.registry import validate_formulation_selection
 from basin_bmp_sim.common.logging import log_scope
-from basin_bmp_sim.domain.constants import (
-    DATA_PARCELS, DATA_POLLUTANTS,
-    DATA_PARCEL_OUT_MAP, DATA_PARCEL_DOWN_MAP, DATA_PARCEL_P,
-    DATA_OUTLET_LOC, DATA_OUTLET_TARGET, DATA_OUTLET_MEAN,
-    DATA_PATHWAYS, DATA_POLLUTANT_LOAD_RATE_PATHWAY_FRACTIONS,
-    DATA_POLLUTANT_LOAD_RATE_IS_AGGREGATE, DATA_CPS, DATA_BMP_EFFICIENCY,
-    DATA_LOAD_GENERATION, DATA_PLET_INPUTS, DATA_RUSLE_INPUTS,
-    DATA_POLLUTANT_CONCENTRATIONS, DATA_GROUNDWATER_CONCENTRATIONS,
+from basin_bmp_sim.common.columns import COL_POLLUTANT, COL_PATHWAY
+from basin_bmp_sim.config.keys import LOAD_MODE_PLET_RUSLE
+from basin_bmp_sim.domain.annual_input_keys import (
+    DATA_PARCELS,
+    DATA_POLLUTANTS,
+    DATA_PARCEL_OUT_MAP,
+    DATA_PARCEL_DOWN_MAP,
+    DATA_PARCEL_P,
+    DATA_OUTLET_LOC,
+    DATA_OUTLET_TARGET,
+    DATA_OUTLET_MEAN,
+    DATA_PATHWAYS,
+    DATA_POLLUTANT_LOAD_RATE_PATHWAY_FRACTIONS,
+    DATA_POLLUTANT_LOAD_RATE_IS_AGGREGATE,
+    DATA_CPS,
+    DATA_BMP_EFFICIENCY,
+    DATA_LOAD_GENERATION,
+    DATA_PLET_INPUTS,
+    DATA_RUSLE_INPUTS,
+    DATA_POLLUTANT_CONCENTRATIONS,
+    DATA_GROUNDWATER_CONCENTRATIONS,
     DATA_POLLUTANT_LOAD_RATE,
-    COL_POLLUTANT, COL_PATHWAY, LOAD_MODE_PLET_RUSLE,
 )
 
 class PreparedAnnualInputs:

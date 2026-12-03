@@ -11,15 +11,9 @@ import numpy as np
 from typing import Any, Dict, List, Sequence, Union
 
 
-from basin_bmp_sim.domain.constants import (
-    COL_AREA_HA,
-    COL_CPS,
-    COL_PERIM_M,
-    COL_PID,
-    CFG_DETERMINISTIC_PARCEL_ORDER,
-    DATA_PARCELS,
-    DATA_PARCEL_DOWN_MAP,
-)
+from basin_bmp_sim.common.columns import COL_AREA_HA, COL_CPS, COL_PERIM_M, COL_PID
+from basin_bmp_sim.config.keys import CFG_DETERMINISTIC_PARCEL_ORDER
+from basin_bmp_sim.domain.annual_input_keys import DATA_PARCELS, DATA_PARCEL_DOWN_MAP
 
 
 def _sample_load_rate(self: Any, parcel_idx: int, pol_idx: int) -> float:

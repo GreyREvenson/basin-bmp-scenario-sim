@@ -11,7 +11,7 @@ import logging
 import numpy as np
 from pathlib import Path
 
-from basin_bmp_sim.bmp.practice_registry import design_family
+from basin_bmp_sim.domain.practices import design_family
 from basin_bmp_sim.common.io import read_config
 from basin_bmp_sim.common.validation import fields, integer, list_value
 from basin_bmp_sim.config.loading import load_and_validate_all
