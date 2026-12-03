@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from annual_input_fixtures import native_inputs
 from basin_bmp_sim.common.columns import (
     COL_NDR_F_TO_S,
     COL_NDR_S_TO_O,
@@ -196,7 +197,7 @@ def test_deterministic_plet_scenario_matches_golden_reference(
     monkeypatch.setattr("basin_bmp_sim.execution.annual.runner._write_parquet_atomic", capture_parquet)
 
     records = _run_one_scenario(
-        _shared_payload(),
+        native_inputs(_shared_payload()),
         _config(outputs),
         sidx=0,
         seed=12345,
@@ -342,7 +343,7 @@ def test_afo_integrated_scenario_keeps_feedlot_and_field_bmps_separate(
         written[(path.parent.name, path.name)] = frame.copy()
 
     monkeypatch.setattr("basin_bmp_sim.execution.annual.runner._write_parquet_atomic", capture)
-    _run_one_scenario(base, _config(tmp_path / "afo"), sidx=0, seed=123, outputs_dir=tmp_path / "afo")
+    _run_one_scenario(native_inputs(base), _config(tmp_path / "afo"), sidx=0, seed=123, outputs_dir=tmp_path / "afo")
 
     allocations = written[("afo_manure_assignments", "s1.parquet")]
     components = written[("afo_load_components", "s1.parquet")]
@@ -363,7 +364,7 @@ def test_afo_integrated_scenario_keeps_feedlot_and_field_bmps_separate(
     # without altering feedlot loads when CPS is not flagged as feedlot-only.
     base["feedlot_bmp_cps"] = set()
     written.clear()
-    _run_one_scenario(base, _config(tmp_path / "field"), sidx=0, seed=123, outputs_dir=tmp_path / "field")
+    _run_one_scenario(native_inputs(base), _config(tmp_path / "field"), sidx=0, seed=123, outputs_dir=tmp_path / "field")
     tn = written[("afo_load_components", "s1.parquet")]
     tn = tn[tn.pollutant == "TN"].iloc[0]
     assert tn["final_direct_feedlot_surface_kg_yr"] == pytest.approx(tn["baseline_direct_feedlot_surface_kg_yr"])
@@ -410,7 +411,7 @@ def test_mass_based_integrated_baseline_bmp_and_outputs(tmp_path, monkeypatch, s
     monkeypatch.setattr("basin_bmp_sim.execution.annual.runner._write_parquet_atomic",
                         lambda df, path, logger: written.setdefault((path.parent.name, path.name), df.copy()))
     payload = _single_mass_afo_payload(statistical=statistical)
-    _run_one_scenario(payload, _config(tmp_path), sidx=0, seed=1234, outputs_dir=tmp_path)
+    _run_one_scenario(native_inputs(payload), _config(tmp_path), sidx=0, seed=1234, outputs_dir=tmp_path)
     ledger = written[("afo_mass_ledger", "s1.parquet")]
     budget = written[("afo_operation_budgets", "s1.parquet")]
     assert not {

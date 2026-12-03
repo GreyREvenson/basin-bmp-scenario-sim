@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 
 import basin_bmp_sim.execution.annual.runner as model
+from annual_input_fixtures import native_inputs
 from test_plet_end_to_end_regression import (
     _config, _shared_payload, _single_mass_afo_payload,
 )
@@ -66,7 +67,7 @@ def _capture_case(monkeypatch, tmp_path: Path, case: str) -> dict:
 
     monkeypatch.setattr(model, "_write_parquet_atomic", capture)
     records = model._run_one_scenario(
-        base, cfg, sidx=0, seed=(123 if case == "afo_mass_plet" else 12345),
+        native_inputs(base), cfg, sidx=0, seed=(123 if case == "afo_mass_plet" else 12345),
         outputs_dir=Path(cfg["outputs"]),
     )
     return {

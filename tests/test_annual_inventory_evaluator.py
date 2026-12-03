@@ -10,6 +10,7 @@ from basin_bmp_sim.science.annual import evaluator as adapter
 from basin_bmp_sim.contracts.evaluation import MetricSpec
 from basin_bmp_sim.execution.evaluation import evaluate_inventory
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
+from annual_input_fixtures import science_inputs
 from test_phase2_scenario_generation import _case
 from test_input_scopes import inputs, write_tables, plet_domain_tables
 
@@ -39,8 +40,9 @@ def test_fixed_inventory_repeated_evaluation(case, tmp_path, monkeypatch):
     monkeypatch.setattr('basin_bmp_sim.execution.annual.context.AnnualPlacementContext._get_bmp_cost', forbidden)
     metrics = tuple(MetricSpec(f'{p}_export', 'kg/yr', 'outlet', ('O1',), 'annual', True)
                     for p in shared['pollutants'])
+    prepared = science_inputs(shared)
     def evaluate(value, rng):
-        return adapter.evaluate_annual_inventory(cfg, shared, value, rng, logger)
+        return adapter.evaluate_annual_inventory(cfg, prepared, value, rng, logger)
     evaluate.metric_specs = metrics
     result = evaluate_inventory(inventory, evaluate, metrics, 99)
     assert result == evaluate_inventory(inventory, evaluate, metrics, 99)
@@ -61,12 +63,12 @@ def test_statistical_baseline_and_sequential_effect(tmp_path):
     shared, cfg, _ = _case('statistical_multi', tmp_path)
     inventory = _inventory((340,))
     logger = logging.getLogger('annual-inventory-test')
-    result = adapter.evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(1), logger)
+    result = adapter.evaluate_annual_inventory(cfg, science_inputs(shared), inventory, np.random.default_rng(1), logger)
     tn = result['TN_export']['O1']
     assert tn['baseline'] == pytest.approx(12.5)
     assert tn['scenario'] == pytest.approx(12.5 * (1 - 0.6 * 0.5))
     shared['outlet_mean_map'] = {('O1', 'TN'): 1000.}
-    assert result == adapter.evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(1), logger)
+    assert result == adapter.evaluate_annual_inventory(cfg, science_inputs(shared), inventory, np.random.default_rng(1), logger)
 
 
 @pytest.mark.parametrize('problem', ['unknown_pid', 'wrong_family', 'wrong_area', 'empty_treatment', 'unknown_cps', 'undeclared_feedlot'])
@@ -87,7 +89,7 @@ def test_reject_incompatible_inventory(problem, tmp_path):
     else:
         shared['feedlot_bmp_cps'] = {340}
     with pytest.raises(ValueError):
-        adapter.evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(1), logging.getLogger('annual-test'))
+        adapter.evaluate_annual_inventory(cfg, science_inputs(shared), inventory, np.random.default_rng(1), logging.getLogger('annual-test'))
 
 
 def test_factory_rejects_undeclared_nested_scientific_input(tmp_path):
@@ -163,7 +165,7 @@ def test_wetland_upstream_treatment_and_delivery(tmp_path):
              'catchment_to_wetland_ratio': 3., 'impacted_pids': 'P1,P2'},
              treated=[{'pid': 'P1', 'fraction': 1.}, {'pid': 'P2', 'fraction': .5}])
     logger = logging.getLogger('annual-test')
-    result = adapter.evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(3), logger)
+    result = adapter.evaluate_annual_inventory(cfg, science_inputs(shared), inventory, np.random.default_rng(3), logger)
     tn = result['TN_export']['O1']
     # 12.5 kg/ha * (1 ha + 2 ha * 0.5 delivery); remove 30% of
     # host loads and 15% of upstream loads, with the same delivery factors.
@@ -171,7 +173,7 @@ def test_wetland_upstream_treatment_and_delivery(tmp_path):
     assert tn['scenario'] == pytest.approx(12.5 * .7 + 12.5 * .85)
     shared['parcel_up_idxs'] = [[], []]
     with pytest.raises(ValueError, match='upstream treatment'):
-        adapter.evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(3), logger)
+        adapter.evaluate_annual_inventory(cfg, science_inputs(shared), inventory, np.random.default_rng(3), logger)
 
 
 def test_afo_factory_through_ensemble_runner(inputs, tmp_path):

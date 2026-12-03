@@ -255,16 +255,28 @@ documentation checks remain separately opt-in:
 python -m pytest scripts/test_documentation.py
 ```
 
+## Preparing annual inputs in Python
+
+The annual evaluator factory and study commands keep their existing call
+signatures. Scripts constructing annual inputs directly can use
+`PreparedAnnualInputs.from_loaded(cfg, data, logger)`. Pass that record to
+`AnnualScientificContext` or `evaluate_annual_inventory` in place of the old
+`_shared_payload()` dictionary.
+
+For native execution, `AnnualEnsembleRunner(cfg, data, logger)` prepares both
+records. Its `prepared.science` holds the full parcel domain and scientific
+lookups. Its `prepared.placement` holds eligible host indices, ordered practice
+probabilities and cost assumptions.
+
 ## Work intentionally deferred
 
 The refactor removes the execution machinery that was no longer needed while
 preserving scientific equations, draw order and versioned outputs. It does not
 claim that every scientific module has reached its final organization.
 
-- Annual prepared inputs remain a shared mapping with some selection-related
-  fields; scientific kernels still keep mutable pathway/AFO state on their
-  context. A fully typed, immutable scientific/physical payload split is
-  deferred.
+- Each annual scientific realization keeps mutable pathway arrays and AFO
+  bookkeeping on its context. The prepared scientific and placement records
+  are reusable across realizations.
 - The native annual coordinator is specific to the bundled formulations; it
   is not a generic scientific lifecycle or automatic adaptive BMP optimizer.
 - Physical design families and model-specific scientific compatibility still

@@ -47,10 +47,10 @@ def test_fixed_inventory_ignores_invalid_strategy_inputs(inputs, tmp_path, mode)
     result = create_evaluator({}, {**assets, 'model_config': str(dirty)})(inv, np.random.default_rng(42))
     assert result == expected
     data = load_and_validate_all(copy.deepcopy(cfg), Logger(), include_strategy=False)
-    prepared = PreparedAnnualInputs(scientific_config(cfg), data, logging.getLogger(__name__))
+    prepared = PreparedAnnualInputs.from_loaded(scientific_config(cfg), data, logging.getLogger(__name__))
     assert len(prepared.parcel_ids) == 5
-    assert not prepared.parcel_selection_ids
-    assert prepared.bmp_selection_probs.size == 0
+    assert not hasattr(prepared, "parcel_selection_ids")
+    assert not hasattr(prepared, "bmp_selection_probs")
     assert data['bmp_cost'] is None and data['bmp_selection_table'] is None
     # Coupled mode still requires valid strategy data.
     cfg.update(n_scenarios=1, parallel={'n_jobs': 1})

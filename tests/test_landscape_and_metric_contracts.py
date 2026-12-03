@@ -13,6 +13,7 @@ from basin_bmp_sim.contracts.evaluation import parse_metrics
 from basin_bmp_sim.execution.evaluation import evaluate_inventory
 from basin_bmp_sim.science.annual.evaluator import evaluate_annual_inventory
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
+from annual_input_fixtures import science_inputs
 from test_phase2_scenario_generation import _case
 from test_annual_inventory_evaluator import _inventory
 
@@ -54,10 +55,10 @@ def test_complete_landscape_hash_prevents_hidden_geometry_change(tmp_path):
                     'eligible_cps':[340],'downstream_pid':None}]})
     inventory = strategy.generate(1, 1)
     logger = logging.getLogger(__name__)
-    evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(1), logger)
+    evaluate_annual_inventory(cfg, science_inputs(shared), inventory, np.random.default_rng(1), logger)
     shared['parcel_perim_m'] = np.array([101.])
     with pytest.raises(ValueError, match='landscape fingerprint'):
-        evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(1), logger)
+        evaluate_annual_inventory(cfg, science_inputs(shared), inventory, np.random.default_rng(1), logger)
     assert strategy.landscape_sha256 == landscape_fingerprint(ids, [1], [100], {'P1':None})
 
 

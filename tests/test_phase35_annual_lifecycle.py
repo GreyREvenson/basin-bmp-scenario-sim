@@ -8,6 +8,7 @@ from basin_bmp_sim.science.annual.realization import AnnualModelRealization
 from basin_bmp_sim.science.annual.context import AnnualScientificContext
 from basin_bmp_sim.science.formulations.builder import build_method_plan
 from basin_bmp_sim.bmp.response_method_registry import RESPONSE_IMPLEMENTATIONS
+from annual_input_fixtures import science_inputs
 from test_phase2_scenario_generation import _case
 
 
@@ -22,7 +23,7 @@ def test_resolved_bmp_methods_stable_for_realization(monkeypatch):
 
 def test_plet_state_has_single_pathway_array_and_no_legacy_groundwater(tmp_path):
     shared, cfg, seed = _case('mixed_budget', tmp_path)
-    ctx = AnnualScientificContext(cfg, shared, logging.getLogger('phase35.state'), seed)
+    ctx = AnnualScientificContext(cfg, science_inputs(shared), logging.getLogger('phase35.state'), seed)
     realization = AnnualModelRealization.initialize(ctx, ctx.logger)
     state = realization.load_state
     assert ctx.current_pathway_load_rates is state.pathway_load_rates

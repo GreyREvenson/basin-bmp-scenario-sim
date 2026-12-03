@@ -148,12 +148,10 @@ General model integrations use the callable evaluator contract. The native
 annual workflow uses ordinary Python calls and does not require BMI methods,
 exchange arrays, logical clocks or RNG-state transport.
 
-The scientific source is still partly contextual: prepared mappings include
-fields needed by native placement, and scientific kernels maintain some mutable
-pathway and AFO state on `AnnualScientificContext`. The annual coordinator is an
-internal implementation for the bundled formulations. It is not a universal
-scientific interface or a promise that arbitrary models share its internal
-state. See [framework architecture](framework_architecture.md).
+The bundled annual model has separate prepared records for scientific inputs
+and native placement inputs. The annual coordinator joins them for a native
+run. Each scientific realization owns its mutable pathway and AFO state.
+See [framework architecture](framework_architecture.md).
 
 ## Python import changes and compatibility
 

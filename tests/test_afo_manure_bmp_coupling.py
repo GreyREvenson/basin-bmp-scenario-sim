@@ -12,6 +12,7 @@ from basin_bmp_sim.science.afo.inputs import load_afo_inputs
 from basin_bmp_sim.science.afo.manure import mass_afo_realization
 from basin_bmp_sim.bmp.pathways.plet_pathway_efficiency import _apply_pathway_reduction
 from basin_bmp_sim.execution.annual.runner import _run_one_scenario
+from annual_input_fixtures import native_inputs
 from test_afo import _ctx, _parcels
 from test_afo_mass import _mass_package, _load
 from test_plet_end_to_end_regression import _config, _single_mass_afo_payload
@@ -123,7 +124,7 @@ def test_scenario_recovery_offsets_feedlot_removal_and_updates_budgets(
     payload['afo_inputs']['management'][0]['collection_fraction'] = 0.5
     payload['afo_inputs']['feedlot_manure_effects'] = [
         {'afo_id': 'demo', 'cps': 340, 'additional_collection_fraction': 0.5}]
-    result = _run_one_scenario(payload, _config(tmp_path), 0, 1234, tmp_path)
+    result = _run_one_scenario(native_inputs(payload), _config(tmp_path), 0, 1234, tmp_path)
     budget = written[('afo_operation_budgets', 's1.parquet')].iloc[0]
     source = written[('afo_load_components', 's1.parquet')]
     tn = source[source.pollutant == 'TN'].iloc[0]
@@ -175,7 +176,7 @@ def test_recovery_field_load_is_delivered_from_receiver_not_host(tmp_path, monke
     payload['delivery_coeffs'][('P2', 'O2')] = {
         COL_NDR_F_TO_S: 1., COL_NDR_S_TO_O: 1.,
         COL_SDR_F_TO_S: 1., COL_SDR_S_TO_O: 1.}
-    records = _run_one_scenario(payload, _config(tmp_path), 0, 1234, tmp_path)
+    records = _run_one_scenario(native_inputs(payload), _config(tmp_path), 0, 1234, tmp_path)
     source = written[('afo_load_components', 's1.parquet')]
     field = source[(source.pid == 'P2') & (source.pollutant == 'TN')].iloc[0]
     assert field.final_manure_field_surface_kg_yr > field.baseline_manure_field_surface_kg_yr

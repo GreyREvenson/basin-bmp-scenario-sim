@@ -7,10 +7,11 @@ import logging
 from types import SimpleNamespace
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from basin_bmp_sim.config.keys import CFG_BUFFER_DEPTH_FT, CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS
-from basin_bmp_sim.domain.annual_input_keys import DATA_AVG_AREA_HA, DATA_AVG_PERIM_M
+from basin_bmp_sim.bmp_generation.annual_inputs import PreparedPlacementInputs
 from basin_bmp_sim.domain.placement import (
     OUTPUT_BUFFER_AREA,
     OUTPUT_CATCHMENT_RATIO,
@@ -25,85 +26,58 @@ from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
 from basin_bmp_sim.science.annual.context import AnnualScientificContext
 
 
-def _model_with_nonselectable_upstream_parcels() -> PreparedAnnualInputs:
-    """Build prepared inputs whose hydrologic universe is larger than parcel_p."""
-    model = PreparedAnnualInputs.__new__(PreparedAnnualInputs)
-    model.cfg = {}
-    model.data = {DATA_AVG_AREA_HA: 1.0, DATA_AVG_PERIM_M: 100.0}
-
-    model.parcel_ids = ["A", "B", "C"]
-    model.pid_to_index = {"A": 0, "B": 1, "C": 2}
-    model.pollutants = ["TN"]
-    model.parcel_area_ha = [1.0, 1.0, 1.0]
-    model.parcel_perim_m = [100.0, 100.0, 100.0]
-    model.parcel_out_oids = [["1"], ["1"], ["1"]]
-    model.parcel_up_idxs = [[], [], [0, 1]]
-
-    # Only C may receive a BMP. A and B still exist hydrologically.
-    model.parcel_selection_ids = ["C"]
-    model.parcel_selection_probs = np.asarray([1.0], dtype=float)
-    model.selection_source_idxs = [2]
-
-    model.outlet_oids = ["1"]
-    model.outlet_target_map = {}
-    model.outlet_mean_map = {}
-    model.delivery_coeffs = {}
-    model.bmp_efficiency_stats = {656: [{"surface": {"value": 0.5}}]}
-    model.pollutant_load_rate_stats = [
-        [{"value": 10.0}],
-        [{"value": 10.0}],
-        [{"value": 10.0}],
-    ]
-    model.load_generation = {"mode": "statistical"}
-    model.load_generation_mode = "statistical"
-    model.plet_inputs = None
-    model.rusle_inputs = None
-    model.pollutant_concentrations = None
-    model.groundwater_concentrations = None
-    model.pathway_names = ["surface"]
-    model.pollutant_load_rate_pathway_fractions = {"surface": 1.0}
-    model.pollutant_load_rate_is_aggregate = True
-    model.groundwater_loads = False
-    model.bmp_cps = [656]
-    model.bmp_selection_probs = np.asarray([1.0], dtype=float)
-    return model
+def _three_parcel_data(*, host_area=1.0, downstream=None):
+    ids = ["A", "B", "C"]
+    return {
+        "parcels": pd.DataFrame({"pid": ids, "area_ha": [1., 1., host_area], "perim_m": [100.] * 3}),
+        "parcel_out_map": {pid: ["1"] for pid in ids},
+        "parcel_down_map": downstream if downstream is not None else {"A": "C", "B": "C", "C": None},
+        "parcel_p": pd.DataFrame({"pid": ["C"], "probability": [1.]}),
+        "outlet_loc": pd.DataFrame({"oid": ["1"]}),
+        "pollutants": ["TN"],
+        "pathways": ["surface"],
+        "load_generation": {"mode": "statistical"},
+        "pollutant_load_rate_is_aggregate": True,
+        "pollutant_load_rate_pathway_fractions": {"surface": 1.},
+        "pollutant_load_rate": pd.DataFrame({"pid": ids, "pollutant": ["TN"] * 3, "value": [10.] * 3}),
+        "cps": [656],
+        "bmp_eff": pd.DataFrame([{"cps": 656, "pollutant": "TN", "pathway": "surface", "value": .5}]),
+    }
 
 
-def test_shared_payload_separates_hydrologic_and_selection_universes() -> None:
-    model = _model_with_nonselectable_upstream_parcels()
-
-    shared = model._shared_payload()
-
-    assert shared["parcel_ids"] == ["A", "B", "C"]
-    assert shared["pid_to_index"] == {"A": 0, "B": 1, "C": 2}
-    assert shared["parcel_up_idxs"][2] == [0, 1]
-    assert shared["parcel_selection_ids"] == ["C"]
-    assert shared["selection_source_idxs"].tolist() == [2]
-    assert len(shared["pollutant_load_rate_stats"]) == 3
-    # These lightweight test models do not define optional AFO attributes.
-    assert shared["afo_inputs"] is None
-    assert shared["feedlot_bmp_cps"] == set()
+def _model_with_nonselectable_upstream_parcels(**kwargs):
+    return PreparedAnnualInputs.from_loaded({}, _three_parcel_data(**kwargs), logging.getLogger(__name__))
 
 
+def test_preparation_separates_hydrologic_and_selection_universes() -> None:
+    data = _three_parcel_data()
+    logger = logging.getLogger(__name__)
+    science = PreparedAnnualInputs.from_loaded({}, data, logger)
+    placement = PreparedPlacementInputs.from_loaded({"bmp_sel_prob_via_costs": False}, data,
+                                                    science.pid_to_index, logger)
+    assert tuple(science.parcel_ids) == ("A", "B", "C")
+    assert science.pid_to_index == {"A": 0, "B": 1, "C": 2}
+    assert tuple(science.parcel_up_idxs[2]) == (0, 1)
+    assert tuple(placement.parcel_selection_ids) == ("C",)
+    assert tuple(placement.selection_source_idxs) == (2,)
+    assert len(science.pollutant_load_rate_stats) == 3
+    assert science.afo_inputs is None
+    assert not science.feedlot_bmp_cps
 
-def test_shared_payload_preserves_configured_afo_state() -> None:
-    """The optional defaults must not erase real AFO inputs."""
-    model = _model_with_nonselectable_upstream_parcels()
-    afo_inputs = {"operations": [{"afo_id": "farm-1", "pid": "A"}]}
-    model.afo_inputs = afo_inputs
-    model.feedlot_bmp_cps = {341, 342}
 
-    shared = model._shared_payload()
-
-    assert shared["afo_inputs"] is afo_inputs
-    assert shared["feedlot_bmp_cps"] == {341, 342}
+def test_preparation_preserves_configured_afo_state() -> None:
+    data = _three_parcel_data()
+    data["afo_inputs"] = {"operations": [{"afo_id": "farm-1", "pid": "A"}]}
+    data["feedlot_bmp_cps"] = [341, 342]
+    science = PreparedAnnualInputs.from_loaded({}, data, logging.getLogger(__name__))
+    assert science.afo_inputs == data["afo_inputs"]
+    assert science.feedlot_bmp_cps == {341, 342}
 
 
 def test_wetland_treats_nonselectable_upstream_parcels() -> None:
     model = _model_with_nonselectable_upstream_parcels()
-    shared = model._shared_payload()
     logger = logging.getLogger("test_element18_wetland")
-    ctx = AnnualScientificContext({}, shared, logger, seed=1)
+    ctx = AnnualScientificContext({}, model, logger, seed=1)
 
     # Force a 1-ha wetland with a 2:1 catchment ratio, requiring all three
     # 1-ha hydrologic parcels (C plus nonselectable A and B).
@@ -133,10 +107,9 @@ def test_wetland_treats_nonselectable_upstream_parcels() -> None:
 
 
 def test_deterministic_wetland_design_uses_only_selected_parcel() -> None:
-    model = _model_with_nonselectable_upstream_parcels()
-    model.cfg = {CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS: True}
-    model.parcel_area_ha[2] = 2.0
-    ctx = AnnualScientificContext(model.cfg, model._shared_payload(), logging.getLogger("test_fixed_wetland"), seed=1)
+    model = _model_with_nonselectable_upstream_parcels(host_area=2.)
+    cfg = {CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS: True}
+    ctx = AnnualScientificContext(cfg, model, logging.getLogger("test_fixed_wetland"), seed=1)
     ctx._sample_from_stats = lambda *args, **kwargs: pytest.fail("design must not be sampled")
     ctx.current_pathway_load_rates = np.full((3, 1, 1), 10.0, dtype=float)
     load_rates = np.full((3, 1), 10.0, dtype=float)
@@ -166,14 +139,12 @@ def test_deterministic_wetland_design_uses_only_selected_parcel() -> None:
 def test_grassed_design_respects_config(
     deterministic, draws, length_fraction, treated_fraction
 ) -> None:
-    model = _model_with_nonselectable_upstream_parcels()
-    model.cfg = {
+    model = _model_with_nonselectable_upstream_parcels(host_area=2.)
+    cfg = {
         CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS: deterministic,
         CFG_BUFFER_DEPTH_FT: 35.0,
     }
-    model.parcel_area_ha[2] = 2.0
-    model.parcel_perim_m[2] = 100.0
-    ctx = AnnualScientificContext(model.cfg, model._shared_payload(), logging.getLogger("test_grassed_design"), seed=1)
+    ctx = AnnualScientificContext(cfg, model, logging.getLogger("test_grassed_design"), seed=1)
     draw_iter = iter(draws)
     sampled = []
 

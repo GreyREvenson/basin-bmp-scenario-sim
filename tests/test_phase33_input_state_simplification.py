@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import replace
 import logging
 from pathlib import Path
 
@@ -9,7 +10,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from basin_bmp_sim.bmp_generation.selection import _get_bmp_selection_probs
+from basin_bmp_sim.bmp_generation.annual_inputs import PreparedPlacementInputs
+from basin_bmp_sim.bmp_generation.costs import feedlot_bmp_cost_quantities
 from basin_bmp_sim.config.bmp_loading import load_bmp_selection_probabilities
 from basin_bmp_sim.domain.statistics_validation import (
     validate_named_parameter_stats, validate_numeric_distribution_rows,
@@ -18,30 +20,31 @@ import basin_bmp_sim.execution.annual.runner as annual_runner
 from basin_bmp_sim.science.annual.context import AnnualScientificContext
 from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
 from basin_bmp_sim.execution.annual.context import AnnualPlacementContext
+from annual_input_fixtures import native_inputs, science_inputs
 from test_phase2_scenario_generation import _case
 from test_serial_stacking_live import _minimal_cfg, _minimal_data
 
 
-@pytest.mark.parametrize("field", ["cfg", "rng", "logger"])
-def test_worker_payload_cannot_replace_local_fields(tmp_path, field):
+@pytest.mark.parametrize("field", ["cfg", "rng", "logger", "_sample_from_stats", "current_pathway_load_rates"])
+def test_prepared_record_cannot_install_worker_fields(tmp_path, field):
     payload, cfg, seed = _case("mixed_budget", tmp_path)
-    payload[field] = object()
-    with pytest.raises(ValueError, match=field):
-        AnnualScientificContext(cfg, payload, logging.getLogger(__name__), seed)
+    prepared = science_inputs(payload)
+    with pytest.raises(TypeError, match=field):
+        replace(prepared, **{field: object()})
+    with pytest.raises(TypeError, match="PreparedAnnualInputs"):
+        AnnualScientificContext(cfg, {**payload, field: object()}, logging.getLogger(__name__), seed)
 
 
-def test_worker_payload_cannot_install_methods_or_realization_state(tmp_path):
+def test_worker_contexts_own_their_state(tmp_path):
     payload, cfg, seed = _case("mixed_budget", tmp_path)
-    payload["_sample_from_stats"] = None
-    payload["current_pathway_load_rates"] = np.ones((1, 1, 1))
-    ctx = AnnualScientificContext(cfg, payload, logging.getLogger(__name__), seed)
+    prepared = native_inputs(payload)
+    logger = logging.getLogger(__name__)
+    ctx = AnnualScientificContext(cfg, prepared.science, logger, seed)
+    generator = AnnualPlacementContext(cfg, prepared.science, prepared.placement, logger, seed)
     assert callable(ctx._sample_from_stats)
+    assert ctx.logger is logger
     assert not hasattr(ctx, "current_pathway_load_rates")
-    assert ctx.cfg is cfg
-    generator = AnnualPlacementContext(ctx, seed)
     assert generator.rng is not ctx.rng
-    assert generator.afo_inputs is None
-    assert generator.parcel_ids is not ctx.parcel_ids
     assert not hasattr(ctx, "_get_bmp_cost")
     assert not hasattr(ctx, "_sample_parcel_index")
     assert callable(generator._get_bmp_cost)
@@ -57,15 +60,40 @@ def test_preparation_does_not_own_rng_or_read_explicit_csv(tmp_path):
     data["cps"] = [340, 329]
     data["bmp_selection_table"] = load_bmp_selection_probabilities(path, data["cps"], logger)
     path.unlink()
-    prepared = PreparedAnnualInputs(cfg, data, logger)
-    assert not hasattr(prepared, "rng")
-    assert not hasattr(prepared, "_sample_from_stats")
-    assert prepared.bmp_cps == [329, 340]
-    np.testing.assert_array_equal(prepared.bmp_selection_probs, [.75, .25])
-    assert _get_bmp_selection_probs(prepared) is data["bmp_selection_table"]
+    science = PreparedAnnualInputs.from_loaded(cfg, data, logger)
+    placement = PreparedPlacementInputs.from_loaded(cfg, data, science.pid_to_index, logger)
+    for prepared in (science, placement):
+        assert not hasattr(prepared, "rng")
+        assert not hasattr(prepared, "_sample_from_stats")
+        assert not hasattr(prepared, "data")
+    assert placement.bmp_cps == (329, 340)
+    np.testing.assert_array_equal(placement.bmp_selection_probs, [.75, .25])
+    assert not hasattr(science, "bmp_selection_probs")
+    assert not hasattr(placement, "pollutant_load_rate_stats")
+    data["bmp_selection_table"].loc[:, "probability"] = 0.5
+    np.testing.assert_array_equal(placement.bmp_selection_probs, [.75, .25])
     del data["bmp_selection_table"]
     with pytest.raises(ValueError, match="validated bmp_selection_table"):
-        PreparedAnnualInputs(cfg, data, logger)
+        PreparedPlacementInputs.from_loaded(cfg, data, science.pid_to_index, logger)
+
+
+def test_feedlot_cost_dimensions_are_owned_by_placement():
+    logger = logging.getLogger(__name__)
+    cfg = _minimal_cfg()
+    data = _minimal_data()
+    data["afo_inputs"] = {
+        "operations": [{"afo_id": "A1", "pid": "P1", "feedlot_area_ha": 0.9}],
+        "animals": [{"afo_id": "A1", "count": 12}],
+        "feedlot_cost_dimensions": {("A1", 340): {"cost_area_ha": 0.3, "cost_length_m": 27.0}},
+    }
+    science = PreparedAnnualInputs.from_loaded(cfg, data, logger)
+    placement = PreparedPlacementInputs.from_loaded(cfg, data, science.pid_to_index, logger)
+    assert "feedlot_cost_dimensions" not in science.afo_inputs
+    assert science.afo_inputs["animals"] == data["afo_inputs"]["animals"]
+    assert "animals" not in placement.afo_cost_inputs
+    data["afo_inputs"]["feedlot_cost_dimensions"][("A1", 340)]["cost_length_m"] = 999.0
+    generator = AnnualPlacementContext(cfg, science, placement, logger, seed=1)
+    assert feedlot_bmp_cost_quantities(generator.afo_inputs, "P1", 340) == (0.3, 27.0)
 
 
 @pytest.mark.parametrize("stats,pattern", [

@@ -8,7 +8,6 @@ not a model-integration contract or a time-stepping interface.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 import numpy as np
 
@@ -18,57 +17,85 @@ from basin_bmp_sim.domain.parcel_graph import validate_acyclic_upstream_map
 from basin_bmp_sim.execution.annual.context import AnnualPlacementContext
 from basin_bmp_sim.execution.annual.generation import AnnualPlacementGenerator
 from basin_bmp_sim.outputs.annual_replay import AnnualReplayRecord
+from basin_bmp_sim.science.annual.context import AnnualScientificContext
 from basin_bmp_sim.science.annual.realization import AnnualModelRealization
 
 
-def validate_annual_domain(ctx) -> None:
-    """Validate ordered native identities and physical inputs before sampling.
+def _is_index(value) -> bool:
+    return isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_))
 
-    The generator and science share one prepared domain, so there is no second
-    index manifest to negotiate. Keep the meaningful geometry, selection and
-    topology checks for direct Python callers as well as file-based execution.
-    """
+
+def _upstream_by_pid(ctx, parcels):
+    if len(ctx.parcel_up_idxs) != len(parcels):
+        raise ValueError("Annual domain upstream connectivity has the wrong number of parcels")
+    upstream = {}
+    for idx, neighbors in enumerate(ctx.parcel_up_idxs):
+        if any(not _is_index(v) or not 0 <= v < len(parcels) for v in neighbors):
+            raise ValueError("Annual domain upstream connectivity has an invalid parcel index")
+        if idx in neighbors or len(set(neighbors)) != len(neighbors):
+            raise ValueError("Annual domain upstream connectivity has a self-link or duplicate")
+        upstream[parcels[idx]] = [parcels[i] for i in neighbors]
+    return upstream
+
+
+def _practice_codes(ctx):
+    codes = list(ctx.bmp_cps)
+    if (not codes or any(not _is_index(v) or v <= 0 for v in codes)
+            or len(set(codes)) != len(codes)):
+        raise ValueError("Annual domain practice codes must be unique positive integers")
+    return set(codes)
+
+
+def validate_annual_domain(ctx: AnnualScientificContext, generation: AnnualPlacementContext) -> None:
+    """Check both domains before a placement index can be used to change scientific state."""
     for name in ("parcel_ids", "outlet_oids", "pollutants", "pathway_names"):
-        ids = [str(value) for value in getattr(ctx, name)]
+        ids = list(map(str, getattr(ctx, name)))
         if not ids or any(not value for value in ids) or len(set(ids)) != len(ids):
             raise ValueError(f"Annual domain {name} must contain unique nonempty identities")
+        if ids != list(map(str, getattr(generation, name))):
+            raise ValueError(f"Annual scientific and placement {name} order disagree")
     parcels = list(map(str, ctx.parcel_ids))
     n = len(parcels)
-    if ctx.pid_to_index != {pid: i for i, pid in enumerate(parcels)}:
-        raise ValueError("Annual domain parcel IDs and index order disagree")
+    index = {pid: i for i, pid in enumerate(parcels)}
+    for source in (ctx, generation):
+        if source.pid_to_index != index or not all(_is_index(v) for v in source.pid_to_index.values()):
+            raise ValueError("Annual domain parcel IDs and index order disagree")
     for name in ("parcel_area_ha", "parcel_perim_m"):
         values = np.asarray(getattr(ctx, name), dtype=float)
         if values.shape != (n,) or not np.isfinite(values).all() or np.any(values < 0):
             raise ValueError(f"Annual domain {name} geometry must be finite and nonnegative")
-    if len(ctx.parcel_up_idxs) != n:
-        raise ValueError("Annual domain upstream connectivity has the wrong number of parcels")
-    upstream = {}
-    for idx, neighbors in enumerate(ctx.parcel_up_idxs):
-        if any(isinstance(v, (bool, np.bool_)) or not isinstance(v, (int, np.integer))
-               or not 0 <= v < n for v in neighbors):
-            raise ValueError("Annual domain upstream connectivity has an invalid parcel index")
-        if idx in neighbors or len(set(neighbors)) != len(neighbors):
-            raise ValueError("Annual domain upstream connectivity has a self-link or duplicate")
-        upstream[parcels[idx]] = [parcels[int(i)] for i in neighbors]
+        if not np.array_equal(values, np.asarray(getattr(generation, name), dtype=float)):
+            raise ValueError(f"Annual scientific and placement {name} geometry disagree")
+    upstream = _upstream_by_pid(ctx, parcels)
     validate_acyclic_upstream_map(upstream)
-    selection = list(ctx.selection_source_idxs)
-    ids = list(map(str, ctx.parcel_selection_ids))
-    if (len(selection) != len(ids) or len(set(selection)) != len(selection)
-            or any(isinstance(v, (bool, np.bool_)) or not isinstance(v, (int, np.integer))
-                   or not 0 <= v < n for v in selection)):
+    # Both contexts normally reference the same prepared, immutable topology.
+    if (generation.parcel_up_idxs is not ctx.parcel_up_idxs
+            and _upstream_by_pid(generation, parcels) != upstream):
+        raise ValueError("Annual scientific and placement upstream connectivity disagree")
+    if (generation.load_generation_mode != ctx.load_generation_mode
+            or generation.feedlot_bmp_cps != ctx.feedlot_bmp_cps):
+        raise ValueError("Annual scientific and placement formulation or feedlot practice codes disagree")
+
+    selection = list(generation.selection_source_idxs)
+    ids = list(map(str, generation.parcel_selection_ids))
+    if (len(selection) != len(ids)
+            or any(not _is_index(v) or not 0 <= v < n for v in selection)
+            or len(set(selection)) != len(selection)):
         raise ValueError("Annual domain selection indices are invalid")
-    if any(pid != parcels[int(idx)] for pid, idx in zip(ids, selection)):
+    if any(pid != parcels[idx] for pid, idx in zip(ids, selection)):
         raise ValueError("Annual domain selection IDs disagree with their indices")
-    probabilities = np.asarray(ctx.parcel_selection_probs, dtype=float)
+    probabilities = np.asarray(generation.parcel_selection_probs, dtype=float)
     if (probabilities.shape != (len(selection),) or not np.isfinite(probabilities).all()
             or np.any(probabilities < 0)
             or not np.isclose(probabilities.sum(), 1.0, rtol=0.0, atol=1e-8)):
         raise ValueError("Annual domain selection probabilities must be nonnegative and sum to one")
-    codes = list(ctx.bmp_cps)
-    if (not codes or len(set(codes)) != len(codes)
-            or any(isinstance(v, (bool, np.bool_)) or not isinstance(v, (int, np.integer))
-                   or v <= 0 for v in codes)):
-        raise ValueError("Annual domain practice codes must be unique positive integers")
+    selected_codes = _practice_codes(generation)
+    if not selected_codes.issubset(_practice_codes(ctx)):
+        raise ValueError("Annual placement practice codes must be configured in the scientific model")
+    weights = np.asarray(generation.bmp_selection_probs, dtype=float)
+    if (weights.shape != (len(selected_codes),) or not np.isfinite(weights).all()
+            or np.any(weights < 0) or not np.any(weights > 0)):
+        raise ValueError("Annual BMP selection weights must match practice codes and have positive total weight")
 
 
 @dataclass(frozen=True)
@@ -93,7 +120,7 @@ class AnnualRunCoordinator:
     published as a completed replay; a fresh realization is required.
     """
 
-    ctx: Any
+    ctx: AnnualScientificContext
     generator_context: AnnualPlacementContext
     model: AnnualModelRealization
     generator: AnnualPlacementGenerator
@@ -103,13 +130,14 @@ class AnnualRunCoordinator:
     _failed: bool = False
 
     @classmethod
-    def start(cls, ctx, cfg, logger, *, scenario_id: int, seed: int,
-              replay: AnnualReplayRecord | None = None) -> "AnnualRunCoordinator":
+    def start(
+        cls, ctx: AnnualScientificContext, generation: AnnualPlacementContext, cfg, logger,
+        *, scenario_id: int, seed: int, replay: AnnualReplayRecord | None = None,
+    ) -> AnnualRunCoordinator:
         """Prepare native science and placement state without transport wrappers."""
         integer(scenario_id, "scenario_id", low=1)
         integer(seed, "worker seed", low=0, high=2**64 - 1)
-        validate_annual_domain(ctx)
-        generation = AnnualPlacementContext(ctx, seed)
+        validate_annual_domain(ctx, generation)
         # Shared deliberately: the historical native sequence crosses science,
         # physical placement and cost in a specified order within a realization.
         generation.rng = ctx.rng

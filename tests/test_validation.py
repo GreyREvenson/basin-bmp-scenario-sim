@@ -90,8 +90,7 @@ def test_load_bmp_selection_probabilities_rejects_missing_cps_rows(tmp_path) -> 
         load_bmp_selection_probabilities(bmp_sel, [329, 412], DummyLogger())
 
 def test_prepare_lookup_tables_rejects_duplicate_parcel_ids() -> None:
-    model = PreparedAnnualInputs.__new__(PreparedAnnualInputs)
-    model.data = {
+    data = {
         DATA_PARCELS: pd.DataFrame(
             {
                 "pid": ["p1", "p1"],
@@ -100,10 +99,8 @@ def test_prepare_lookup_tables_rejects_duplicate_parcel_ids() -> None:
             }
         )
     }
-    model.logger = DummyLogger()
-
     with pytest.raises(ValueError, match="Duplicate parcel IDs"):
-        PreparedAnnualInputs._prepare_lookup_tables(model)
+        PreparedAnnualInputs.from_loaded({}, data, DummyLogger())
 
 
 def test_config_rejects_legacy_per_file_parcel_and_outlet_keys() -> None:

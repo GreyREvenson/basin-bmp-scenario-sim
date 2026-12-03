@@ -17,19 +17,24 @@ from basin_bmp_sim.execution.annual.coordinator import AnnualRunCoordinator
 from basin_bmp_sim.execution.cli import parse_args
 from basin_bmp_sim.science.annual.context import AnnualScientificContext
 from basin_bmp_sim.science.annual.realization import AnnualModelRealization
+from basin_bmp_sim.execution.annual.context import AnnualPlacementContext
+from annual_input_fixtures import native_inputs
 from test_phase2_scenario_generation import _case, _capture
 
 
 def _context(case, output):
     shared, cfg, seed = _case(case, output)
-    ctx = AnnualScientificContext(cfg, shared, logging.getLogger("annual.direct"), seed)
-    return ctx, cfg, seed
+    inputs = native_inputs(shared)
+    logger = logging.getLogger("annual.direct")
+    ctx = AnnualScientificContext(cfg, inputs.science, logger, seed)
+    placement = AnnualPlacementContext(cfg, inputs.science, inputs.placement, logger, seed)
+    return ctx, placement, cfg, seed
 
 
 def _run(case, output, *, replay=None):
-    ctx, cfg, seed = _context(case, output)
+    ctx, placement, cfg, seed = _context(case, output)
     return AnnualRunCoordinator.start(
-        ctx, cfg, ctx.logger, scenario_id=1, seed=seed, replay=replay,
+        ctx, placement, cfg, ctx.logger, scenario_id=1, seed=seed, replay=replay,
     )
 
 
@@ -40,13 +45,13 @@ def test_placement_inputs_are_detached_but_draw_order_uses_one_rng(case, tmp_pat
     assert run.generator_context is not run.ctx
     assert run.generator_context.rng is run.ctx.rng
     assert run.generator_context.cfg is not run.ctx.cfg
-    assert run.generator_context.data is not run.ctx.data
-    for name in ("parcel_area_ha", "parcel_perim_m", "selection_source_idxs",
-                 "parcel_selection_probs"):
+    for name in ("data", "selection_source_idxs", "parcel_selection_probs", "bmp_selection_probs"):
+        assert not hasattr(run.ctx, name)
+    for name in ("parcel_area_ha", "parcel_perim_m"):
         np.testing.assert_array_equal(getattr(run.generator_context, name), getattr(run.ctx, name))
         assert not np.shares_memory(getattr(run.generator_context, name), getattr(run.ctx, name))
     assert run.generator_context.parcel_up_idxs == run.ctx.parcel_up_idxs
-    original_scientific_area = run.ctx.parcel_area_ha.copy()
+    original_scientific_area = np.array(run.ctx.parcel_area_ha, copy=True)
     run.generator_context.parcel_area_ha[0] += 100.0
     np.testing.assert_array_equal(run.ctx.parcel_area_ha, original_scientific_area)
 
@@ -180,34 +185,51 @@ def test_invalid_recovery_gains_stop_before_cost(gains, tmp_path, monkeypatch):
     ("bmp_cps", [340.0], "practice codes"),
 ])
 def test_invalid_native_domain_fails_before_any_scientific_draw(field, value, message, tmp_path):
-    ctx, cfg, seed = _context("mixed_budget", tmp_path)
-    setattr(ctx, field, value)
+    ctx, placement, cfg, seed = _context("mixed_budget", tmp_path)
+    placement_fields = {"selection_source_idxs", "parcel_selection_ids", "parcel_selection_probs", "bmp_cps"}
+    setattr(placement if field in placement_fields else ctx, field, value)
     before = deepcopy(ctx.rng.bit_generator.state)
     with pytest.raises(ValueError, match=message):
-        AnnualRunCoordinator.start(ctx, cfg, ctx.logger, scenario_id=1, seed=seed)
+        AnnualRunCoordinator.start(ctx, placement, cfg, ctx.logger, scenario_id=1, seed=seed)
     assert ctx.rng.bit_generator.state == before
 
 
+@pytest.mark.parametrize("field,value,message", [
+    ("pollutants", ("TP", "TN", "TSS"), "pollutants order"),
+    ("parcel_area_ha", (1.1,), "geometry disagree"),
+    ("bmp_cps", (777,), "configured in the scientific model"),
+    ("bmp_selection_probs", (0.5,), "weights must match"),
+])
+def test_mismatched_prepared_domains_fail_before_drawing(field, value, message, tmp_path):
+    ctx, placement, cfg, seed = _context("mixed_budget", tmp_path)
+    setattr(placement, field, value)
+    initial = deepcopy(ctx.rng.bit_generator.state)
+    with pytest.raises(ValueError, match=message):
+        AnnualRunCoordinator.start(ctx, placement, cfg, ctx.logger, scenario_id=1, seed=seed)
+    assert ctx.rng.bit_generator.state == initial
+
+
 def test_upstream_cycle_fails_before_any_scientific_draw(tmp_path):
-    ctx, cfg, seed = _context("mixed_budget", tmp_path)
-    ctx.parcel_ids = ["P1", "P2"]
-    ctx.pid_to_index = {"P1": 0, "P2": 1}
-    ctx.parcel_area_ha = np.array([1.0, 1.0])
-    ctx.parcel_perim_m = np.array([100.0, 100.0])
-    ctx.parcel_up_idxs = [[1], [0]]
+    ctx, placement, cfg, seed = _context("mixed_budget", tmp_path)
+    for domain in (ctx, placement):
+        domain.parcel_ids = ("P1", "P2")
+        domain.pid_to_index = {"P1": 0, "P2": 1}
+        domain.parcel_area_ha = np.ones(2)
+        domain.parcel_perim_m = np.ones(2)
+        domain.parcel_up_idxs = ((1,), (0,))
     before = deepcopy(ctx.rng.bit_generator.state)
     with pytest.raises(ValueError, match="cycle"):
-        AnnualRunCoordinator.start(ctx, cfg, ctx.logger, scenario_id=1, seed=seed)
+        AnnualRunCoordinator.start(ctx, placement, cfg, ctx.logger, scenario_id=1, seed=seed)
     assert ctx.rng.bit_generator.state == before
 
 
 @pytest.mark.parametrize("scenario_id,seed", [(0, 42), (-1, 42), (True, 42),
                                               (1, -1), (1, True), (1, 2**64)])
 def test_invalid_run_identity_fails_before_any_scientific_draw(scenario_id, seed, tmp_path):
-    ctx, cfg, _ = _context("mixed_budget", tmp_path)
+    ctx, placement, cfg, _ = _context("mixed_budget", tmp_path)
     before = deepcopy(ctx.rng.bit_generator.state)
     with pytest.raises(ValueError, match="invalid integer"):
-        AnnualRunCoordinator.start(ctx, cfg, ctx.logger, scenario_id=scenario_id, seed=seed)
+        AnnualRunCoordinator.start(ctx, placement, cfg, ctx.logger, scenario_id=scenario_id, seed=seed)
     assert ctx.rng.bit_generator.state == before
 
 
@@ -217,7 +239,7 @@ def test_invalid_run_identity_fails_before_any_scientific_draw(scenario_id, seed
     ("load_rates", np.array([[1.0]])),
 ])
 def test_invalid_scientific_state_is_rejected(field, value, tmp_path, monkeypatch):
-    ctx, cfg, seed = _context("mixed_budget", tmp_path)
+    ctx, placement, cfg, seed = _context("mixed_budget", tmp_path)
     original = AnnualModelRealization.initialize
 
     def invalid_state(cls, ctx, logger):
@@ -227,18 +249,18 @@ def test_invalid_scientific_state_is_rejected(field, value, tmp_path, monkeypatc
 
     monkeypatch.setattr(AnnualModelRealization, "initialize", classmethod(invalid_state))
     with pytest.raises(ValueError, match="invalid shape or nonfinite"):
-        AnnualRunCoordinator.start(ctx, cfg, ctx.logger, scenario_id=1, seed=seed)
+        AnnualRunCoordinator.start(ctx, placement, cfg, ctx.logger, scenario_id=1, seed=seed)
 
 
 def test_signed_scientific_effects_are_preserved(tmp_path):
-    ctx, cfg, seed = _context("statistical_multi", tmp_path)
-    ctx.bmp_cps = [340]
-    ctx.bmp_selection_probs = np.array([1.0])
-    ctx.bmp_efficiency_stats = {
+    ctx, placement, cfg, seed = _context("statistical_multi", tmp_path)
+    placement.bmp_cps = [340]
+    placement.bmp_selection_probs = np.array([1.0])
+    placement.bmp_efficiency_stats = {
         340: [{pathway: {"value": -0.3} for pathway in ctx.pathway_names}
               for _ in ctx.pollutants],
     }
-    run = AnnualRunCoordinator.start(ctx, cfg, ctx.logger, scenario_id=1, seed=seed)
+    run = AnnualRunCoordinator.start(ctx, placement, cfg, ctx.logger, scenario_id=1, seed=seed)
     row = run.next_bmp()
     assert row is not None
     assert np.all(run.model.load_rates > run.model.baseline_load_rates)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -20,6 +21,8 @@ from basin_bmp_sim.outputs.annual_replay import AnnualReplayRecord
 from basin_bmp_sim.common.io import _write_parquet_atomic
 from basin_bmp_sim.common.logging import make_worker_logger, log_scope
 from basin_bmp_sim.analysis.annual.bmp_summaries import BMPSummaryCollector
+from basin_bmp_sim.bmp_generation.annual_inputs import PreparedPlacementInputs
+from basin_bmp_sim.execution.annual.context import AnnualPlacementContext
 from basin_bmp_sim.execution.annual.coordinator import AnnualRunCoordinator
 from basin_bmp_sim.outputs.annual_trajectories import (
     collect_and_write_trajectories,
@@ -36,8 +39,16 @@ from basin_bmp_sim.science.accounting.afo_accounting import (
 )
 from basin_bmp_sim.science.formulations.plet_rusle.diagnostics import build_parameter_diagnostics
 from basin_bmp_sim.config.keys import CFG_BMP_COST, CFG_PARALLEL, CFG_VERBOSE
-from basin_bmp_sim.domain.annual_input_keys import DATA_N_SCENARIOS
+from basin_bmp_sim.domain.annual_input_keys import DATA_N_SCENARIOS, DATA_RANDOM_SEED
 from basin_bmp_sim.outputs.annual_records import DIR_SCENARIO_METRICS
+
+
+@dataclass(frozen=True)
+class NativeAnnualInputs:
+    """Prepared science and placement inputs shared by native workers."""
+
+    science: PreparedAnnualInputs
+    placement: PreparedPlacementInputs
 
 
 class AnnualEnsembleRunner:
@@ -45,9 +56,12 @@ class AnnualEnsembleRunner:
 
     def __init__(self, cfg, data, logger):
         self.cfg = cfg
-        self.data = data
         self.logger = logger
-        self.prepared = PreparedAnnualInputs(cfg, data, logger)
+        self.n_scenarios = data.get(DATA_N_SCENARIOS)
+        self.base_seed = data.get(DATA_RANDOM_SEED)
+        science = PreparedAnnualInputs.from_loaded(cfg, data, logger)
+        placement = PreparedPlacementInputs.from_loaded(cfg, data, science.pid_to_index, logger)
+        self.prepared = NativeAnnualInputs(science, placement)
 
     def run_all_scenarios(self, *, replay_dir: Path | str | None = None) -> Dict[Tuple[str, str, str, str], List[Tuple[int, float, float]]]:
         """Run all scenarios and return cross-scenario trajectory data.
@@ -61,13 +75,13 @@ class AnnualEnsembleRunner:
         dict[tuple[str, str, str, str], list[tuple[int, float, float]]]
             Plot records keyed by pollutant, outlet, x-axis, and y-axis.
         """
-        n_scenarios = int(self.data[DATA_N_SCENARIOS])
+        if self.n_scenarios is None:
+            raise ValueError("Native ensemble execution requires n_scenarios")
+        n_scenarios = int(self.n_scenarios)
         parallel = dict(self.cfg.get(CFG_PARALLEL) or {})
         n_jobs = int(parallel["n_jobs"])
 
-        shared = self.prepared._shared_payload()
-        base_seed = self.data.get("random_seed")
-        ss = SeedSequence(base_seed if base_seed is not None else None)
+        ss = SeedSequence(self.base_seed)
         child_seeds = ss.spawn(n_scenarios)
 
         # Load and validate every requested replay artifact before launching
@@ -85,7 +99,7 @@ class AnnualEnsembleRunner:
         self.logger.info(f"Running {n_scenarios} scenario(s) with n_jobs={n_jobs}")
         func = delayed(_run_one_scenario)
         results = Parallel(n_jobs=n_jobs)(
-            func(shared, self.cfg, sidx, int(child_seeds[sidx].generate_state(1)[0]),
+            func(self.prepared, self.cfg, sidx, int(child_seeds[sidx].generate_state(1)[0]),
                  outputs_dir, replay_scenarios[sidx])
             for sidx in range(n_scenarios)
         )
@@ -99,7 +113,7 @@ class AnnualEnsembleRunner:
 
 
 def _run_one_scenario(
-    shared: Dict[str, Any],
+    shared: NativeAnnualInputs,
     cfg: Dict[str, Any],
     sidx: int,
     seed: int,
@@ -110,8 +124,8 @@ def _run_one_scenario(
 
     Parameters
     ----------
-    shared : dict[str, Any]
-        Shared model payload used to construct the worker context.
+    shared : NativeAnnualInputs
+        Prepared scientific and placement inputs for this ensemble.
     cfg : dict[str, Any]
         Scenario configuration mapping.
     sidx : int
@@ -132,13 +146,14 @@ def _run_one_scenario(
         scenario_id=sid,
         verbose=bool(cfg[CFG_VERBOSE]),
     )
-    ctx = AnnualScientificContext(cfg, shared, logger, seed)
+    ctx = AnnualScientificContext(cfg, shared.science, logger, seed)
+    generation = AnnualPlacementContext(cfg, shared.science, shared.placement, logger, seed)
 
     with log_scope(label=f"scenario {sid}", logger=logger, level=logging.INFO):
         logger.info(f"=== scenario {sid} start ===")
 
         run = AnnualRunCoordinator.start(
-            ctx, cfg, logger, scenario_id=sid, seed=seed, replay=scenario_definition,
+            ctx, generation, cfg, logger, scenario_id=sid, seed=seed, replay=scenario_definition,
         )
         scientific_model = run.model
         baseline_load_rates = scientific_model.baseline_load_rates.copy()

@@ -34,7 +34,7 @@ All paths below are relative to `src/basin_bmp_sim/`.
 | Owner | Responsibility |
 |---|---|
 | `config/`, including `config/annual/assets.py` | Read, resolve and validate scientific inputs; discover nested assets before evaluator execution. |
-| `science/annual/inputs.py` | `PreparedAnnualInputs`: deterministic lookup tables and the shared worker payload. |
+| `science/annual/inputs.py` | Prepare the full hydrologic domain, scientific tables and lookup values in `PreparedAnnualInputs`. |
 | `science/annual/context.py` | `AnnualScientificContext`: explicit prepared fields, scientific samplers and worker-local state. |
 | `science/annual/realization.py` | `AnnualModelRealization`: baseline, sequential response, AFO changes, mass accounting and delivery. |
 | `science/annual/evaluator.py` | Interpret a fixed physical inventory for annual science and extract declared metrics/attribution. |
@@ -43,6 +43,7 @@ All paths below are relative to `src/basin_bmp_sim/`.
 | `science/bmp_response/` | Efficiency/failure sampling and scientific `BMPResponseInputs`. |
 | `bmp/` and other `science/` packages | Practice response methods and hydrology, sediment, AFO, routing and accounting calculations. |
 | `bmp_generation/` | Reusable physical selection, eligibility, design and cost algorithms. |
+| `bmp_generation/annual_inputs.py` | Prepare eligible hosts, ordered practice weights and native cost inputs in `PreparedPlacementInputs`. |
 | `execution/annual/context.py` | Detached native placement/configuration data, excluding scientific load arrays. |
 | `execution/annual/generation.py` | Assemble native response inputs and complete placement cost/replay after scientific recovery. |
 | `execution/annual/coordinator.py` | Direct sequencing, domain checks, completed response publication and failure handling. |
@@ -57,17 +58,19 @@ BMI backend. They implement the [inventory evaluator](../model_integration.md).
 
 ## Native state and execution order
 
-`PreparedAnnualInputs` builds deterministic lookup structures from the validated
-input bundle. It has no RNG and does not reread explicit selection CSV files.
-Explicit selection ordering is preserved. The prepared domain includes all
-modeled parcels, including upstream parcels that are not eligible hosts.
+A fixed-inventory evaluator prepares `PreparedAnnualInputs` once per parameter
+set. Its ordered geometry, outlet routing, upstream indices and scientific lookup
+tables cover every modeled parcel. An upstream parcel can therefore contribute
+to a wetland even when that parcel is ineligible for placement.
 
-`AnnualScientificContext` reads named fields from that payload. The native
-`AnnualPlacementContext` copies placement inputs, relevant configuration,
-response statistics and cost data. Geometry, selection probabilities and indices
-are normalized to their historical numeric representations. It does not copy
-scientific load arrays. The coordinator then deliberately assigns the same RNG
-object to both contexts, replacing the old transfer of serialized RNG state.
+The native ensemble additionally prepares `PreparedPlacementInputs` from the
+validated strategy inputs. Each eligible host maps to its position in the full
+parcel domain. The practice probabilities follow the supplied selection rows,
+preserving the meaning of a seeded draw even when those rows are reordered.
+
+Each worker constructs a scientific context and a placement context from these
+records. The coordinator gives them one random generator so that physical choices,
+scientific response, AFO recovery and cost draws follow their established order.
 
 The established native order is:
 
@@ -110,12 +113,9 @@ initialization. Individual practices select a bound response method. The
 registries define supported combinations and required inputs; they do not make
 arbitrary equation combinations safe or scientifically interchangeable.
 
-The prepared payload remains a mapping with some shared physical/scientific
-fields. Fixed-inventory preparation leaves selection fields empty. Context
-state is not deeply frozen, and some PLET-specific preparation modules still
-sit at the `science/` root. These are remaining source-organization boundaries,
-not changes to the scientific equations or a generic API that external models
-must copy.
+The prepared records have frozen fields. Workers treat their nested lookup
+mappings and input tables as read-only. Sampled load arrays, pathway changes,
+AFO ledgers and placement cursors belong to each realization.
 
 Generic distribution validation lives in `domain.statistics_validation`.
 AFO input preparation normalizes fixed values and statistical distributions

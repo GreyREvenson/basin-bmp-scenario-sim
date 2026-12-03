@@ -18,6 +18,7 @@ from basin_bmp_sim.execution.evaluation import evaluate_inventory
 from basin_bmp_sim.science.annual.evaluator import evaluate_annual_inventory
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from reference_backend.inventory_demo import create_evaluator
+from annual_input_fixtures import science_inputs
 from test_inventory_evaluation import config, strategy
 from test_streaming_ensemble import _write, _summary, _counts
 from test_inventory_decisions import objective
@@ -54,10 +55,11 @@ def test_native_annual_attribution(case, tmp_path):
     shared, cfg, _ = _case(case, tmp_path)
     cfg.update(bmp_fail_rate=0.)
     inv = _inventory()
+    prepared = science_inputs(shared)
     def evaluate(i, rng):
-        return evaluate_annual_inventory(cfg, shared, i, rng, logging.getLogger(__name__))
+        return evaluate_annual_inventory(cfg, prepared, i, rng, logging.getLogger(__name__))
     def attributed(i, rng):
-        return evaluate_annual_inventory(cfg, shared, i, rng, logging.getLogger(__name__), attributed_impacts=True)
+        return evaluate_annual_inventory(cfg, prepared, i, rng, logging.getLogger(__name__), attributed_impacts=True)
     evaluate.evaluate_with_impacts = attributed
     metrics = tuple(MetricSpec(f'{p}_export', 'kg/yr', 'outlet', ('O1',), 'annual', True) for p in shared['pollutants'])
     evaluate.metric_specs = metrics
@@ -74,10 +76,11 @@ def test_native_afo_attribution(mode, tmp_path):
     cfg = _config(tmp_path)
     inv = afo_inventory(shared)
     metrics = tuple(MetricSpec(f'{p}_export', 'kg/yr', 'outlet', tuple(shared['outlet_oids']), 'annual', True) for p in shared['pollutants'])
+    prepared = science_inputs(shared)
     def model(i,rng):
-        return evaluate_annual_inventory(cfg, shared, i, rng, logging.getLogger(__name__), feedlot_practice_codes=[340])
+        return evaluate_annual_inventory(cfg, prepared, i, rng, logging.getLogger(__name__), feedlot_practice_codes=[340])
     def attributed(i,rng):
-        return evaluate_annual_inventory(cfg, shared, i, rng, logging.getLogger(__name__), feedlot_practice_codes=[340], attributed_impacts=True)
+        return evaluate_annual_inventory(cfg, prepared, i, rng, logging.getLogger(__name__), feedlot_practice_codes=[340], attributed_impacts=True)
     model.evaluate_with_impacts = attributed
     model.metric_specs = metrics
     row = evaluate_inventory(inv, model, metrics, 42, attributed_impacts=True)

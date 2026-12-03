@@ -1,304 +1,187 @@
-"""Prepared annual watershed scientific and domain inputs.
-
-This module owns the scientific/index lookup construction and the validated
-worker payload. It does not schedule Monte Carlo workers or write outputs.
-The native annual workflow and fixed-inventory evaluator use it.
-"""
+"""Prepare the scientific and hydrologic inputs shared by annual realizations."""
 from __future__ import annotations
-from basin_bmp_sim.bmp_generation.selection import _get_bmp_selection_probs
 
+from copy import deepcopy
+from dataclasses import dataclass, field
 import logging
-from typing import Any, Dict
+from typing import Any, Mapping
 
-import numpy as np
 import pandas as pd
 
-from basin_bmp_sim.science.formulations.registry import validate_formulation_selection
-from basin_bmp_sim.common.logging import log_scope
 from basin_bmp_sim.common.columns import COL_POLLUTANT, COL_PATHWAY
+from basin_bmp_sim.common.logging import log_scope
 from basin_bmp_sim.config.keys import LOAD_MODE_PLET_RUSLE
 from basin_bmp_sim.domain.annual_input_keys import (
-    DATA_PARCELS,
-    DATA_POLLUTANTS,
-    DATA_PARCEL_OUT_MAP,
-    DATA_PARCEL_DOWN_MAP,
-    DATA_PARCEL_P,
-    DATA_OUTLET_LOC,
-    DATA_OUTLET_TARGET,
-    DATA_OUTLET_MEAN,
-    DATA_PATHWAYS,
-    DATA_POLLUTANT_LOAD_RATE_PATHWAY_FRACTIONS,
-    DATA_POLLUTANT_LOAD_RATE_IS_AGGREGATE,
-    DATA_CPS,
-    DATA_BMP_EFFICIENCY,
-    DATA_LOAD_GENERATION,
-    DATA_PLET_INPUTS,
-    DATA_RUSLE_INPUTS,
-    DATA_POLLUTANT_CONCENTRATIONS,
-    DATA_GROUNDWATER_CONCENTRATIONS,
-    DATA_POLLUTANT_LOAD_RATE,
+    DATA_BMP_EFFICIENCY, DATA_CPS, DATA_DELIVERY_RATIOS,
+    DATA_GROUNDWATER_CONCENTRATIONS, DATA_LOAD_GENERATION, DATA_OUTLET_LOC,
+    DATA_OUTLET_MEAN, DATA_OUTLET_TARGET, DATA_PARCEL_DOWN_MAP, DATA_PARCEL_OUT_MAP,
+    DATA_PARCELS, DATA_PATHWAYS, DATA_PLET_INPUTS, DATA_POLLUTANT_CONCENTRATIONS,
+    DATA_POLLUTANT_LOAD_RATE, DATA_POLLUTANT_LOAD_RATE_IS_AGGREGATE,
+    DATA_POLLUTANT_LOAD_RATE_PATHWAY_FRACTIONS, DATA_POLLUTANTS, DATA_RUSLE_INPUTS,
 )
+from basin_bmp_sim.science.formulations.registry import validate_formulation_selection
 
+
+def _upstream_indices(downstream, pid_to_index):
+    upstream = [[] for _ in pid_to_index]
+    for pid, downstream_pid in downstream.items():
+        if pid in pid_to_index and downstream_pid in pid_to_index:
+            upstream[pid_to_index[downstream_pid]].append(pid_to_index[pid])
+    return tuple(tuple(indices) for indices in upstream)
+
+
+def _outlet_values(table, column):
+    if table is None:
+        return {}
+    return {
+        (str(row["oid"]), str(row[COL_POLLUTANT])): float(row[column])
+        for _, row in table.iterrows()
+    }
+
+
+def _delivery_coefficients(table):
+    if table is None:
+        return {}
+    columns = ("sdr_f_to_s", "sdr_s_to_o", "ndr_f_to_s", "ndr_s_to_o")
+    return {
+        (str(row["pid"]), str(row["oid"])): {col: float(row[col]) for col in columns}
+        for _, row in table.iterrows()
+    }
+
+
+def _statistics(row, identifiers):
+    return {key: value for key, value in row.items()
+            if key not in identifiers and not pd.isna(value)}
+
+
+def _efficiency_statistics(table, bmp_cps, pollutant_to_index):
+    result = {code: [None] * len(pollutant_to_index) for code in bmp_cps}
+    for _, row in table.iterrows():
+        values = result[int(row["cps"])]
+        index = pollutant_to_index[str(row[COL_POLLUTANT])]
+        if values[index] is None:
+            values[index] = {}
+        path = str(row[COL_PATHWAY]).strip().lower()
+        values[index][path] = _statistics(row, ("cps", COL_POLLUTANT, COL_PATHWAY))
+    return {code: tuple(values) for code, values in result.items()}
+
+
+def _load_rate_statistics(table, pid_to_index, pollutant_to_index, aggregate, mode):
+    result = [[None] * len(pollutant_to_index) for _ in pid_to_index]
+    if table is None:
+        if mode != LOAD_MODE_PLET_RUSLE:
+            raise ValueError("pollutant_load_rate is required in statistical load-generation mode")
+    else:
+        for _, row in table.iterrows():
+            values = result[pid_to_index[str(row["pid"])]]
+            index = pollutant_to_index[str(row[COL_POLLUTANT])]
+            stats = _statistics(row, ("pid", COL_POLLUTANT, COL_PATHWAY))
+            if aggregate:
+                values[index] = stats
+            else:
+                if values[index] is None:
+                    values[index] = {}
+                path = str(row[COL_PATHWAY]).strip().lower()
+                values[index][path] = stats
+    return tuple(tuple(values) for values in result)
+
+
+@dataclass(frozen=True)
 class PreparedAnnualInputs:
-    """Reusable validated model-input preparation, independent of the driver.
+    """Ordered scientific domain, input tables and lookup values for annual workers.
 
-    Builds validated lookup tables and worker inputs; does not execute scientific realizations.
+    Parcel indices cover the full hydrologic domain. Tables and lookup mappings
+    belong to this prepared snapshot and are read-only by convention. The
+    scientific context owns the RNG, sampled arrays and realization state.
     """
 
-    def __init__(self, cfg: Dict[str, Any], data: Dict[str, Any], logger: logging.Logger) -> None:
-        """Initialize the prepared input state.
+    parcel_ids: tuple[str, ...]
+    pid_to_index: Mapping[str, int]
+    pollutants: tuple[str, ...]
+    parcel_area_ha: tuple[float, ...]
+    parcel_perim_m: tuple[float, ...]
+    parcel_out_oids: tuple[tuple[str, ...], ...]
+    parcel_up_idxs: tuple[tuple[int, ...], ...]
+    outlet_oids: tuple[str, ...]
+    outlet_target_map: Mapping[tuple[str, str], float]
+    outlet_mean_map: Mapping[tuple[str, str], float]
+    delivery_coeffs: Mapping[tuple[str, str], Mapping[str, float]]
+    bmp_efficiency_stats: Mapping[int, tuple[Mapping[str, dict[str, Any]] | None, ...]]
+    pollutant_load_rate_stats: tuple[tuple[Mapping[str, Any] | None, ...], ...]
+    load_generation_mode: str
+    bmp_cps: tuple[int, ...]
+    pathway_names: tuple[str, ...]
+    pollutant_load_rate_pathway_fractions: Mapping[str, float]
+    pollutant_load_rate_is_aggregate: bool
+    load_generation: Mapping[str, Any] = field(default_factory=dict)
+    plet_inputs: pd.DataFrame | None = None
+    rusle_inputs: pd.DataFrame | None = None
+    pollutant_concentrations: pd.DataFrame | None = None
+    groundwater_concentrations: pd.DataFrame | None = None
+    groundwater_loads: bool = False
+    afo_inputs: Mapping[str, Any] | None = None
+    feedlot_bmp_cps: frozenset[int] = frozenset()
 
-        Parameters
-        ----------
-        cfg : dict[str, Any]
-            Annual formulation configuration mapping.
-        data : dict[str, Any]
-            Validated input data bundle.
-        logger : logging.Logger
-            Logger used for model-level messages.
-
-        Returns
-        -------
-        None
-
-        Raises
-        ------
-        ValueError
-            If configured pathway fractions are invalid.
-        """
+    @classmethod
+    def from_loaded(cls, cfg: Mapping[str, Any], data: Mapping[str, Any],
+                    logger: logging.Logger) -> PreparedAnnualInputs:
+        """Prepare validated annual data for native runs or fixed-inventory evaluation."""
         if cfg.get("simulation") is not None:
-            # Direct Python callers receive the same fail-fast formulation check.
             selection_cfg = dict(cfg)
             generation = dict(selection_cfg.get("load_generation") or {})
-            generation.setdefault("mode", (data.get("load_generation") or {}).get(
+            generation.setdefault("mode", (data.get(DATA_LOAD_GENERATION) or {}).get(
                 "mode", data.get("load_generation_mode", "statistical")))
             selection_cfg["load_generation"] = generation
             validate_formulation_selection(selection_cfg)
-        self.cfg = cfg
-        self.data = data
-        self.logger = logger
 
-        # Pathway definitions and aggregate-load-rate fractions are validated in
-        # configuration loading because statistical mode may use arbitrary pathway names.
-
-        self._prepare_lookup_tables()
-
-    def _prepare_lookup_tables(self) -> None:
-        """Build lookup tables used during annual realization execution.
-
-        The method derives parcel indices, outlet mappings, selection
-        probabilities, BMP effectiveness structures, and load-generation
-        configuration values from the validated input data.
-
-        Returns
-        -------
-        None
-
-        Raises
-        ------
-        ValueError
-            If parcel IDs are duplicated or required input tables are missing.
-        """
-        with log_scope(label="prepare_lookup_tables", logger=self.logger):
-            parcels = self.data[DATA_PARCELS]
-            self.parcel_ids = parcels["pid"].astype(str).tolist()
-            if len(set(self.parcel_ids)) != len(self.parcel_ids):
-                pid_series = pd.Series(self.parcel_ids)
-                dup_pids = sorted(pid_series[pid_series.duplicated()].unique().tolist())
-                raise ValueError(f"Duplicate parcel IDs found in loaded parcels: {dup_pids}")
-            self.pid_to_index = {pid: idx for idx, pid in enumerate(self.parcel_ids)}
-            self.pollutants = list(self.data[DATA_POLLUTANTS])
-            self.pollutant_to_index = {p: i for i, p in enumerate(self.pollutants)}
-            self.parcel_area_ha = parcels["area_ha"].astype(float).tolist()
-            self.parcel_perim_m = parcels["perim_m"].astype(float).tolist()
-
-            # Parcel outlet and up-gradient mappings
-            po_map = self.data[DATA_PARCEL_OUT_MAP]
-            self.parcel_out_oids = [[str(x) for x in po_map[pid]] for pid in self.parcel_ids]
-            pd_map = self.data[DATA_PARCEL_DOWN_MAP]
-            # parcel_down stores source -> at most one downstream parcel.
-            # Reverse these edges in memory to support upstream wetland traversal.
-            self.upstream_by_pid = {pid: [] for pid in self.parcel_ids}
-            for pid, downstream_pid in pd_map.items():
-                if (
-                    downstream_pid is not None
-                    and pid in self.pid_to_index
-                    and downstream_pid in self.upstream_by_pid
-                ):
-                    self.upstream_by_pid[downstream_pid].append(pid)
-            self.parcel_up_idxs = [
-                [self.pid_to_index[u] for u in self.upstream_by_pid[pid]]
-                for pid in self.parcel_ids
-            ]
-
-            # Parcel selection probabilities
-            sel = self.data[DATA_PARCEL_P]
-            self.parcel_selection_ids = [] if sel is None else sel["pid"].astype(str).tolist()
-            self.parcel_selection_probs = (np.empty(0, dtype=float) if sel is None
-                                           else sel["probability"].astype(float).values)
-            self.selection_source_idxs = [self.pid_to_index[pid] for pid in self.parcel_selection_ids]
-            # parcel selection weights define only the BMP-placement universe.  Hydrologic
-            # state remains indexed to every modeled parcel so upstream parcels
-            # continue to contribute loads to downstream structural practices
-            # even when those upstream parcels are not themselves BMP-eligible.
-
-            # Outlet IDs and optional targets/means
-            self.outlet_oids = list(self.data[DATA_OUTLET_LOC]["oid"].astype(str).tolist())
-            self.outlet_target_map = {}
-            if self.data.get(DATA_OUTLET_TARGET) is not None:
-                for _, r in self.data[DATA_OUTLET_TARGET].iterrows():
-                    self.outlet_target_map[(str(r["oid"]), str(r[COL_POLLUTANT]))] = float(r["target"])
-            self.outlet_mean_map = {}
-            if self.data.get(DATA_OUTLET_MEAN) is not None:
-                for _, r in self.data[DATA_OUTLET_MEAN].iterrows():
-                    self.outlet_mean_map[(str(r["oid"]), str(r[COL_POLLUTANT]))] = float(r["mean"])
-
-            # Delivery coeffs
-            self.delivery_coeffs = {}
-            if self.data.get("delivery_ratios") is not None:
-                for _, r in self.data["delivery_ratios"].iterrows():
-                    self.delivery_coeffs[(str(r["pid"]), str(r["oid"]))] = dict(
-                        sdr_f_to_s=float(r["sdr_f_to_s"]),
-                        sdr_s_to_o=float(r["sdr_s_to_o"]),
-                        ndr_f_to_s=float(r["ndr_f_to_s"]),
-                        ndr_s_to_o=float(r["ndr_s_to_o"]),
-                    )
-
-            # Active pathways are mode-specific and were validated during input loading.
-            self.pathway_names = list(self.data.get(DATA_PATHWAYS) or ["surface"])
-            self.pollutant_load_rate_pathway_fractions = dict(
-                self.data.get(DATA_POLLUTANT_LOAD_RATE_PATHWAY_FRACTIONS) or {}
+        with log_scope(label="prepare_lookup_tables", logger=logger):
+            parcels = data[DATA_PARCELS]
+            ids = parcels["pid"].astype(str)
+            if ids.duplicated().any():
+                duplicates = sorted(ids[ids.duplicated()].unique().tolist())
+                raise ValueError(f"Duplicate parcel IDs found in loaded parcels: {duplicates}")
+            parcel_ids = tuple(ids)
+            pid_to_index = {pid: i for i, pid in enumerate(parcel_ids)}
+            pollutants = tuple(data[DATA_POLLUTANTS])
+            pollutant_to_index = {pol: i for i, pol in enumerate(pollutants)}
+            bmp_cps = tuple(sorted(int(code) for code in data[DATA_CPS]))
+            generation = deepcopy(dict(data.get(DATA_LOAD_GENERATION) or {}))
+            mode = str(generation["mode"]).strip().lower()
+            aggregate = bool(data[DATA_POLLUTANT_LOAD_RATE_IS_AGGREGATE])
+            routes = data[DATA_PARCEL_OUT_MAP]
+            afo = data.get("afo_inputs")
+            prepared = cls(
+                parcel_ids=parcel_ids, pid_to_index=pid_to_index, pollutants=pollutants,
+                parcel_area_ha=tuple(parcels["area_ha"].astype(float)),
+                parcel_perim_m=tuple(parcels["perim_m"].astype(float)),
+                parcel_out_oids=tuple(tuple(map(str, routes[pid])) for pid in parcel_ids),
+                parcel_up_idxs=_upstream_indices(data[DATA_PARCEL_DOWN_MAP], pid_to_index),
+                outlet_oids=tuple(data[DATA_OUTLET_LOC]["oid"].astype(str)),
+                outlet_target_map=_outlet_values(data.get(DATA_OUTLET_TARGET), "target"),
+                outlet_mean_map=_outlet_values(data.get(DATA_OUTLET_MEAN), "mean"),
+                delivery_coeffs=_delivery_coefficients(data.get(DATA_DELIVERY_RATIOS)),
+                bmp_cps=bmp_cps,
+                bmp_efficiency_stats=_efficiency_statistics(
+                    data[DATA_BMP_EFFICIENCY], bmp_cps, pollutant_to_index),
+                pollutant_load_rate_stats=_load_rate_statistics(
+                    data.get(DATA_POLLUTANT_LOAD_RATE), pid_to_index, pollutant_to_index,
+                    aggregate, mode),
+                pathway_names=tuple(data.get(DATA_PATHWAYS) or ("surface",)),
+                pollutant_load_rate_pathway_fractions=dict(
+                    data.get(DATA_POLLUTANT_LOAD_RATE_PATHWAY_FRACTIONS) or {}),
+                pollutant_load_rate_is_aggregate=aggregate,
+                load_generation=generation, load_generation_mode=mode,
+                plet_inputs=deepcopy(data.get(DATA_PLET_INPUTS)),
+                rusle_inputs=deepcopy(data.get(DATA_RUSLE_INPUTS)),
+                pollutant_concentrations=deepcopy(data.get(DATA_POLLUTANT_CONCENTRATIONS)),
+                groundwater_concentrations=deepcopy(data.get(DATA_GROUNDWATER_CONCENTRATIONS)),
+                groundwater_loads=mode == LOAD_MODE_PLET_RUSLE,
+                afo_inputs=(None if afo is None else
+                            deepcopy({k: v for k, v in afo.items() if k != "feedlot_cost_dimensions"})),
+                feedlot_bmp_cps=frozenset(map(int, data.get("feedlot_bmp_cps") or ())),
             )
-            self.pollutant_load_rate_is_aggregate = bool(
-                self.data[DATA_POLLUTANT_LOAD_RATE_IS_AGGREGATE]
+            logger.verbose(
+                f"Prepared lookup tables: parcels={len(parcel_ids)}, "
+                f"pollutants={len(pollutants)}, bmp_types={len(bmp_cps)}"
             )
-
-            # Efficiency stats by CPS x pollutant x active pathway.
-            self.bmp_cps = sorted(int(c) for c in self.data[DATA_CPS])
-            self.bmp_efficiency_stats = {int(c): [None] * len(self.pollutants) for c in self.bmp_cps}
-            eff = self.data[DATA_BMP_EFFICIENCY]
-            for _, row in eff.iterrows():
-                cps_key = int(row["cps"])
-                pol_key = self.pollutant_to_index[str(row[COL_POLLUTANT])]
-                path = str(row[COL_PATHWAY]).strip().lower()
-                stats = {
-                    k: row[k]
-                    for k in row.index
-                    if k not in ("cps", COL_POLLUTANT, COL_PATHWAY) and not pd.isna(row[k])
-                }
-                entry = self.bmp_efficiency_stats[cps_key][pol_key]
-                if entry is None:
-                    entry = {}
-                    self.bmp_efficiency_stats[cps_key][pol_key] = entry
-                entry[path] = stats  # type: ignore[index]
-
-            # Load-generation mode and optional PLET/RUSLE inputs
-            self.load_generation = dict(self.data.get(DATA_LOAD_GENERATION) or {})
-            self.load_generation_mode = str(
-                self.load_generation["mode"]
-            ).strip().lower()
-            self.plet_inputs = self.data.get(DATA_PLET_INPUTS)
-            self.rusle_inputs = self.data.get(DATA_RUSLE_INPUTS)
-            self.pollutant_concentrations = self.data.get(DATA_POLLUTANT_CONCENTRATIONS)
-            self.groundwater_concentrations = self.data.get(DATA_GROUNDWATER_CONCENTRATIONS)
-            self.groundwater_loads = self.load_generation_mode == LOAD_MODE_PLET_RUSLE
-            self.afo_inputs = self.data.get("afo_inputs")
-            self.feedlot_bmp_cps = set(int(c) for c in (self.data.get("feedlot_bmp_cps") or []))
-
-            # Statistical mode supports either explicit pathway-specific load rates
-            # distributions or one aggregate_load_rate distribution split by validated
-            # user-defined pathway fractions.
-            self.pollutant_load_rate_stats = [[None] * len(self.pollutants) for _ in range(len(self.parcel_ids))]
-            pollutant_load_rate_table = self.data.get(DATA_POLLUTANT_LOAD_RATE)
-            if pollutant_load_rate_table is not None:
-                for _, row in pollutant_load_rate_table.iterrows():
-                    i = self.pid_to_index[str(row["pid"])]
-                    j = self.pollutant_to_index[str(row[COL_POLLUTANT])]
-                    stats = {
-                        k: row[k]
-                        for k in row.index
-                        if k not in ("pid", COL_POLLUTANT, COL_PATHWAY) and not pd.isna(row[k])
-                    }
-                    if self.pollutant_load_rate_is_aggregate:
-                        self.pollutant_load_rate_stats[i][j] = stats
-                    else:
-                        path = str(row[COL_PATHWAY]).strip().lower()
-                        entry = self.pollutant_load_rate_stats[i][j]
-                        if entry is None:
-                            entry = {}
-                            self.pollutant_load_rate_stats[i][j] = entry
-                        entry[path] = stats  # type: ignore[index]
-            elif self.load_generation_mode != LOAD_MODE_PLET_RUSLE:
-                raise ValueError("pollutant_load_rate is required in statistical load-generation mode")
-
-
-            # BMP selection probabilities (possibly via costs or explicit table)
-            if sel is None:
-                # Fixed inventories supply every choice; no probability table exists.
-                self.bmp_selection_probs = np.empty(0, dtype=float)
-            else:
-                bmp_probs = _get_bmp_selection_probs(self)
-                self.bmp_cps = bmp_probs["cps"].astype(int).tolist()
-                self.bmp_selection_probs = bmp_probs["probability"].astype(float).to_numpy()
-
-            # One-line summary (now VERBOSE)
-            self.logger.verbose(
-                f"Prepared lookup tables: parcels={len(self.parcel_ids)}, "
-                f"pollutants={len(self.pollutants)}, bmp_types={len(self.bmp_cps)}"
-            )
-
-    def _shared_payload(self) -> Dict[str, Any]:
-        """Package shared data for worker processes.
-
-        Returns
-        -------
-        dict[str, Any]
-            Serializable data bundle containing the model state needed by
-            worker processes.
-        """
-        pollutant_load_rate_stats = self.pollutant_load_rate_stats
-        pollutant_load_rate_pathway_fractions = dict(self.pollutant_load_rate_pathway_fractions or {})
-        pollutant_load_rate_is_aggregate = bool(self.pollutant_load_rate_is_aggregate)
-
-        return dict(
-            data=self.data,
-            # Full hydrologic parcel universe.  Scenario load arrays, routing,
-            # and upstream relationships use these indices.
-            parcel_ids=self.parcel_ids,
-            pid_to_index=self.pid_to_index,
-            pollutants=self.pollutants,
-            parcel_area_ha=np.asarray(self.parcel_area_ha, dtype=float),
-            parcel_perim_m=np.asarray(self.parcel_perim_m, dtype=float),
-            parcel_out_oids=self.parcel_out_oids,
-            parcel_up_idxs=self.parcel_up_idxs,
-            # BMP placement remains restricted to the parcel-selection universe.  The
-            # selection position is translated to a full parcel index through
-            # selection_source_idxs inside the scenario loop.
-            parcel_selection_ids=self.parcel_selection_ids,
-            parcel_selection_probs=np.asarray(self.parcel_selection_probs, dtype=float),
-            selection_source_idxs=np.asarray(self.selection_source_idxs, dtype=int),
-            outlet_oids=self.outlet_oids,
-            outlet_target_map=self.outlet_target_map,
-            outlet_mean_map=self.outlet_mean_map,
-            delivery_coeffs=self.delivery_coeffs,
-            bmp_efficiency_stats=self.bmp_efficiency_stats,
-            pollutant_load_rate_stats=pollutant_load_rate_stats,
-            load_generation=self.load_generation,
-            load_generation_mode=self.load_generation_mode,
-            plet_inputs=self.plet_inputs,
-            rusle_inputs=self.rusle_inputs,
-            pollutant_concentrations=self.pollutant_concentrations,
-            groundwater_concentrations=self.groundwater_concentrations,
-            pathway_names=self.pathway_names,
-            pollutant_load_rate_pathway_fractions=pollutant_load_rate_pathway_fractions,
-            pollutant_load_rate_is_aggregate=pollutant_load_rate_is_aggregate,
-            groundwater_loads=self.groundwater_loads,
-            # AFO support is optional.  Some lightweight Model objects (including
-            # hydrologic-universe test fixtures) are constructed with __new__ and
-            # intentionally omit optional attributes.  Match AnnualScientificContext's
-            # defaults instead of requiring an AFO input when none is configured.
-            afo_inputs=getattr(self, "afo_inputs", None),
-            feedlot_bmp_cps=set(getattr(self, "feedlot_bmp_cps", None) or ()),
-            bmp_cps=self.bmp_cps,
-            bmp_selection_probs=self.bmp_selection_probs,
-        )
+            return prepared

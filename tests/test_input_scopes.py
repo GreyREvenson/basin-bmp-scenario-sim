@@ -25,6 +25,7 @@ from basin_bmp_sim.config.scopes import (
 )
 from basin_bmp_sim.config.validation.configuration import validate_config
 from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner
+from basin_bmp_sim.bmp_generation.annual_inputs import PreparedPlacementInputs
 from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
 from basin_bmp_sim.science.formulations.plet_rusle.sampling import _sample_parameter_table, _sample_plet_hydrology
 from utils.create_parcel_huc import write_parcel_huc
@@ -535,5 +536,7 @@ def test_explicit_bmp_selection_is_loaded_before_preparation(inputs):
     data = input_config.load_and_validate_all(cfg, Logger())
     assert data["bmp_selection_table"].to_dict("records") == [{"cps": 340, "probability": 1.0}]
     selection.unlink()
-    prepared = PreparedAnnualInputs(cfg, data, logging.getLogger("test.preloaded_selection"))
-    np.testing.assert_array_equal(prepared.bmp_selection_probs, [1.0])
+    logger = logging.getLogger("test.preloaded_selection")
+    science = PreparedAnnualInputs.from_loaded(cfg, data, logger)
+    placement = PreparedPlacementInputs.from_loaded(cfg, data, science.pid_to_index, logger)
+    np.testing.assert_array_equal(placement.bmp_selection_probs, [1.0])

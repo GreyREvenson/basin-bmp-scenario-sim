@@ -194,8 +194,7 @@ def test_scenario_bmp_record_uses_feedlot_cost_area_not_host_parcel(inputs, tmp_
     """End-to-end placement calculation without requiring a Parquet engine."""
     import logging
     from pathlib import Path
-    from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
-    from basin_bmp_sim.execution.annual.runner import _run_one_scenario
+    from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner, _run_one_scenario
     import basin_bmp_sim.execution.annual.runner as model_module
 
     cfg, paths, parcels, _ = inputs
@@ -213,14 +212,14 @@ def test_scenario_bmp_record_uses_feedlot_cost_area_not_host_parcel(inputs, tmp_
                   {'cps': 340, 'cost_component':'mobilization', 'unit':'usd/project', 'value':100}]).to_csv(path,index=False)
     cfg['bmp_cost'] = str(path)
     data = load_and_validate_all(cfg, Logger())
-    model = PreparedAnnualInputs(cfg, data, logging.getLogger('feedlot.cost.integration'))
+    runner = AnnualEnsembleRunner(cfg, data, logging.getLogger('feedlot.cost.integration'))
     written = {}
 
     def record(df, path, *, logger):
         written[path.parent.name] = df.copy()
 
     monkeypatch.setattr(model_module, '_write_parquet_atomic', record)
-    _run_one_scenario(model._shared_payload(), cfg, 0, 7, tmp_path/'output')
+    _run_one_scenario(runner.prepared, cfg, 0, 7, tmp_path/'output')
     records = written['bmps']
     assert len(records) == 1
     assert int(records.iloc[0]['cps']) == 340

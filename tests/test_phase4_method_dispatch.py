@@ -21,6 +21,7 @@ from basin_bmp_sim.science.annual.realization import AnnualModelRealization
 from basin_bmp_sim.science.annual.context import AnnualScientificContext
 from basin_bmp_sim.execution.annual.generation import AnnualPlacementGenerator
 from basin_bmp_sim.execution.annual.context import AnnualPlacementContext
+from annual_input_fixtures import native_inputs, science_inputs
 from test_phase2_scenario_generation import _case, _capture
 
 
@@ -58,7 +59,7 @@ def test_runoff_and_nutrient_registry_dispatch_actually_executed(tmp_path, monke
             PROCESS_IMPLEMENTATIONS[family], identifier,
             ProcessImplementation(family, identifier, wrapper),
         )
-    ctx = AnnualScientificContext(cfg, base, logging.getLogger("phase4.process"), seed)
+    ctx = AnnualScientificContext(cfg, science_inputs(base), logging.getLogger("phase4.process"), seed)
     scientific = AnnualModelRealization.initialize(ctx, ctx.logger)
     assert scientific.method_plan.formulation.identifier == "plet_rusle_annual_v1"
     assert calls["runoff"] > 0
@@ -104,8 +105,9 @@ def test_bmp_response_registry_dispatch_used_by_realization(tmp_path, monkeypatc
     # Limit the choices to an in-field BMP for the injected dispatch check.
     base["bmp_cps"] = [340]
     base["bmp_selection_probs"] = [1.0]
-    ctx = AnnualScientificContext(cfg, base, logging.getLogger("phase4.bmp"), seed)
-    generation = AnnualPlacementContext(ctx, seed)
+    inputs = native_inputs(base)
+    ctx = AnnualScientificContext(cfg, inputs.science, logging.getLogger("phase4.bmp"), seed)
+    generation = AnnualPlacementContext(cfg, inputs.science, inputs.placement, ctx.logger, seed)
     generation.rng = ctx.rng
     scientific = AnnualModelRealization.initialize(ctx, ctx.logger)
     generator = AnnualPlacementGenerator(generation, cfg)

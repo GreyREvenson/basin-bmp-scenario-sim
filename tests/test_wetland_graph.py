@@ -20,8 +20,8 @@ from test_hydrologic_parcel_universe import _model_with_nonselectable_upstream_p
 
 def _wetland_run(model, *, wet_area=1.0, catchment_ratio=2.0):
     ctx = AnnualScientificContext(
-        model.cfg,
-        model._shared_payload(),
+        {},
+        model,
         logging.getLogger("wetland.graph.test"),
         seed=123,
     )
@@ -40,8 +40,7 @@ def _wetland_run(model, *, wet_area=1.0, catchment_ratio=2.0):
 
 def test_three_parcel_chain_reaches_indirectly_upstream_parcel():
     # A -> B -> C (wetland). A is two graph edges from C, not directly adjacent.
-    model = _model_with_nonselectable_upstream_parcels()
-    model.parcel_up_idxs = [[], [0], [1]]
+    model = _model_with_nonselectable_upstream_parcels(downstream={"A": "B", "B": "C", "C": None})
     loads, record, outputs = _wetland_run(model)
     assert record[OUTPUT_IMPACTED_PIDS] == "C,B,A"
     np.testing.assert_allclose(loads[:, 0], [5., 5., 5.])
@@ -50,8 +49,7 @@ def test_three_parcel_chain_reaches_indirectly_upstream_parcel():
 
 
 def test_wetland_partial_last_indirect_upstream_parcel():
-    model = _model_with_nonselectable_upstream_parcels()
-    model.parcel_up_idxs = [[], [0], [1]]
+    model = _model_with_nonselectable_upstream_parcels(downstream={"A": "B", "B": "C", "C": None})
     loads, record, outputs = _wetland_run(model, wet_area=1, catchment_ratio=1.5)
     assert record[OUTPUT_IMPACTED_PIDS] == "C,B,A"
     assert record[OUTPUT_CATCHMENT_RATIO] == pytest.approx(1.5)
@@ -61,8 +59,7 @@ def test_wetland_partial_last_indirect_upstream_parcel():
 
 
 def test_wetland_shortage_uses_all_upstream_network_and_updates_ratio():
-    model = _model_with_nonselectable_upstream_parcels()
-    model.parcel_up_idxs = [[], [0], [1]]
+    model = _model_with_nonselectable_upstream_parcels(downstream={"A": "B", "B": "C", "C": None})
     loads, record, outputs = _wetland_run(model, wet_area=1., catchment_ratio=100.)
     assert record[OUTPUT_IMPACTED_PIDS] == "C,B,A"
     assert record[OUTPUT_CATCHMENT_RATIO] == pytest.approx(2.)
@@ -71,9 +68,9 @@ def test_wetland_shortage_uses_all_upstream_network_and_updates_ratio():
 
 
 def test_stochastic_wetland_needs_no_upstream_when_host_area_covers_target():
-    model = _model_with_nonselectable_upstream_parcels()
-    model.parcel_up_idxs = [[], [0], [1]]
-    model.parcel_area_ha[2] = 5.0
+    model = _model_with_nonselectable_upstream_parcels(
+        downstream={"A": "B", "B": "C", "C": None}, host_area=5.,
+    )
     loads, record, outputs = _wetland_run(model, wet_area=1., catchment_ratio=2.)
     # Although the graph contains upstream parcels, the host alone supplies
     # 3 ha of treatment capacity, so neither B nor A may be marked impacted.
@@ -84,8 +81,7 @@ def test_stochastic_wetland_needs_no_upstream_when_host_area_covers_target():
 
 
 def test_tied_direct_upstream_parcels_ordered_by_pid_not_input_order():
-    model = _model_with_nonselectable_upstream_parcels()
-    model.parcel_up_idxs = [[], [], [1, 0]]
+    model = _model_with_nonselectable_upstream_parcels(downstream={"B": "C", "A": "C", "C": None})
     _, record, _ = _wetland_run(model)
     assert record[OUTPUT_IMPACTED_PIDS] == "C,A,B"
 

@@ -173,14 +173,12 @@ remain unchanged. See [annual execution](bundled_models/annual_execution.md).
 
 ## Remaining boundaries and extension work
 
-The current architecture separates execution mechanics from scientific
-contracts, but the annual scientific implementation still uses a shared prepared
-mapping and a context carrying mutable pathway/AFO state. The prepared payload
-also retains selection-related fields, which are empty in fixed-inventory
-preparation. It is not yet a fully typed, immutable separation of all scientific
-and physical inputs. Some PLET preparation helpers remain at the `science`
-package root. Their further organization can be changed independently of the
-scientific equations.
+The annual evaluator prepares its full parcel domain and scientific lookup tables
+once per parameter set. The native runner prepares parcel-selection weights,
+practice probabilities and costs separately. Scientific kernels still carry
+mutable pathway and AFO state on each realization’s context. See the
+[bundled model architecture](bundled_models/framework_architecture.md#native-state-and-execution-order)
+for input ownership and draw order.
 
 Physical generation supports the declared design families and feature records;
 it does not expose arbitrary design plugins through YAML. A formulation

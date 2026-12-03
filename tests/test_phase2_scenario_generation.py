@@ -6,6 +6,7 @@ multi-practice responses, statistical mode and mass-based AFO recovery.
 """
 from __future__ import annotations
 
+from basin_bmp_sim.execution.annual.context import AnnualPlacementContext
 import json
 import math
 from copy import deepcopy
@@ -18,6 +19,7 @@ import pytest
 
 import basin_bmp_sim.execution.annual.runner as model
 from basin_bmp_sim.outputs.annual_replay import AnnualReplayRecord
+from annual_input_fixtures import native_inputs
 from test_architecture_result_equivalence import _compare_values
 from test_plet_end_to_end_regression import _shared_payload, _single_mass_afo_payload, _config
 
@@ -97,7 +99,7 @@ def _capture(monkeypatch, output: Path, case: str, scenario: AnnualReplayRecord 
     with monkeypatch.context() as scope:
         scope.setattr(model, "_write_parquet_atomic", record)
         trajectory = model._run_one_scenario(
-            payload, cfg, 0, seed, output, scenario_definition=scenario
+            native_inputs(payload), cfg, 0, seed, output, scenario_definition=scenario
         )
     results = {
         "tables": written,
@@ -118,7 +120,6 @@ def test_phase2_matches_unmodified_branch_and_replays(case, tmp_path, monkeypatc
 
     # Replay must not redraw selection, design, efficiency/failure or cost.
     from basin_bmp_sim.execution.annual import generation as generator_module
-    from basin_bmp_sim.execution.annual.context import AnnualPlacementContext
     with monkeypatch.context() as scope:
         scope.setattr(generator_module.AnnualPlacementGenerator, "next_placement",
                       lambda *args: (_ for _ in ()).throw(AssertionError("resampled placement")))
@@ -135,10 +136,10 @@ def test_phase2_matches_unmodified_branch_and_replays(case, tmp_path, monkeypatc
 
 def test_replay_rejects_wrong_seed_and_domain(tmp_path, monkeypatch):
     _, realization = _capture(monkeypatch, tmp_path / "generated", "mixed_budget")
-    from basin_bmp_sim.science.annual.context import AnnualScientificContext
     import logging
     payload, cfg, seed = _case("mixed_budget", tmp_path / "another")
-    ctx = AnnualScientificContext(cfg, payload, logging.getLogger("replay_test"), seed)
+    inputs = native_inputs(payload)
+    ctx = AnnualPlacementContext(cfg, inputs.science, inputs.placement, logging.getLogger("replay_test"), seed)
     from basin_bmp_sim.execution.annual.generation import AnnualPlacementGenerator
     wrong_seed = replace(realization, seed=42)
     with pytest.raises(ValueError, match="ID/seed"):
@@ -153,15 +154,13 @@ def test_replay_rejects_wrong_seed_and_domain(tmp_path, monkeypatch):
 def test_replay_completion_requires_the_pending_response(tmp_path):
     """A saved response cannot be skipped, replaced or completed with new gains."""
     import logging
-    from basin_bmp_sim.execution.annual.context import AnnualPlacementContext
     from basin_bmp_sim.execution.annual.generation import AnnualPlacementGenerator
-    from basin_bmp_sim.science.annual.context import AnnualScientificContext
     from basin_bmp_sim.science.bmp_response.records import BMPResponseInputs
 
     saved = AnnualReplayRecord.load(Path(__file__).parent / "golden/coupled_replay_v1.json")
     payload, cfg, seed = _case("mixed_budget", tmp_path)
-    scientific = AnnualScientificContext(cfg, payload, logging.getLogger("replay_boundary"), seed)
-    ctx = AnnualPlacementContext(scientific, seed)
+    inputs = native_inputs(payload)
+    ctx = AnnualPlacementContext(cfg, inputs.science, inputs.placement, logging.getLogger("replay_boundary"), seed)
     generator = AnnualPlacementGenerator(ctx, cfg, replay=saved)
     generator.validate_replay(ctx, 1, seed)
     initial_rng = deepcopy(ctx.rng.bit_generator.state)

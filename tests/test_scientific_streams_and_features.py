@@ -10,6 +10,7 @@ from basin_bmp_sim.domain.inventory import validate_inventory
 from basin_bmp_sim.science.annual import evaluator as adapter
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from basin_bmp_sim.science.random_streams import scientific_stream, animal_rows
+from annual_input_fixtures import science_inputs
 from test_annual_inventory_evaluator import _inventory
 from test_phase2_scenario_generation import _case
 from test_independent_afo_evaluation import _payload
@@ -100,7 +101,7 @@ def test_native_feature_targets_configured_feedlot(mode, tmp_path):
                              'area_ha': .2, 'eligible_cps': [340]}]
     inventory = BMPStrategy(strategy).generate(1, 4)
     before = deepcopy(inventory)
-    result = adapter.evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(99), LOGGER,
+    result = adapter.evaluate_annual_inventory(cfg, science_inputs(shared), inventory, np.random.default_rng(99), LOGGER,
                                                feedlot_practice_codes=[340])
     assert inventory == before
     assert inventory['total_cost_usd'] == 200.
@@ -114,13 +115,13 @@ def test_native_feature_targets_configured_feedlot(mode, tmp_path):
             p['design']['metadata'][field] = value
             p['design']['cost_quantity_ha'] = value
         with pytest.raises(ValueError, match=error):
-            adapter.evaluate_annual_inventory(cfg, shared, bad, np.random.default_rng(99), LOGGER,
+            adapter.evaluate_annual_inventory(cfg, science_inputs(shared), bad, np.random.default_rng(99), LOGGER,
                                                feedlot_practice_codes=[340])
     ambiguous = deepcopy(shared)
     other = dict(ambiguous['afo_inputs']['operations'][0], afo_id='other')
     ambiguous['afo_inputs']['operations'].append(other)
     with pytest.raises(ValueError, match='exactly one AFO'):
-        adapter.evaluate_annual_inventory(cfg, ambiguous, inventory, np.random.default_rng(99), LOGGER,
+        adapter.evaluate_annual_inventory(cfg, science_inputs(ambiguous), inventory, np.random.default_rng(99), LOGGER,
                                            feedlot_practice_codes=[340])
 
 
@@ -151,7 +152,7 @@ def test_per_bmp_draws_stable_when_inventory_order_changes(tmp_path, monkeypatch
     snapshots = []
     for inv in (a, b, c):
         seen.clear()
-        result = adapter.evaluate_annual_inventory(cfg, shared, inv, np.random.default_rng(55), LOGGER)
+        result = adapter.evaluate_annual_inventory(cfg, science_inputs(shared), inv, np.random.default_rng(55), LOGGER)
         snapshots.append((dict(seen), result['TN_export']['O1']['baseline']))
     assert snapshots[0] == snapshots[1]
     assert snapshots[0][0][340] == snapshots[2][0][340]

@@ -69,17 +69,17 @@ def inventories(tmp_path_factory):
 @pytest.mark.parametrize('name,afo,concentration', CASES, ids=[f'{name}-{"feedlot" if afo else "field"}{"-concentration" if concentration else ""}' for name, afo, concentration in CASES])
 def test_fixed_inventory_on_full_watershed(name, afo, concentration, inventories):
     cfg = _config(name, concentration)
-    shared = PreparedAnnualInputs(cfg, load_and_validate_all(cfg, LOGGER), LOGGER)._shared_payload()
-    assert len(shared['parcel_ids']) > 1000
+    science = PreparedAnnualInputs.from_loaded(cfg, load_and_validate_all(cfg, LOGGER, include_strategy=False), LOGGER)
+    assert len(science.parcel_ids) > 1000
     inventory = inventories[afo]
     assert inventory['bmp_count'] == (2 if afo else 20)
     result = evaluate_annual_inventory(
-        cfg, shared, inventory, np.random.default_rng(1234), LOGGER,
+        cfg, science, inventory, np.random.default_rng(1234), LOGGER,
         feedlot_practice_codes=[313],
     )
-    assert set(result) == {f'{p}_export' for p in shared['pollutants']}
+    assert set(result) == {f'{p}_export' for p in science.pollutants}
     for locations in result.values():
-        assert set(locations) == set(map(str, shared['outlet_oids']))
+        assert set(locations) == set(map(str, science.outlet_oids))
         for row in locations.values():
             assert all(math.isfinite(v) and v >= 0 for v in row.values())
     assert any(row['baseline'] > 0 for locations in result.values() for row in locations.values())

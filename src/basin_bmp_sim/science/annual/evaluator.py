@@ -95,11 +95,11 @@ def _outlet_loads(ctx, rates):
     return delivered
 
 
-def evaluate_annual_inventory(cfg, shared, inventory, rng, logger, *, feedlot_practice_codes=None, attributed_impacts=False):
+def evaluate_annual_inventory(cfg, prepared: PreparedAnnualInputs, inventory, rng, logger, *, feedlot_practice_codes=None, attributed_impacts=False):
     """Evaluate one fixed inventory with a newly initialized scientific context."""
     validate_inventory(inventory)
     # Prepared data are read-only; mutable realization arrays belong to ctx.
-    ctx = AnnualScientificContext(deepcopy(cfg), shared, logger, seed=0)
+    ctx = AnnualScientificContext(deepcopy(cfg), prepared, logger, seed=0)
     if "landscape_sha256" in inventory and inventory["landscape_sha256"] != fingerprint_upstream(
             ctx.parcel_ids, ctx.parcel_area_ha, ctx.parcel_perim_m, ctx.parcel_up_idxs):
         raise ValueError("Inventory landscape fingerprint does not match the annual model")
@@ -166,23 +166,24 @@ def create_evaluator(parameters, input_files):
     _validate_feedlot_practices(cfg.get('feedlot_bmp_cps') or [], feedlot_codes,
                                 cfg.get('animal_operations'))
     logger = logging.getLogger('basin_bmp.inventory.annual')
-    prepared = PreparedAnnualInputs(cfg, load_and_validate_all(cfg, logger, include_strategy=False), logger)
-    shared = prepared._shared_payload()
+    prepared = PreparedAnnualInputs.from_loaded(
+        cfg, load_and_validate_all(cfg, logger, include_strategy=False), logger,
+    )
 
     def evaluate(inventory, rng):
-        return evaluate_annual_inventory(cfg, shared, inventory, rng, logger,
+        return evaluate_annual_inventory(cfg, prepared, inventory, rng, logger,
                                          feedlot_practice_codes=feedlot_codes)
 
     def evaluate_with_impacts(inventory, rng):
-        return evaluate_annual_inventory(cfg, shared, inventory, rng, logger,
+        return evaluate_annual_inventory(cfg, prepared, inventory, rng, logger,
                                          feedlot_practice_codes=feedlot_codes, attributed_impacts=True)
 
     evaluate.evaluate_with_impacts = evaluate_with_impacts
     evaluate.rng_policy = POLICY
     evaluate.metric_specs = [
         {"name": f"{p}_export", "unit": "kg/yr", "spatial_support": "outlet",
-         "location_ids": list(map(str, shared["outlet_oids"])), "temporal_support": "annual",
+         "location_ids": list(prepared.outlet_oids), "temporal_support": "annual",
          "paired_baseline": True}
-        for p in shared["pollutants"]
+        for p in prepared.pollutants
     ]
     return evaluate
