@@ -6,12 +6,13 @@ from contextlib import closing
 
 import numpy as np
 import pytest
+from basin_bmp_sim.outputs.streaming import (iter_retained_evaluations, iter_retained_inventories, load_streaming_summary)
 import yaml
 
 from basin_bmp_sim.execution import stream_inventory as runner
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
-from basin_bmp_sim.implementation.strategy import ImplementationStrategy
+from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from basin_bmp_sim.analysis.inventory_decisions import decision_summary
 from test_inventory_evaluation import strategy, config
 
@@ -46,7 +47,7 @@ def _counts(out):
 
 
 def test_seed_access_matches_spawn():
-    prepared = ImplementationStrategy(strategy())
+    prepared = BMPStrategy(strategy())
     expected = [int(x.generate_state(1, dtype=np.uint64)[0])
                 for x in np.random.SeedSequence(prepared.base_seed).spawn(prepared.n_realizations)]
     assert list(prepared.worker_seeds()) == expected
@@ -60,7 +61,7 @@ def test_streaming_matches_decoupled(tmp_path, nested):
     generate_inventories(s, inv)
     evaluate_ensemble(e, inv, ev)
     runner.stream_ensemble(s,e,out,retention='detailed',batch_size=2,budget_usd=100,quantile_sample_size=100)
-    rows = list(runner.iter_retained_evaluations(out))
+    rows = list(iter_retained_evaluations(out))
     old = [json.loads(p.read_text()) for p in ev.glob('evaluation_*.json')]
     def index(records):
         return {(r['realization_id'],r.get('parameter_set_id',1),r.get('replicate_id',1)):
@@ -96,7 +97,7 @@ def test_parallel_and_reservoir_match_serial(tmp_path):
                                quantile_sample_size=5,detail_ids=[3])
     assert _summary(left) == _summary(right)
     assert _counts(right) == (1,12)
-    assert list(runner.iter_retained_evaluations(left)) == list(runner.iter_retained_evaluations(right))
+    assert list(iter_retained_evaluations(left)) == list(iter_retained_evaluations(right))
     q = _summary(right)['metrics']['recharge_volume']['basin']['scenario']['pooled']['quantiles']
     assert q['method'] == 'uniform_reservoir_v1' and q['sample_size'] == 5
 
@@ -106,12 +107,12 @@ def test_compact_selection_and_summary_only(tmp_path):
     out = tmp_path/'summary'
     runner.stream_ensemble(s,e,out,retention='summary',spatial=False)
     assert _counts(out) == (0,0)
-    assert list(runner.iter_retained_evaluations(out)) == []
+    assert list(iter_retained_evaluations(out)) == []
     assert 'parcels' not in _summary(out)
     compact = tmp_path/'compact'
     runner.stream_ensemble(s,e,compact,retain_metrics=['recharge_volume'],detail_ids=[2])
     assert _counts(compact) == (1,7)
-    for row in runner.iter_retained_evaluations(compact):
+    for row in iter_retained_evaluations(compact):
         assert set(row['values']) == ({'recharge_volume','treated_area_proxy'} if row['realization_id']==2 else {'recharge_volume'})
 
 
@@ -133,7 +134,7 @@ def test_resume_after_failed_batch(tmp_path,monkeypatch):
     fresh = tmp_path/'fresh'
     runner.stream_ensemble(s,e,fresh,batch_size=3,retention='detailed')
     assert _summary(fresh) == _summary(out)
-    assert list(runner.iter_retained_evaluations(fresh)) == list(runner.iter_retained_evaluations(out))
+    assert list(iter_retained_evaluations(fresh)) == list(iter_retained_evaluations(out))
     runner.stream_ensemble(s,e,out,resume=True,retention='detailed')
     with pytest.raises(ValueError,match='differ'):
         runner.stream_ensemble(s,e,out,resume=True,retention='compact')
@@ -163,7 +164,7 @@ def test_modified_completed_database_rejected(tmp_path):
     with closing(sqlite3.connect(out/'stream.sqlite')) as db, db:
         db.execute('DELETE FROM evaluations WHERE inventory_id=1')
     with pytest.raises(ValueError,match='verified'):
-        list(runner.iter_retained_evaluations(out))
+        list(iter_retained_evaluations(out))
     with pytest.raises(ValueError,match='differ'):
         runner.stream_ensemble(s,e,out,resume=True)
 
@@ -176,10 +177,10 @@ def test_cost_effectiveness_and_unknown_budget(tmp_path):
     out = tmp_path/'unknown'
     objective = dict(metric='recharge_volume', location='basin', direction='increase', quantity='change')
     runner.stream_ensemble(s,e,out,budget_usd=100,cost_effectiveness=objective)
-    rows = list(runner.iter_retained_evaluations(out))
+    rows = list(iter_retained_evaluations(out))
     assert _summary(out)['decisions'] == decision_summary(rows,cfg['targets'],100,objective)
     assert _summary(out)['decisions']['within_budget']['unknown'] == len(rows)
-    assert not list(runner.iter_retained_inventories(out))
+    assert not list(iter_retained_inventories(out))
 
 
 def test_analyze_streaming_summary_without_retained_records(tmp_path):
@@ -246,8 +247,8 @@ def test_summary_reader_rejects_changed_manifest_and_config(tmp_path):
     manifest['budget_usd'] = 100
     p.write_text(json.dumps(manifest))
     with pytest.raises(ValueError, match='identity differ'):
-        runner.load_streaming_summary(out)
+        load_streaming_summary(out)
     p.write_bytes(original)
     (out / 'evaluation.yaml').write_text('changed')
     with pytest.raises(ValueError, match='snapshot differs'):
-        runner.load_streaming_summary(out)
+        load_streaming_summary(out)

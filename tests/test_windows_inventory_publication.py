@@ -8,7 +8,8 @@ import yaml
 from basin_bmp_sim.common import paths
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
-from basin_bmp_sim.execution.stream_inventory import stream_ensemble, iter_retained_evaluations
+from basin_bmp_sim.execution.stream_inventory import stream_ensemble
+from basin_bmp_sim.outputs.streaming import iter_retained_evaluations
 from test_inventory_evaluation import strategy, config
 
 

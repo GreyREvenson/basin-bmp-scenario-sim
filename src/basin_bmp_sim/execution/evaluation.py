@@ -22,7 +22,7 @@ from basin_bmp_sim.contracts.evaluation import (
 )
 from basin_bmp_sim.domain.inventory import validate_inventory
 
-EVALUATION_SEED_POLICY = "seedsequence-evaluation-domain-id-v1"
+from basin_bmp_sim.common.random_streams import evaluation_seed, EVALUATION_SEED_POLICY
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -69,11 +69,6 @@ def open_evaluator(factory, parameters, input_files, metrics, *, attributed_impa
             close()
 
 
-def evaluation_seed(base_seed: int, realization_id: int) -> int:
-    """Domain-separated seed, independent of inventory generation and run order."""
-    integer(base_seed, "evaluation_base_seed", high=2**64-1)
-    integer(realization_id, "realization_id", 1)
-    return int(np.random.SeedSequence([0x4556414C, base_seed, realization_id]).generate_state(1, dtype=np.uint64)[0])
 
 
 def evaluate_inventory(inventory: dict, evaluator: Callable, metrics: tuple[MetricSpec, ...],

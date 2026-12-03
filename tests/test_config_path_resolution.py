@@ -147,7 +147,7 @@ def test_run_from_config_resolves_paths_before_model_is_constructed(tmp_path, mo
         "load_and_validate_all",
         lambda cfg, logger: seen.setdefault("load_cfg", dict(cfg)) or {},
     )
-    monkeypatch.setattr(run_model, "Model", DummyModel)
+    monkeypatch.setattr(run_model, "AnnualEnsembleRunner", DummyModel)
 
     run_model.run_from_config(config_path, make_plots=False)
 

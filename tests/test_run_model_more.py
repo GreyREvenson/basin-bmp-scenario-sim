@@ -45,7 +45,7 @@ def test_main_uses_config_path_as_path_object_in_read_config(tmp_path, monkeypat
         lambda outputs_dir, *, verbose, console: (logger, Path(outputs_dir) / "log.txt"),
     )
     monkeypatch.setattr(run_model, "load_and_validate_all", lambda cfg, logger: {})
-    monkeypatch.setattr(run_model, "Model", lambda cfg, data, logger: SimpleNamespace(run_all_scenarios=lambda: []))
+    monkeypatch.setattr(run_model, "AnnualEnsembleRunner", lambda cfg, data, logger: SimpleNamespace(run_all_scenarios=lambda: []))
     monkeypatch.setattr(run_model, "make_summary_plots", lambda *args, **kwargs: None)
 
     run_model.main()
@@ -75,7 +75,7 @@ def test_main_passes_outputs_dir_path_to_make_summary_plots(tmp_path, monkeypatc
     monkeypatch.setattr(run_model, "load_and_validate_all", lambda cfg, logger: {"data": True})
     monkeypatch.setattr(
         run_model,
-        "Model",
+        "AnnualEnsembleRunner",
         lambda cfg, data, logger: SimpleNamespace(run_all_scenarios=lambda: [{"scenario": 1}]),
     )
 
@@ -118,7 +118,7 @@ def test_main_creates_outputs_directory_before_logger_setup(tmp_path, monkeypatc
 
     monkeypatch.setattr(run_model, "make_logger", fake_make_logger)
     monkeypatch.setattr(run_model, "load_and_validate_all", lambda cfg, logger: {})
-    monkeypatch.setattr(run_model, "Model", lambda cfg, data, logger: SimpleNamespace(run_all_scenarios=lambda: []))
+    monkeypatch.setattr(run_model, "AnnualEnsembleRunner", lambda cfg, data, logger: SimpleNamespace(run_all_scenarios=lambda: []))
     monkeypatch.setattr(run_model, "make_summary_plots", lambda *args, **kwargs: None)
 
     run_model.main()
@@ -145,7 +145,7 @@ def test_main_logs_config_and_completion_messages(tmp_path, monkeypatch) -> None
         lambda outputs_dir, *, verbose, console: (logger, Path(outputs_dir) / "log.txt"),
     )
     monkeypatch.setattr(run_model, "load_and_validate_all", lambda cfg, logger: {})
-    monkeypatch.setattr(run_model, "Model", lambda cfg, data, logger: SimpleNamespace(run_all_scenarios=lambda: []))
+    monkeypatch.setattr(run_model, "AnnualEnsembleRunner", lambda cfg, data, logger: SimpleNamespace(run_all_scenarios=lambda: []))
     monkeypatch.setattr(run_model, "make_summary_plots", lambda *args, **kwargs: None)
 
     run_model.main()
@@ -187,7 +187,7 @@ def test_main_preserves_cli_seed_override_into_model_cfg(tmp_path, monkeypatch) 
     monkeypatch.setattr(run_model, "load_and_validate_all", fake_load_and_validate_all)
     monkeypatch.setattr(
         run_model,
-        "Model",
+        "AnnualEnsembleRunner",
         lambda cfg_arg, data, logger_arg: SimpleNamespace(run_all_scenarios=lambda: []),
     )
     monkeypatch.setattr(run_model, "make_summary_plots", lambda *args, **kwargs: None)

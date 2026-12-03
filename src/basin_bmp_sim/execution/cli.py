@@ -1,5 +1,4 @@
-"""Run the model from the command line using a YAML settings file.
-"""
+"""Run the optional native annual workflow from a YAML settings file."""
 
 from __future__ import annotations
 
@@ -20,12 +19,11 @@ from basin_bmp_sim.config.loading import load_and_validate_all
 from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
 from basin_bmp_sim.config.validation.configuration import validate_config
 from basin_bmp_sim.common.logging import make_logger
-from basin_bmp_sim.execution.monte_carlo_driver import Model
-from basin_bmp_sim.execution.backend_selection import run_backend_selection
+from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner
 from basin_bmp_sim.analysis.reporting.annual_trajectory_figures import make_summary_plots
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv=None) -> argparse.Namespace:
     """Read command-line options for this script.
 
         Returns
@@ -35,37 +33,18 @@ def parse_args() -> argparse.Namespace:
         
     """
     parser = argparse.ArgumentParser(
-        description="Run the BMP scenario model using a YAML configuration file."
+        description="Run the native annual BMP workflow using a YAML configuration file. "
+                    "For general studies use basin-bmp-run and basin-bmp-report."
     )
     parser.add_argument("config", nargs="?", help="Path to the YAML configuration file (native mode)")
-    parser.add_argument(
-        "--backend-selection", type=Path,
-        help="Opt-in Phase 11/12 JSON selection for a single or ensemble annual BMI backend",
-    )
-    parser.add_argument(
-        "--coupled-result", type=Path,
-        help="Destination JSON file for --backend-selection (not native Parquet output)",
-    )
-    parser.add_argument(
-        "--analysis-config", type=Path,
-        help="Optional Phase 14 targets/budget JSON; requires BMI ensemble selection",
-    )
-    parser.add_argument(
-        "--analysis-result", type=Path,
-        help="Destination decision-support JSON; requires --analysis-config",
-    )
-    parser.add_argument(
-        "--input-trace-result", type=Path,
-        help="Optional Phase 18 recorded BMP realization diagnostics; requires BMI ensemble",
-    )
-    parser.add_argument(
-        "--input-ledger-result", type=Path,
-        help="Optional detailed realized BMP values; requires --input-trace-result",
-    )
-    parser.add_argument(
-        "--confirm-external-independent-draws", action="store_true",
-        help="Affirm external BMI backend's independently sampled ensemble design for Phase 17",
-    )
+    # Recognize retired options only to give an actionable migration error;
+    # none selects or imports the former execution infrastructure.
+    retired = ("backend-selection", "coupled-result", "analysis-config",
+               "analysis-result", "input-trace-result", "input-ledger-result")
+    for option in retired:
+        parser.add_argument("--" + option, help=argparse.SUPPRESS)
+    parser.add_argument("--confirm-external-independent-draws", action="store_true",
+                        help=argparse.SUPPRESS)
     parser.add_argument("--outputs", help="Override the outputs directory from config")
     parser.add_argument("--seed", type=int, help="Override random seed from config")
     parser.add_argument("--quiet", action="store_true", help="Disable console logging")
@@ -75,9 +54,15 @@ def parse_args() -> argparse.Namespace:
              "requires the same validated inputs, formulation, and seed",
     )
     parser.add_argument("--version", action="version", version="basin-bmp-sim 0.1.0")
-    args = parser.parse_args()
-    if args.config is None and args.backend_selection is None:
-        parser.error("Supply a native YAML config or --backend-selection")
+    args = parser.parse_args(argv)
+    if (any(getattr(args, option.replace("-", "_")) is not None for option in retired)
+            or args.confirm_external_independent_draws):
+        parser.error("The former selected-backend execution options have been retired. "
+                     "Use basin-bmp-run with a study and an inventory evaluator factory, "
+                     "then basin-bmp-report. Existing annual result files remain readable "
+                     "by the annual analysis commands.")
+    if args.config is None:
+        parser.error("Supply a native YAML config; use basin-bmp-run for a general study")
     return args
 
 
@@ -132,10 +117,10 @@ def run_from_config(
     logger.info(f"Logging to: {log_path}")
 
     # All configured input paths are absolute and all input datasets are loaded
-    # before Model.run_all_scenarios() launches any parallel workers.
+    # before AnnualEnsembleRunner launches any parallel workers.
     data = load_and_validate_all(cfg, logger)
 
-    sim = Model(cfg, data, logger)
+    sim = AnnualEnsembleRunner(cfg, data, logger)
     if scenario_replay_dir is None:
         scenario_records = sim.run_all_scenarios()
     else:
@@ -152,64 +137,13 @@ def main() -> None:
     """Parse CLI arguments and run the configured model."""
     args = parse_args()
     try:
-        if args.backend_selection is not None:
-            if (args.config is not None or args.outputs is not None or
-                    args.seed is not None or args.scenario_replay_dir is not None):
-                raise ValueError(
-                    "--backend-selection cannot be combined with native YAML, "
-                    "--outputs, --seed, or --scenario-replay-dir; "
-                    "use the selection and startup manifests instead"
-                )
-            if args.coupled_result is None:
-                raise ValueError("--backend-selection requires --coupled-result")
-            if (args.analysis_config is None) != (args.analysis_result is None):
-                raise ValueError("--analysis-config and --analysis-result must be supplied together")
-            if args.input_ledger_result is not None and args.input_trace_result is None:
-                raise ValueError("--input-ledger-result requires --input-trace-result")
-            if args.confirm_external_independent_draws and args.input_trace_result is None:
-                raise ValueError("--confirm-external-independent-draws requires --input-trace-result")
-            # Validate every destination together before simulation or post-processing.
-            from basin_bmp_sim.execution.backend_selection import BackendSelection
-            from basin_bmp_sim.execution.output_safety import validate_backend_outputs
-            selection = BackendSelection.read(args.backend_selection)
-            validate_backend_outputs(
-                selection, [args.coupled_result, args.analysis_result,
-                            args.input_trace_result, args.input_ledger_result],
-                extra_inputs=[args.analysis_config],
-            )
-            if args.analysis_config is not None or args.input_trace_result is not None:
-                if selection.ensemble is None:
-                    raise ValueError("Analysis or input trace requires a selected BMI ensemble")
-                if args.input_trace_result is not None and selection.backend == "external" and not args.confirm_external_independent_draws:
-                    raise ValueError("External traces require --confirm-external-independent-draws")
-                if args.analysis_config is not None:
-                    from basin_bmp_sim.analysis.ensemble_analysis import DecisionSupportConfig
-                    # Reject malformed targets before spending time on models.
-                    DecisionSupportConfig.read(args.analysis_config)
-            run_backend_selection(args.backend_selection, args.coupled_result)
-            if args.input_trace_result is not None:
-                from basin_bmp_sim.analysis.realization_trace import write_realization_trace
-                write_realization_trace(args.coupled_result, args.input_trace_result,
-                                        ledger_file=args.input_ledger_result,
-                                        confirm_external_independence=args.confirm_external_independent_draws)
-            if args.analysis_config is not None:
-                from basin_bmp_sim.analysis.ensemble_analysis import write_ensemble_analysis
-                write_ensemble_analysis(args.coupled_result, args.analysis_config, args.analysis_result)
-        else:
-            if args.coupled_result is not None:
-                raise ValueError("--coupled-result requires --backend-selection")
-            if args.analysis_config is not None or args.analysis_result is not None:
-                raise ValueError("--analysis-config and --analysis-result require --backend-selection")
-            if (args.input_trace_result is not None or args.input_ledger_result is not None or
-                    args.confirm_external_independent_draws):
-                raise ValueError("Input realization traces require a BMI ensemble backend selection")
-            run_from_config(
-                args.config,
-                outputs=args.outputs,
-                seed=args.seed,
-                console=not args.quiet,
-                scenario_replay_dir=args.scenario_replay_dir,
-            )
+        run_from_config(
+            args.config,
+            outputs=args.outputs,
+            seed=args.seed,
+            console=not args.quiet,
+            scenario_replay_dir=args.scenario_replay_dir,
+        )
     except (FileNotFoundError, ValueError) as exc:
         print(f"ERROR: {exc}")
         sys.exit(1)

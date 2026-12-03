@@ -118,7 +118,8 @@ def test_east_fork_standalone_geopackage(tmp_path):
 
 def test_streaming_tutorial(tmp_path):
     import json
-    from basin_bmp_sim.execution.stream_inventory import stream_ensemble, iter_retained_evaluations
+    from basin_bmp_sim.execution.stream_inventory import stream_ensemble
+    from basin_bmp_sim.outputs.streaming import iter_retained_evaluations
 
     example = ROOT / 'examples/independent'
     out = tmp_path / 'stream'
@@ -133,7 +134,7 @@ def test_streaming_tutorial(tmp_path):
 
 
 def test_canonical_east_fork_studies(tmp_path):
-    from basin_bmp_sim.execution.study import _prepare
+    from basin_bmp_sim.execution.study import prepare_study
     from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
     from basin_bmp_sim.common.io import read_config
     import yaml
@@ -145,7 +146,7 @@ def test_canonical_east_fork_studies(tmp_path):
     for p in MODEL_CONFIGS:
         cfg = normalize_config(read_config(p))
         resolve_config_paths(cfg, p)
-        _, _, plan, assets, _ = _prepare(p.parent / 'study.yaml', (tmp_path / p.parent.parent.name / p.parent.name).resolve())
+        _, _, plan, assets, _ = prepare_study(p.parent / 'study.yaml', (tmp_path / p.parent.parent.name / p.parent.name).resolve())
         assert Path(cfg['animal_operations']) in assets.values()
         assert Path(cfg['manure_loading']['excretion_factors']) in assets.values()
         ev = yaml.safe_load((p.parent / 'evaluation.yaml').read_text())
@@ -163,7 +164,7 @@ def test_east_fork_parameterization_is_portable(path, tmp_path):
     from basin_bmp_sim.common.io import read_config
     from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
     from basin_bmp_sim.config.validation.configuration import validate_config
-    from basin_bmp_sim.execution.study import _prepare
+    from basin_bmp_sim.execution.study import prepare_study
 
     local = tmp_path / "parameterization"
     shutil.copytree(path.parent, local)
@@ -178,7 +179,7 @@ def test_east_fork_parameterization_is_portable(path, tmp_path):
             assert asset.is_relative_to(local), key
     excretion = Path(cfg["manure_loading"]["excretion_factors"]).resolve(strict=True)
     assert excretion.is_relative_to(local)
-    _, _, plan, assets, _ = _prepare(local / "study.yaml", tmp_path / "output")
+    _, _, plan, assets, _ = prepare_study(local / "study.yaml", tmp_path / "output")
     assert all(asset.is_relative_to(local) for asset in assets.values())
     for key in ("domain", "parcels", "outlets", "animal_operations"):
         assert assets[f"evaluation:{key}"] == Path(cfg[key])

@@ -5,7 +5,7 @@ import logging
 import numpy as np
 import pandas as pd
 
-from basin_bmp_sim.execution.monte_carlo_driver import Model
+from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner
 from basin_bmp_sim.domain.constants import (
     DATA_RANDOM_SEED,
     DATA_PARCELS,
@@ -93,7 +93,7 @@ def _minimal_data():
 
 def _make_model():
     logger = logging.getLogger("test_serial_stacking_live")
-    return Model(_minimal_cfg(), _minimal_data(), logger)
+    return AnnualEnsembleRunner(_minimal_cfg(), _minimal_data(), logger)
 
 
 def _set_current_pathways(model, surface, shallow, deep):

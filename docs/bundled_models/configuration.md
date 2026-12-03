@@ -121,7 +121,7 @@ selection must agree with `load_generation.mode`. `simulation.bmp_methods`
 can name the approved `plet_pathway_efficiency` method for the `wetland`,
 `grassed` and `infield` families. Unknown formulations or incompatible methods
 are rejected; this is not an arbitrary mix-and-match process configuration.
-For independent science, see [backend/BMI operation](backend_bmi.md).
+For additional scientific models, see the [callable model integration guide](../model_integration.md). For the native sequential workflow, see [annual execution](annual_execution.md).
 
 ## HUC and domain parameter inheritance
 

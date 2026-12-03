@@ -107,13 +107,13 @@ These switches correspond to `plots.kinds`, `plots.metric`, and `plots.location`
 
 ## Native coupled execution is a separate workflow
 
-The sequential feedback-dependent annual BMI model is not a decomposition of independent study execution. If needed, run its native YAML directly:
+The native sequential annual workflow has its own execution and output format. If needed, run its native YAML directly:
 
 ```bash
 basin-bmp-sim examples/east_fork/statistical/deterministic/formulation.yaml --outputs outputs/native_statistical
 basin-bmp-sim examples/east_fork/plet_rusle/stochastic/formulation.yaml --outputs outputs/native_plet
 ```
 
-The native workflow generates its own scientific tables, sequential trajectories and original graphs. Consult [native configuration](bundled_models/configuration.md), [native output reference](bundled_models/input_output_reference.md) and [external backend coupling](bundled_models/backend_bmi.md).
+The native workflow generates its own scientific tables, sequential trajectories and original graphs. Consult [native configuration](bundled_models/configuration.md), [native output reference](bundled_models/input_output_reference.md) and [direct annual execution](bundled_models/annual_execution.md).
 
 All CLI commands offer `--help`. Module equivalents for the independent stages are `basin_bmp_sim.execution.generate_inventory`, `evaluate_inventory`, `stream_inventory`, `analyze_inventory`, and `plot_inventory`, invoked with `python -m` and the same arguments. The study wrappers are also accessible with `python -m basin_bmp_sim.execution.study run ...` or `report ...`.

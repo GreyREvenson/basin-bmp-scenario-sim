@@ -1,204 +1,199 @@
-"""Opt-in, process-level portability gate for the *published* annual BMI path.
+"""Execute serial/spawned studies, completed resume, and completed reporting.
 
-This checks reproducibility and public-interface behavior using the normal
-backend-selection APIs and a real ``spawn`` process pool. Scientific validity
-and external standards endorsement require separate evidence.
-The user's configuration and output files are not modified.
+The configured streaming workload is run unchanged twice. Use a small study
+for verification. Comparisons cover complete scientific summaries and every
+retained record; summary-only retention does not preserve each individual
+prediction. No claim of cross-operating-system byte identity is made.
 """
 from __future__ import annotations
 
 import argparse
-from abc import ABCMeta
-from dataclasses import replace
 from hashlib import sha256
-import importlib
-import inspect
-import json
-import platform
+import multiprocessing
+import os
 from pathlib import Path
-from tempfile import NamedTemporaryFile, TemporaryDirectory
-from typing import Any
+import platform
+from tempfile import TemporaryDirectory
+import traceback
 
-import numpy as np
-
-from basin_bmp_sim.common.paths import replace_with_windows_retry
-from basin_bmp_sim.execution.backend_selection import BackendSelection, EnsemblePlan
-from basin_bmp_sim.execution.ensemble_runner import run_backend_ensemble
-from basin_bmp_sim.interfaces.bmi.public_contract import verify_public_contract
-from basin_bmp_sim.verification.release_evidence import source_identity
+from basin_bmp_sim.common.json_io import decode_json
+from basin_bmp_sim.common.validation import integer
+from basin_bmp_sim.execution.study import run_study, report_study
+from basin_bmp_sim.outputs.streaming import (
+    load_streaming_summary, iter_retained_evaluations, iter_retained_inventories,
+)
+from basin_bmp_sim.verification.evidence_io import write_report
+from basin_bmp_sim.verification.release_evidence import (
+    canonical_bytes, content_digest, runtime_identity, sha256_file, source_identity,
+)
 from basin_bmp_sim.verification.report_contract import PORTABILITY_REPORT_SCHEMA_VERSION, PORTABILITY_SCOPE
-from basin_bmp_sim.interfaces.component_bootstrap import ComponentStartup
+from basin_bmp_sim.verification.study_inputs import prepare_verification_study
 
 
-def check_official_bmipy() -> dict[str, Any]:
-    """Check concrete adapters against the installed official BMI ABC.
+def _tree_hashes(root):
+    return {p.relative_to(root).as_posix(): sha256_file(p)
+            for p in sorted(root.rglob('*')) if p.is_file()}
 
-    This supplements the frozen project contract. Subclassing ``bmipy.Bmi``
-    is *not* required by the project, so a temporary mixed class checks the
-    real ABC requirements without changing adapter inheritance or behavior.
-    """
+
+def _record_digest(records):
+    digest, count = sha256(), 0
+    for record in records:
+        digest.update(canonical_bytes(record))
+        digest.update(b'\n')
+        count += 1
+    return {'count': count, 'sha256': digest.hexdigest()}
+
+
+def _scientific_results(root):
+    """Read verified immutable outputs, excluding location-dependent run metadata."""
+    plan = decode_json((root / 'study_plan.json').read_bytes())
+    results = []
+    for row in plan['strategies']:
+        directory = root / row['directory']
+        manifest, summary, _ = load_streaming_summary(directory)
+        results.append({
+            'strategy': row['name'],
+            'inventories': manifest['completed_inventories'],
+            'evaluations': manifest['completed_evaluations'],
+            'summary_sha256': content_digest(summary),
+            'retained_inventories': _record_digest(iter_retained_inventories(directory)),
+            'retained_evaluations': _record_digest(iter_retained_evaluations(directory)),
+        })
+    return results
+
+
+def _spawned_study(source, output, workers, connection):
+    """Importable real spawn target; the study itself creates its worker pool."""
     try:
-        bmipy = importlib.import_module("bmipy")
-    except ImportError as exc:
-        raise RuntimeError(
-            "Official BMI check requires bmipy; install with pip install -e '.[bmi]'"
-        ) from exc
-
-    from basin_bmp_sim.interfaces.bmi import (
-        ExternalWatershedModelBmi, LiveScenarioGeneratorBmi,
-        MonteCarloDriverBmi, StochasticScenarioBmi, WatershedModelBmi,
-    )
-
-    required = set(bmipy.Bmi.__abstractmethods__)
-    if not required:
-        raise ValueError("Official bmipy.Bmi has no abstract methods")
-    adapters = (
-        ExternalWatershedModelBmi, LiveScenarioGeneratorBmi,
-        MonteCarloDriverBmi, StochasticScenarioBmi, WatershedModelBmi,
-    )
-    names = []
-    for cls in adapters:
-        concrete = ABCMeta(f"{cls.__name__}OfficialBmiCheck", (cls, bmipy.Bmi), {})
-        if inspect.isabstract(concrete):
-            raise ValueError(
-                f"{cls.__name__} does not implement official BMI methods: "
-                f"{sorted(concrete.__abstractmethods__)}"
-            )
-        names.append(cls.__name__)
-    return {
-        "bmipy_version": str(getattr(bmipy, "__version__", "unknown")),
-        "official_abstract_methods_checked": len(required),
-        "adapters_checked": names,
-    }
-
-
-def _file_hash(path: Path) -> str:
-    return sha256(path.read_bytes()).hexdigest()
-
-
-def _atomic_report(path: Path, report: dict[str, Any]) -> None:
-    """Publish only after every check succeeds; never truncate old results."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary: Path | None = None
-    try:
-        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
-                                prefix=f".{path.name}.", suffix=".tmp", delete=False) as file:
-            temporary = Path(file.name)
-            json.dump(report, file, indent=2, sort_keys=True, allow_nan=False)
-            file.write("\n")
-            file.flush()
-        replace_with_windows_retry(temporary, path)
+        manifest = run_study(source, output, workers=workers)
+        connection.send({
+            'status': 'complete', 'manifest': str(manifest),
+            'process_start_method': multiprocessing.get_start_method(),
+            'operating_system': platform.system(), 'process_id': os.getpid(),
+        })
+    except BaseException as exc:
+        connection.send({'status': 'failed', 'error': f'{type(exc).__name__}: {exc}',
+                         'traceback': traceback.format_exc()})
+        raise
     finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+        connection.close()
 
 
-def verify_portability(selection_file: str | Path, *, n_scenarios: int = 2,
-                        n_jobs: int = 2, require_bmipy: bool = True,
-                        additional_files: tuple[str | Path, ...] = ()) -> dict[str, Any]:
-    """Compare real serial and spawned-process ensembles and resume by bytes.
+def _run_spawned_study(source, output, workers):
+    context = multiprocessing.get_context('spawn')
+    receiving, sending = context.Pipe(duplex=False)
+    process = context.Process(target=_spawned_study, args=(str(source), str(output), workers, sending))
+    try:
+        process.start()
+        sending.close()
+        while not receiving.poll(0.1):
+            if not process.is_alive():
+                raise RuntimeError(f'Spawned verification study exited before reporting completion: {process.exitcode}')
+        try:
+            result = receiving.recv()
+        except EOFError as exc:
+            raise RuntimeError('Spawned verification study disconnected before reporting completion') from exc
+        process.join()
+        if result.get('status') != 'complete' or process.exitcode != 0:
+            raise RuntimeError('Spawned verification study failed: ' + result.get('error', str(process.exitcode))
+                               + '\n' + result.get('traceback', ''))
+        if (result.get('process_start_method') != 'spawn' or result.get('operating_system') != platform.system()
+                or result.get('process_id') == os.getpid()):
+            raise RuntimeError('Spawned verification process identity is inconsistent')
+        return result
+    finally:
+        sending.close()
+        receiving.close()
+        if process.pid is not None:
+            if process.is_alive():
+                process.terminate()
+            process.join()
+            process.close()
 
-    The Phase 13 seed schedule and normal results are used for both sides.
-    Both runs get independent checkpoint directories inside a temporary
-    workspace; no existing user checkpoint or result is consumed/overwritten.
-    This may be expensive for large model configurations. Run on a small
-    representative configuration first.
+
+def verify_portability(study_path, *, workers=2) -> dict:
+    """Check the actual current host using normal primary study operations.
+
+    Resume is tested on a completed checkpoint. Interrupted-run recovery and
+    abrupt worker failure have separate regression tests; this report does not
+    claim to exercise those faults for arbitrary user models.
     """
-    if type(n_scenarios) is not int or n_scenarios < 2:
-        raise ValueError("Portability verification requires at least two scenarios")
-    if type(n_jobs) is not int or not 2 <= n_jobs <= 64:
-        raise ValueError("Portability verification requires 2–64 process workers")
-    selection_path = Path(selection_file).expanduser().resolve(strict=True)
-    selection = BackendSelection.read(selection_path)
-    root = ComponentStartup.read(selection.component_manifest)
-    if root.replay_file is not None:
-        raise ValueError("Portability verification cannot use a replay startup")
-    verify_public_contract()
-    official = check_official_bmipy() if require_bmipy else None
-    identity = source_identity(selection_path, selection.component_manifest,
-                               additional_files=additional_files)
-
-    with TemporaryDirectory(prefix="basin-bmp-bmi-portability-") as temp_dir:
-        work = Path(temp_dir)
-        declared_assets = (selection.ensemble.additional_input_files
-                           if selection.ensemble is not None else ())
-        serial_plan = EnsemblePlan(
-            n_scenarios=n_scenarios, n_jobs=1, checkpoint_dir=work / "serial",
-            additional_input_files=declared_assets,
-        )
-        parallel_plan = EnsemblePlan(
-            n_scenarios=n_scenarios, n_jobs=n_jobs, checkpoint_dir=work / "parallel",
-            additional_input_files=declared_assets,
-        )
-        serial = work / "serial.json"
-        parallel = work / "parallel.json"
-        run_backend_ensemble(replace(selection, ensemble=serial_plan), serial)
-        run_backend_ensemble(replace(selection, ensemble=parallel_plan), parallel)
-        expected, actual = serial.read_bytes(), parallel.read_bytes()
-        if expected != actual:
-            raise ValueError("Spawned parallel ensemble differs from serial ensemble")
-
-        # A resumed run must reuse every validated checkpoint and write the
-        # exact same record. Corrupt or incomplete checkpoints fail in the
-        # existing Phase 13 checkpoint validator.
-        run_backend_ensemble(replace(
-            selection, ensemble=replace(parallel_plan, resume=True)), parallel)
-        if parallel.read_bytes() != expected:
-            raise ValueError("Resumed parallel ensemble differs from serial ensemble")
-        count = len(list((work / "parallel").glob("realization_*.json")))
-        if count != n_scenarios:
-            raise ValueError("Parallel ensemble did not produce the expected checkpoints")
-        result = json.loads(expected)
-        if (result.get("n_scenarios") != n_scenarios or
-                len(result.get("scenarios", [])) != n_scenarios):
-            raise ValueError("Parallel ensemble result has an incorrect scenario count")
-        result_hash = sha256(expected).hexdigest()
-
-    if source_identity(selection_path, selection.component_manifest,
-                       additional_files=additional_files) != identity:
-        raise ValueError("Release evidence scientific inputs changed during portability run")
+    workers = integer(workers, 'verification workers', 2, 64)
+    system = platform.system()
+    if system not in {'Windows', 'Linux'}:
+        raise ValueError('Release portability evidence is collected on Windows or Linux')
+    prepared = prepare_verification_study(study_path, require_streaming=True)
+    before = source_identity(prepared.source)
+    # Reporting is part of the requested verification; fail before simulations
+    # if its optional dependency is unavailable.
+    import matplotlib  # noqa: F401
+    with TemporaryDirectory(prefix='study-portability-') as temporary:
+        root = Path(temporary)
+        serial_root, parallel_root = root / 'serial', root / 'parallel'
+        run_study(prepared.source, serial_root, workers=1)
+        spawned = _run_spawned_study(prepared.source, parallel_root, workers)
+        serial = _scientific_results(serial_root)
+        parallel = _scientific_results(parallel_root)
+        original = _tree_hashes(parallel_root)
+        run_study(prepared.source, parallel_root, workers=workers, resume=True)
+        resumed = _tree_hashes(parallel_root)
+        report_path = report_study(parallel_root)
+        report = decode_json(report_path.read_bytes())
+        report_root = report_path.parent
+        plot_index = decode_json((report_root / 'figures/plot_index.json').read_bytes())
+        figures = plot_index.get('plots', [])
+        report_files = _tree_hashes(report_root)
+        after_reporting = _tree_hashes(parallel_root)
+        checks = {
+            'serial_parallel_results_identical': serial == parallel,
+            'completed_resume_unchanged': original == resumed,
+            'report_completed': (
+                report.get('kind') == 'bmp_study_report' and report.get('status') == 'complete'
+                and report.get('decision_report_sha256') == sha256_file(report_root / 'decision_report.json')
+                and report.get('plot_index_sha256') == sha256_file(report_root / 'figures/plot_index.json')
+                and all((report_root / 'figures' / row['file']).is_file() for row in figures)
+            ),
+            'report_preserved_run_files': all(after_reporting.get(name) == digest for name, digest in resumed.items()),
+            'inputs_unchanged': source_identity(prepared.source) == before,
+        }
+        if not all(checks.values()):
+            raise ValueError('Study portability verification failed: ' + ', '.join(k for k,v in checks.items() if not v))
+        report_digest = content_digest(report_files)
+        plot_count = len(figures)
     return {
-        "portability_schema_version": PORTABILITY_REPORT_SCHEMA_VERSION,
-        "scope": PORTABILITY_SCOPE,
-        "backend": selection.backend,
-        "external_factory": selection.external_factory,
-        "platform": platform.platform(),
-        "operating_system": platform.system(),
-        "python_version": platform.python_version(),
-        "numpy_version": np.__version__,
-        "process_start_method": "spawn",
-        "n_scenarios": n_scenarios,
-        "n_jobs": n_jobs,
-        "serial_parallel_byte_identical": True,
-        "resume_byte_identical": True,
-        "result_sha256": result_hash,
-        **identity,
-        "official_bmipy": official if official is not None else "not_checked",
+        'portability_schema_version': PORTABILITY_REPORT_SCHEMA_VERSION,
+        'scope': PORTABILITY_SCOPE, 'factory': prepared.config['factory'],
+        'operating_system': system, 'runtime': runtime_identity(),
+        'process_start_method': spawned['process_start_method'], 'workers': workers,
+        'strategy_count': len(parallel),
+        'inventory_count': sum(row['inventories'] for row in parallel),
+        'evaluation_count': sum(row['evaluations'] for row in parallel),
+        'checks': checks, 'strategies': parallel,
+        'result_sha256': content_digest(parallel),
+        'report_sha256': report_digest, 'plot_count': plot_count, **before,
+        'limitations': [
+            'The configured workload is run unchanged; this report covers only these configurations and declared assets.',
+            'Exact comparisons cover scientific summaries and every retained record, not individual predictions omitted by retention.',
+            'Resume evidence covers an already completed checkpoint; interrupted batches and worker failures are separate regression tests.',
+            'Reporting verifies completion, declared figure files and preservation of completed run files; image appearance is not scientifically validated.',
+            'Each operating system is verified independently; cross-platform floating-point byte identity is not required.',
+        ],
     }
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Verify annual BMI serial/spawn/resume repeatability for a backend selection"
-    )
-    parser.add_argument("selection_json", type=Path)
-    parser.add_argument("report_json", type=Path)
-    parser.add_argument("--n-scenarios", type=int, default=2)
-    parser.add_argument("--n-jobs", type=int, default=2)
-    parser.add_argument("--without-bmipy", action="store_true",
-                        help="Run process checks only; report official BMI as unchecked")
-    parser.add_argument("--input-file", action="append", default=[],
-                        help="Additional scientific asset (repeatable; selection-relative)")
-    args = parser.parse_args()
-    report = verify_portability(
-        args.selection_json, n_scenarios=args.n_scenarios,
-        n_jobs=args.n_jobs, require_bmipy=not args.without_bmipy,
-        additional_files=tuple(args.input_file),
-    )
-    target = args.report_json.expanduser().resolve()
-    _atomic_report(target, report)
-    print(target)
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='Run a configured streaming study serially and with spawned workers, then verify resume and reporting.')
+    parser.add_argument('study_yaml')
+    parser.add_argument('report_json')
+    parser.add_argument('--workers', type=int, default=2)
+    args = parser.parse_args(argv)
+    prepared = prepare_verification_study(args.study_yaml, require_streaming=True)
+    from basin_bmp_sim.common.paths import validate_output_paths
+    validate_output_paths([args.report_json], prepared.protected)
+    report = verify_portability(prepared.source, workers=args.workers)
+    write_report(args.report_json, report, protected=prepared.protected)
+    print(args.report_json)
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

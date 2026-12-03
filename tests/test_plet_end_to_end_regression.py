@@ -25,7 +25,7 @@ from basin_bmp_sim.domain.constants import (
     INCH_OVER_HA_TO_LITERS,
     TON_PER_ACRE_TO_KG_PER_HA,
 )
-from basin_bmp_sim.execution.monte_carlo_driver import _run_one_scenario
+from basin_bmp_sim.execution.annual.runner import _run_one_scenario
 
 
 def _fixed_plet_tables() -> tuple[
@@ -190,7 +190,7 @@ def test_deterministic_plet_scenario_matches_golden_reference(
         del logger
         written[(path.parent.name, path.name)] = df.copy()
 
-    monkeypatch.setattr("basin_bmp_sim.execution.monte_carlo_driver._write_parquet_atomic", capture_parquet)
+    monkeypatch.setattr("basin_bmp_sim.execution.annual.runner._write_parquet_atomic", capture_parquet)
 
     records = _run_one_scenario(
         _shared_payload(),
@@ -338,7 +338,7 @@ def test_afo_integrated_scenario_keeps_feedlot_and_field_bmps_separate(
     def capture(frame: pd.DataFrame, path: Path, *, logger):
         written[(path.parent.name, path.name)] = frame.copy()
 
-    monkeypatch.setattr("basin_bmp_sim.execution.monte_carlo_driver._write_parquet_atomic", capture)
+    monkeypatch.setattr("basin_bmp_sim.execution.annual.runner._write_parquet_atomic", capture)
     _run_one_scenario(base, _config(tmp_path / "afo"), sidx=0, seed=123, outputs_dir=tmp_path / "afo")
 
     allocations = written[("afo_manure_assignments", "s1.parquet")]
@@ -404,7 +404,7 @@ def _single_mass_afo_payload(*, statistical: bool) -> dict:
 def test_mass_based_integrated_baseline_bmp_and_outputs(tmp_path, monkeypatch, statistical):
     """Both modes conserve nutrient masses and omit wet-manure accounting."""
     written = {}
-    monkeypatch.setattr("basin_bmp_sim.execution.monte_carlo_driver._write_parquet_atomic",
+    monkeypatch.setattr("basin_bmp_sim.execution.annual.runner._write_parquet_atomic",
                         lambda df, path, logger: written.setdefault((path.parent.name, path.name), df.copy()))
     payload = _single_mass_afo_payload(statistical=statistical)
     _run_one_scenario(payload, _config(tmp_path), sidx=0, seed=1234, outputs_dir=tmp_path)

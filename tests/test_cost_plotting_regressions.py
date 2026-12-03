@@ -19,7 +19,8 @@ from basin_bmp_sim.domain.constants import (
     XAXIS_COST,
     YAXIS_TOTAL,
 )
-from basin_bmp_sim.implementation.costs import _get_bmp_cost, _select_cost_rate_median
+from basin_bmp_sim.bmp_generation.costs import _get_bmp_cost
+from basin_bmp_sim.bmp_generation.costs import _select_cost_rate_median
 from basin_bmp_sim.analysis.reporting.annual_trajectory_figures import _build_line_segments, make_summary_plots
 
 

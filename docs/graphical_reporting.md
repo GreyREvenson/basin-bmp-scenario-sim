@@ -1,6 +1,6 @@
 # Graphical reporting for independent BMP experiments
 
-The coupled native workflow continues to produce its original cumulative BMP count/cost versus pollutant reduction plots. Independent and streaming workflows use the same model-agnostic decision report for graphics. They do not require a particular watershed model or BMI implementation.
+The native annual workflow continues to produce its original cumulative BMP count/cost versus pollutant reduction plots. Independent and streaming workflows use the same model-agnostic decision report for graphics. They consume declared scalar metrics and optional ordered BMP contributions from the selected evaluator.
 
 Install the optional plotting dependency with `python -m pip install -e ".[reporting]"` (the native extra already includes matplotlib). After `basin-bmp-run`, execute:
 

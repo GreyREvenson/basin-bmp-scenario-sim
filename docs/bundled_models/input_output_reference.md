@@ -334,7 +334,7 @@ requested scenario count, execution status and (after output collection) the
 completed count and relative scientific output filenames. An interrupted or
 failed run may contain an `incomplete` manifest and partial results; do not
 use those results as a completed ensemble. Early finalization of the serial
-full-driver BMI can produce a `partial` manifest. The inventory excludes the
+failed native run leaves an `incomplete` manifest. The inventory excludes the
 manifest itself and CLI plots generated after scientific output collection.
 
 Below the configured `outputs` directory, the model writes:
@@ -351,7 +351,7 @@ Below the configured `outputs` directory, the model writes:
 - logs and summary plots
 
 The model-neutral selected-backend JSON is a distinct output format; see
-[backend/BMI guide](backend_bmi.md).
+[annual execution guide](annual_execution.md).
 
 ### Distinction between BMP removal and outlet trajectories
 

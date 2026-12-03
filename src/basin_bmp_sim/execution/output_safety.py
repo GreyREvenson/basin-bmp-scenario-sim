@@ -8,13 +8,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from basin_bmp_sim.common.io import read_config
 from basin_bmp_sim.common.paths import _resolved, validate_output_paths
-from basin_bmp_sim.execution.input_provenance import (
-    scientific_input_references, _files_for_path, external_factory_source, sqlite_companions,
-)
+from basin_bmp_sim.config.annual.assets import scientific_input_references
+from basin_bmp_sim.common.provenance import _files_for_path
+from basin_bmp_sim.common.provenance import sqlite_companions
 from basin_bmp_sim.domain.constants import CFG_OUTPUTS
-from basin_bmp_sim.interfaces.component_bootstrap import ComponentStartup
 
 
 def _input_paths(cfg, base, extra=()):
@@ -30,25 +28,6 @@ def _input_paths(cfg, base, extra=()):
     return paths
 
 
-def validate_backend_outputs(selection, outputs, *, extra_inputs=()) -> None:
-    """Protect startup, scientific inputs, replays, and checkpoint storage."""
-    root = ComponentStartup.read(selection.component_manifest)
-    plan = selection.ensemble
-    cfg = read_config(root.model_config)
-    protected = [selection.source_file, selection.component_manifest, root.model_config,
-                 root.replay_file, *extra_inputs, Path(__file__).resolve().parents[1],
-                 external_factory_source(selection.external_factory),
-                 *_input_paths(cfg, root.model_config.parent,
-                               plan.additional_input_files if plan else ())]
-    # The entire checkpoint directory is an output namespace. Neither result
-    # files nor scientific inputs may live in it (or contain it).
-    destinations = list(outputs)
-    if plan is not None and plan.checkpoint_dir is not None:
-        destinations.append(plan.checkpoint_dir)
-    validate_output_paths(destinations, protected)
-    for path in outputs:
-        if path is not None and _resolved(path).is_dir():
-            raise ValueError(f"Result destination must be a file, not a directory: {path}")
 
 
 def validate_native_output(cfg, *, config_path=None, replay_dir=None, allow_driver_log=False) -> Path:
@@ -72,7 +51,7 @@ NATIVE_RUN_MANIFEST = "run_manifest.json"
 
 
 def reserve_native_output(cfg, *, n_scenarios: int, replay_dir=None) -> Path:
-    """Claim the directory before workers write, including for direct Model calls.
+    """Claim the directory before workers write, including for direct annual runner calls.
 
     The driver logger may already have created log.txt. An exclusive manifest
     creation prevents a second driver from claiming the same directory.
@@ -88,10 +67,10 @@ def reserve_native_output(cfg, *, n_scenarios: int, replay_dir=None) -> Path:
 
 def finish_native_output(directory: Path, *, requested: int, completed: int) -> None:
     """Publish the simulation file inventory after successful output collection."""
-    from basin_bmp_sim.execution.ensemble_checkpoints import _atomic_json
+    from basin_bmp_sim.common.json_io import write_json_atomic
     files = sorted(p.relative_to(directory).as_posix() for p in directory.rglob("*")
                    if p.is_file() and p != directory / NATIVE_RUN_MANIFEST)
-    _atomic_json(directory / NATIVE_RUN_MANIFEST, {
+    write_json_atomic(directory / NATIVE_RUN_MANIFEST, {
         "schema_version": 1, "status": "complete" if completed == requested else "partial",
         "requested_scenarios": requested, "completed_scenarios": completed, "files": files,
     })

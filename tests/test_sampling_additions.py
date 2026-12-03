@@ -3,11 +3,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from basin_bmp_sim.implementation.sampling import (
-    _piecewise_quantile_sample,
-    _sample_from_stats,
-    _trunc_normal,
-)
+from basin_bmp_sim.common.sampling import _piecewise_quantile_sample
+from basin_bmp_sim.common.sampling import _sample_from_stats
+from basin_bmp_sim.common.sampling import _trunc_normal
 
 
 class DummySampler:

@@ -7,15 +7,15 @@ import pytest
 from shapely.geometry import box
 
 from basin_bmp_sim.science.annual.evaluator import evaluate_annual_inventory
-from basin_bmp_sim.execution.monte_carlo_driver import _run_one_scenario
-from basin_bmp_sim.implementation.strategy import ImplementationStrategy
+from basin_bmp_sim.execution.annual.runner import _run_one_scenario
+from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from test_plet_end_to_end_regression import _config, _single_mass_afo_payload
 
 LOGGER = logging.getLogger(__name__)
 
 
 def _inventory(shared, host='P1', *, count=1):
-    return ImplementationStrategy({
+    return BMPStrategy({
         'schema_version': 1, 'base_seed': 42, 'n_realizations': 1,
         'max_placements': count, 'deterministic_design': True,
         'practices': [{'cps': 340, 'weight': 1}],
@@ -59,7 +59,7 @@ def test_fixed_afo_matches_coupled_delivered_reductions(mode, feedlot, tmp_path,
     snapshot = deepcopy(inventory)
     declaration = [340] if feedlot else []
     written = {}
-    monkeypatch.setattr('basin_bmp_sim.execution.monte_carlo_driver._write_parquet_atomic',
+    monkeypatch.setattr('basin_bmp_sim.execution.annual.runner._write_parquet_atomic',
                         lambda df, path, logger: written.setdefault((path.parent.name, path.name), df.copy()))
     coupled = _run_one_scenario(shared, cfg, 0, 1234, tmp_path)
     result = evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(1234), LOGGER,

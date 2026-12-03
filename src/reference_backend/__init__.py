@@ -1,5 +1,4 @@
-"""Independent example backend for testing the public annual-model contract.
+"""Illustrative whole-inventory evaluator integrations.
 
-Not a calibrated watershed model. It intentionally imports no native BMP,
-PLET, RUSLE, scientific context, scenario generator, or Monte Carlo driver.
+These examples demonstrate execution contracts, not scientific validation.
 """

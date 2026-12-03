@@ -8,7 +8,7 @@ import pytest
 from basin_bmp_sim.analysis.inventory_decisions import implementation_summary
 from basin_bmp_sim.domain.inventory import validate_inventory
 from basin_bmp_sim.science.annual import evaluator as adapter
-from basin_bmp_sim.implementation.strategy import ImplementationStrategy
+from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from basin_bmp_sim.science.random_streams import scientific_stream, animal_rows
 from test_annual_inventory_evaluator import _inventory
 from test_phase2_scenario_generation import _case
@@ -42,7 +42,7 @@ def _strategy():
 
 def test_independent_features_cost_and_summary():
     cfg = _strategy()
-    strategy = ImplementationStrategy(cfg)
+    strategy = BMPStrategy(cfg)
     inv = strategy.generate(1, 4)
     assert inv == strategy.generate(1, 4)
     assert inv['bmp_count'] == 3
@@ -77,11 +77,11 @@ def test_feature_strategy_rejects_invalid_dimensions_and_eligibility(problem):
     else:
         cfg['parcels'][0]['eligible_cps'].append(313)
     with pytest.raises(ValueError):
-        ImplementationStrategy(cfg)
+        BMPStrategy(cfg)
 
 
 def test_feature_inventory_does_not_claim_field_treatment():
-    inv = ImplementationStrategy(_strategy()).generate(1, 4)
+    inv = BMPStrategy(_strategy()).generate(1, 4)
     p = next(p for p in inv['placements'] if 'feature_id' in p)
     p['design']['treated'] = [{'pid': 'P1', 'fraction': 1.}]
     with pytest.raises(ValueError, match='must not imply parcel treatment'):
@@ -98,7 +98,7 @@ def test_native_feature_targets_configured_feedlot(mode, tmp_path):
     strategy['parcels'][0].update(area_ha=1., eligible_cps=[])
     strategy['features'] = [{'feature_id': 'demo', 'pid': 'P1', 'weight': 1,
                              'area_ha': .2, 'eligible_cps': [340]}]
-    inventory = ImplementationStrategy(strategy).generate(1, 4)
+    inventory = BMPStrategy(strategy).generate(1, 4)
     before = deepcopy(inventory)
     result = adapter.evaluate_annual_inventory(cfg, shared, inventory, np.random.default_rng(99), LOGGER,
                                                feedlot_practice_codes=[340])

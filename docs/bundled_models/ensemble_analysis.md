@@ -1,9 +1,12 @@
-# Coupled annual ensemble analysis and decision support
+# Historical annual ensemble analysis and decision support
 
-[Documentation index](../index.md) | [Backend/BMI guide](backend_bmi.md)
+[Documentation index](../index.md) | [Annual execution and migration](annual_execution.md)
 
-For standalone inventories evaluated independently, see the [generic metric summary workflow](../inventory_evaluation.md). The tools below consume completed **selected-backend ensemble result schema 2**
-(v2/v3 selection). They do not run science or read native Parquet outputs.
+For standalone inventories evaluated independently, see the [generic metric summary workflow](../inventory_evaluation.md). The tools below consume saved **annual ensemble result schema 2** files from
+the former selected-backend producer. That producer has been retired. The
+readers remain available to analyze previously completed work; new studies use
+`basin-bmp-run` and `basin-bmp-report`. These offline tools do not run science or
+read native Parquet outputs.
 They quantify annual signed delivered mass changes (kg), implementation cost
 (USD), and threshold attainment conditional on model assumptions. A removal
 target is not an absolute water-quality standard. Bootstrap and Wilson
@@ -49,30 +52,14 @@ assuming zero cost.
 #### Analyze an ensemble already on disk (no model rerun)
 
 ```bash
-python -m basin_bmp_sim.analysis.ensemble_analysis outputs/ensemble.json decision_support.json outputs/decision_support.json
+python -m basin_bmp_sim.analysis.annual.ensemble_analysis outputs/ensemble.json decision_support.json outputs/decision_support.json
 ```
 
-#### Generate an ensemble and analysis together
+#### New studies
 
-With an existing selected-backend `--backend-selection` (schema v2/v3):
-
-```bash
-basin-bmp-sim \
-  --backend-selection ensemble_selection.json \
-  --coupled-result outputs/ensemble.json \
-  --analysis-config decision_support.json \
-  --analysis-result outputs/decision_support.json
-```
-
-The two analysis arguments are both required when either is supplied, and
-are rejected for single-scenario backend selections or for native YAML runs.
-The configuration is validated *before* ensemble execution. The scientific
-ensemble is published normally, then the separate analysis is computed and
-published. If analysis fails after a successful simulation, the ensemble
-result is still valid and preserved; there is **no atomic two-file
-transaction**. Use the post-processing command to fix/retry analysis without
-rerunning science. Resume directories and replay definitions are read-only to
-this analyzer.
+Use the two primary study commands for new work. The former selected-backend
+simulation and sidecar flags are removed. Existing saved result-v2 files can
+still be analyzed with the command above without rerunning a simulation.
 
 ### Result schema and definitions
 
@@ -165,7 +152,7 @@ comparison configuration file**:
 Run **without rerunning scientific simulations**:
 
 ```bash
-python -m basin_bmp_sim.analysis.ensemble_comparison \
+python -m basin_bmp_sim.analysis.annual.ensemble_comparison \
     strategies.json \
     decision_support.json \
     outputs/strategy_comparison.json \
@@ -219,7 +206,7 @@ only in meaningful management strategies, may opt into Pareto analysis:
 ```
 
 `comparable` mode *also* requires identical `backend` values and an identical
-**complete** BMI index manifest, including ordered parcel IDs, pollutants,
+**complete** ordered domain manifest, including ordered parcel IDs, pollutants,
 outlets, pathways, and supported BMP identities. A model ID is an
 **analyst-provided assertion**, not a verified model/version fingerprint.
 No software check establishes scientific equivalence across external backends;
@@ -256,7 +243,7 @@ allowed; each strategy's probability uses its own denominator.
   error or imply statistically significant strategy differences.
 - Before enabling comparable mode, verify the BMP strategies share the
   relevant baseline, forcing, geography, outlet definitions, pollutant units,
-  assessment period, and cost conventions. BMI metadata alone does not prove
+  assessment period, and cost conventions. domain metadata alone does not prove
   these conditions.
 - Chart appearance may be cluttered for very large strategy sets. Chart lines
   sample thresholds for display only; report probabilities use exact scenario
@@ -301,7 +288,7 @@ fields:
 ```
 
 As in strategy-comparison, `comparable` mode requires the same backend type and exactly
-the same full BMI index manifest (pollutants, outlets, parcels and other domain
+the same full ordered domain manifest (pollutants, outlets, parcels and other domain
 indices). These checks are **necessary but insufficient**: the analyst must
 also verify the same scientific equations, inputs/forcing distribution,
 model-domain definitions, baseline and costs/uncertainty conventions. The
@@ -367,7 +354,7 @@ mass targets and optional total implementation budget to each strategy.
 Run:
 
 ```bash
-python -m basin_bmp_sim.analysis.strategy_uncertainty \
+python -m basin_bmp_sim.analysis.annual.strategy_uncertainty \
     strategies.json \
     decision_support.json \
     uncertainty.json \
@@ -441,7 +428,7 @@ calibration or inferential conclusions are inferred from these fields.
 
 Supply a JSON file matching schema version 1. The example values below are
 **illustrative only**; replace both values and identity fields with the values
-actually recorded during each BMI scenario. They must correspond exactly to
+actually recorded during each saved annual realization. They must correspond exactly to
 the `scenario_summaries` rows in the ensemble, in order.
 
 ```json
@@ -501,7 +488,7 @@ Use the existing target-attainment `decision_support.json` definition. Example:
 }
 ```
 
-The labels and outlet identifiers must match the BMI index manifest in the
+The labels and outlet identifiers must match the ordered domain manifest in the
 ensemble. The signed reduction threshold is inclusive (`removed_kg >= target`)
 and **not** an absolute concentration standard. The target-attainment budget, if any,
 is not used as a predictor; implementation cost is analyzed separately.
@@ -537,7 +524,7 @@ multiplicity adjustment is attempted.
 ### 4. Run the optional analysis
 
 ```bash
-python -m basin_bmp_sim.analysis.input_sensitivity \
+python -m basin_bmp_sim.analysis.annual.input_sensitivity \
     outputs/ensemble.json \
     input_trace.json \
     decision_support.json \
@@ -565,7 +552,7 @@ and no output may collide with any input file.
 ### Scope and scientific meaning
 
 input-sensitivity accepted a *manually supplied* realization-aligned feature matrix. The opt-in exporter extracts the **actual realized values already
-recorded** in the `CoupledReplayRecord` replay definitions embedded in selected-backend BMI ensembles. The exporter does **not** run a scientific model, generate
+recorded** in the `AnnualReplayRecord` replay definitions embedded in historical annual ensembles. The exporter does **not** run a scientific model, generate
 new random draws, change RNG state, or alter the ensemble/checkpoint/replay files.
 Its output is deterministic for an unchanged ensemble.
 
@@ -615,33 +602,18 @@ The input-sensitivity analysis accepts up to 100 features. An unusually large
 CPS×pollutant×pathway domain exceeding 100 trace columns is rejected with an
 explanation; the original ensemble remains unaffected.
 
-### Export after an existing BMI ensemble
+### Export from a saved annual ensemble
 
-Use a completed selected-backend model-neutral ensemble JSON:
+Use a completed historical annual result-v2 JSON:
 
 ```bash
-python -m basin_bmp_sim.analysis.realization_trace \
+python -m basin_bmp_sim.analysis.annual.realization_trace \
     outputs/ensemble.json \
     outputs/bmp_realization_trace.json \
     --ledger outputs/bmp_realization_ledger.json
 ```
 
-Or write the files automatically when the selected BMI ensemble finishes:
-
-```bash
-basin-bmp-sim \
-    --backend-selection ensemble_selection.json \
-    --coupled-result outputs/ensemble.json \
-    --input-trace-result outputs/bmp_realization_trace.json \
-    --input-ledger-result outputs/bmp_realization_ledger.json
-```
-
-`--input-ledger-result` is optional, but it requires `--input-trace-result`.
-These flags are **only** accepted for selected BMI ensembles; they are not
-part of the native annual YAML/Parquet CLI. Existing backend-selection
-schema versions 1, 2 and 3 remain valid, without new required keys.
-
-The selected-backend BMI generator uses the documented independent worker seed
+The former selected-backend producer used the documented independent worker seed
 schedule, which is the basis for setting `sampling_design_confirmed: true`
 for the native backend. For an **external** scientific backend, the exporter
 cannot confirm independence of any additional model-specific draws. It
@@ -652,7 +624,7 @@ trace provenance. It is not a statistical independence test.
 ### Use the trace with input-sensitivity
 
 ```bash
-python -m basin_bmp_sim.analysis.input_sensitivity \
+python -m basin_bmp_sim.analysis.annual.input_sensitivity \
     outputs/ensemble.json \
     outputs/bmp_realization_trace.json \
     decision_support.json \

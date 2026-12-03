@@ -66,7 +66,7 @@ def _simulate_wetland(
         # The response consumes an explicit physical design.  A design is
         # sampled here only for legacy direct callers of this helper.
         if design is None:
-            from basin_bmp_sim.implementation.bmp_designs import sample_bmp_design
+            from basin_bmp_sim.bmp_generation.designs import sample_bmp_design
             design = sample_bmp_design(self, parcel_idx, int(cps))
         if design.family != "wetland":
             raise ValueError(f"Expected wetland design, got {design.family!r}")

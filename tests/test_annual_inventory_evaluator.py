@@ -9,13 +9,13 @@ import pytest
 from basin_bmp_sim.science.annual import evaluator as adapter
 from basin_bmp_sim.contracts.evaluation import MetricSpec
 from basin_bmp_sim.execution.evaluation import evaluate_inventory
-from basin_bmp_sim.implementation.strategy import ImplementationStrategy
+from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from test_phase2_scenario_generation import _case
 from test_input_scopes import inputs, write_tables, plet_domain_tables
 
 
 def _inventory(codes=(340, 412, 656)):
-    strategy = ImplementationStrategy({
+    strategy = BMPStrategy({
         'schema_version': 1, 'base_seed': 33, 'n_realizations': 1,
         'max_placements': len(codes), 'deterministic_design': True,
         'practices': [{'cps': cps, 'weight': 1} for cps in codes],
@@ -34,9 +34,9 @@ def test_fixed_inventory_repeated_evaluation(case, tmp_path, monkeypatch):
     cfg.update(bmp_limit_n=0, bmp_limit_usd=0., bmp_fail_rate=0.)
     def forbidden(*args, **kwargs):
         raise AssertionError('Physical implementation or cost was resampled')
-    monkeypatch.setattr('basin_bmp_sim.implementation.coupled_generator.sample_bmp_design', forbidden)
-    monkeypatch.setattr('basin_bmp_sim.implementation.coupled_generator.CoupledImplementationGenerator.next_placement', forbidden)
-    monkeypatch.setattr('basin_bmp_sim.implementation.sampling_context.SamplingContext._get_bmp_cost', forbidden)
+    monkeypatch.setattr('basin_bmp_sim.execution.annual.generation.sample_bmp_design', forbidden)
+    monkeypatch.setattr('basin_bmp_sim.execution.annual.generation.AnnualPlacementGenerator.next_realization', forbidden)
+    monkeypatch.setattr('basin_bmp_sim.execution.annual.context.AnnualPlacementContext._get_bmp_cost', forbidden)
     metrics = tuple(MetricSpec(f'{p}_export', 'kg/yr', 'outlet', ('O1',), 'annual', True)
                     for p in shared['pollutants'])
     def evaluate(value, rng):
@@ -97,7 +97,7 @@ def test_factory_rejects_undeclared_nested_scientific_input(tmp_path):
         adapter.create_evaluator({}, {'model_config': model})
 
 
-def test_both_annual_factories_through_ensemble_runner(inputs, tmp_path):
+def test_both_annual_formulations_through_ensemble_runner(inputs, tmp_path):
     import json
     import yaml
     from basin_bmp_sim.execution.generate_inventory import generate_inventories
@@ -230,7 +230,8 @@ def test_afo_factory_through_ensemble_runner(inputs, tmp_path):
     result = json.loads((out / 'evaluation_1.json').read_text())
     assert result['total_cost_usd'] == 123.
     assert 'animal_operations' in json.loads(manifest.read_text())['input_files']
-    from basin_bmp_sim.execution.stream_inventory import stream_ensemble, iter_retained_evaluations
+    from basin_bmp_sim.execution.stream_inventory import stream_ensemble
+    from basin_bmp_sim.outputs.streaming import iter_retained_evaluations
     stream = tmp_path / 'stream'
     stream_ensemble(strategy, evaluation, stream, retention='detailed')
     assert list(iter_retained_evaluations(stream)) == [result]

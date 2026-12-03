@@ -17,9 +17,10 @@ from basin_bmp_sim.science.process_method_registry import (
     PROCESS_IMPLEMENTATIONS, ProcessImplementation,
     resolve_process_method, resolve_plet_process_methods,
 )
-from basin_bmp_sim.science.formulations.annual_realization import AnnualModelRealization
-from basin_bmp_sim.science.model_context import ScenarioModelContext
-from basin_bmp_sim.implementation.coupled_generator import CoupledImplementationGenerator
+from basin_bmp_sim.science.annual.realization import AnnualModelRealization
+from basin_bmp_sim.science.annual.context import AnnualScientificContext
+from basin_bmp_sim.execution.annual.generation import AnnualPlacementGenerator
+from basin_bmp_sim.execution.annual.context import AnnualPlacementContext
 from test_phase2_scenario_generation import _case
 
 
@@ -57,7 +58,7 @@ def test_runoff_and_nutrient_registry_dispatch_actually_executed(tmp_path, monke
             PROCESS_IMPLEMENTATIONS[family], identifier,
             ProcessImplementation(family, identifier, wrapper),
         )
-    ctx = ScenarioModelContext(cfg, base, logging.getLogger("phase4.process"), seed)
+    ctx = AnnualScientificContext(cfg, base, logging.getLogger("phase4.process"), seed)
     scientific = AnnualModelRealization.initialize(ctx, ctx.logger)
     assert scientific.method_plan.formulation.identifier == "plet_rusle_annual_v1"
     assert calls["runoff"] > 0
@@ -81,15 +82,17 @@ def test_bmp_response_registry_dispatch_used_by_realization(tmp_path, monkeypatc
     # Limit the choices to an in-field BMP for the injected dispatch check.
     base["bmp_cps"] = [340]
     base["bmp_selection_probs"] = [1.0]
-    ctx = ScenarioModelContext(cfg, base, logging.getLogger("phase4.bmp"), seed)
+    ctx = AnnualScientificContext(cfg, base, logging.getLogger("phase4.bmp"), seed)
+    generation = AnnualPlacementContext(ctx, seed)
+    generation.rng = ctx.rng
     scientific = AnnualModelRealization.initialize(ctx, ctx.logger)
-    generator = CoupledImplementationGenerator(ctx, cfg)
-    placement = generator.next_realization(ctx)
+    generator = AnnualPlacementGenerator(generation, cfg)
+    placement = generator.next_realization(generation)
     assert placement.choice.cps == 340
     pending = scientific.apply_placement(placement, 1)
     assert len(events) == 1
-    realized = generator.complete_placement(ctx, placement, recovery_gains=pending.recovery_gains)
-    scientific.complete_placement(pending, realized.cost_usd)
+    generator.complete_placement(generation, placement, recovery_gains=pending.recovery_gains)
+    scientific.complete_placement(pending)
 
 
 def test_incomplete_or_unregistered_formulations_rejected_preflight(monkeypatch):

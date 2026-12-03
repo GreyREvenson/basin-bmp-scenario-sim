@@ -3,27 +3,30 @@ from __future__ import annotations
 
 from hashlib import sha256
 import json
+from pathlib import Path
+import subprocess
 import sys
 
 import pytest
 
-from basin_bmp_sim.execution import cli as run_model
-from basin_bmp_sim.execution.backend_selection import run_backend_selection
-from basin_bmp_sim.analysis.input_sensitivity import write_input_sensitivity
-from basin_bmp_sim.analysis.realization_trace import (
-    extract_realization_trace, write_realization_trace,
-)
-from test_phase12_backend_ensembles import _selection
-from test_phase13_checkpointed_ensembles import _v3
-from test_phase9_independent_bmi_initialization import _mocked_config_inputs
+from basin_bmp_sim.analysis.annual.input_sensitivity import write_input_sensitivity
+from basin_bmp_sim.analysis.annual.ensemble_statistics import summarize_ensemble
+from basin_bmp_sim.analysis.annual.realization_trace import extract_realization_trace
+from basin_bmp_sim.analysis.annual.realization_trace import write_realization_trace
+
+
 
 
 def _ensemble(monkeypatch, tmp_path, *, n=4, case="mixed_budget"):
-    manifest, _, _, _ = _mocked_config_inputs(monkeypatch, tmp_path, case)
-    selection = _selection(tmp_path, manifest, n=n)
+    frozen = Path(__file__).parent / "golden" / f"annual_result_v2_native_{case}.json"
+    data = json.loads(frozen.read_bytes())
+    if n != data["n_scenarios"]:
+        data = summarize_ensemble(data["scenarios"][:n], backend=data["backend"],
+                                  base_seed=data["base_seed"],
+                                  first_scenario_id=data["first_scenario_id"])
     source = tmp_path / "ensemble.json"
-    run_backend_selection(selection, source)
-    return selection, source
+    source.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return None, source
 
 
 def test_trace_contains_actual_realized_bmp_values_and_is_deterministic(monkeypatch, tmp_path):
@@ -71,29 +74,8 @@ def test_phase17_accepts_automatic_trace(monkeypatch, tmp_path):
     assert json.loads(output.read_text())["n_scenarios"] == 4
 
 
-def test_checkpointed_and_serial_export_are_identical(monkeypatch, tmp_path):
-    selection, source = _ensemble(monkeypatch, tmp_path, n=3)
-    manifest = tmp_path / json.loads(selection.read_text())["component_manifest"]
-    selection_v3 = _v3(tmp_path, manifest, n=3)
-    checkpointed = tmp_path / "checkpointed.json"
-    run_backend_selection(selection_v3, checkpointed)
-    assert source.read_bytes() == checkpointed.read_bytes()
-    a, b = tmp_path / "a.json", tmp_path / "b.json"
-    write_realization_trace(source, a)
-    write_realization_trace(checkpointed, b)
-    assert a.read_bytes() == b.read_bytes()
 
 
-def test_cli_opt_in_writes_sidecars_without_changing_ensemble(monkeypatch, tmp_path):
-    selection, original = _ensemble(monkeypatch, tmp_path, n=3)
-    copied = tmp_path / "cli_ensemble.json"
-    trace, ledger = tmp_path / "cli_trace.json", tmp_path / "cli_ledger.json"
-    monkeypatch.setattr(sys, "argv", ["basin-bmp-sim", "--backend-selection", str(selection),
-                 "--coupled-result", str(copied), "--input-trace-result", str(trace),
-                 "--input-ledger-result", str(ledger)])
-    run_model.main()
-    assert copied.read_bytes() == original.read_bytes()
-    assert trace.is_file() and ledger.is_file()
 
 
 def test_external_requires_explicit_independent_draw_assertion(monkeypatch, tmp_path):
@@ -130,3 +112,16 @@ def test_invalid_and_tampered_inputs_never_replace_existing_trace(monkeypatch, t
     with pytest.raises(ValueError):
         write_realization_trace(source, prior)
     assert prior.read_bytes() == b"prior valid trace"
+
+
+def test_offline_trace_cli_preserves_historical_ensemble(monkeypatch, tmp_path):
+    _, source = _ensemble(monkeypatch, tmp_path, n=3)
+    original = source.read_bytes()
+    trace, ledger = tmp_path / "trace.json", tmp_path / "ledger.json"
+    completed = subprocess.run([
+        sys.executable, "-m", "basin_bmp_sim.analysis.annual.realization_trace",
+        str(source), str(trace), "--ledger", str(ledger),
+    ], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=25)
+    assert completed.returncode == 0, completed.stderr
+    assert source.read_bytes() == original
+    assert trace.is_file() and ledger.is_file()

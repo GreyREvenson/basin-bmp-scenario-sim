@@ -13,12 +13,18 @@ import yaml
 from basin_bmp_sim.common.io import _UniqueConfigLoader
 from basin_bmp_sim.common.json_io import write_json
 from basin_bmp_sim.common.paths import replace_with_windows_retry, validate_output_paths
-from basin_bmp_sim.execution.input_provenance import (
-    _file_content_sha256, _require_stable_database, scientific_software_manifest, sqlite_companions,
-)
-from basin_bmp_sim.implementation.parcel_source import parcel_source_path, domain_source_path
-from basin_bmp_sim.implementation.strategy_inputs import absolute_strategy_paths, cost_source_path, resolve_strategy, strategy_sources
-from basin_bmp_sim.implementation.strategy import ImplementationStrategy, SEED_POLICY
+from basin_bmp_sim.common.provenance import _file_content_sha256
+from basin_bmp_sim.common.provenance import _require_stable_database
+from basin_bmp_sim.common.provenance import scientific_software_manifest
+from basin_bmp_sim.common.provenance import sqlite_companions
+from basin_bmp_sim.config.parcel_source import parcel_source_path
+from basin_bmp_sim.config.parcel_source import domain_source_path
+from basin_bmp_sim.config.strategy import absolute_strategy_paths
+from basin_bmp_sim.config.strategy import cost_source_path
+from basin_bmp_sim.config.strategy import resolve_strategy
+from basin_bmp_sim.config.strategy import strategy_sources
+from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
+from basin_bmp_sim.bmp_generation.strategy import SEED_POLICY
 from basin_bmp_sim.domain.inventory import INVENTORY_SCHEMA_VERSION
 
 
@@ -61,7 +67,7 @@ def generate_inventories(strategy_path: str | Path, output_dir: str | Path, *, g
         raise ValueError("Domain source changed during strategy preparation")
     if cost is not None and _source_hash(cost) != cost_hash:
         raise ValueError("Cost table changed during strategy preparation")
-    strategy = ImplementationStrategy(resolved)
+    strategy = BMPStrategy(resolved)
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ValueError("Standalone output directory must be new or empty")
     out.mkdir(parents=True, exist_ok=True)

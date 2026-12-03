@@ -1,4 +1,4 @@
-"""Canonical annual evaluator selection preserves assets and public factory aliases."""
+"""Canonical annual evaluator discovery stays separate from scientific execution."""
 from __future__ import annotations
 
 import json
@@ -11,15 +11,12 @@ import pytest
 import yaml
 
 import basin_bmp_sim
-from basin_bmp_sim.execution.input_provenance import (
-    ANNUAL_EVALUATOR,
-    ANNUAL_EVALUATOR_ALIASES,
-    evaluation_input_paths,
-)
+from basin_bmp_sim.config.evaluation import ANNUAL_EVALUATOR
+from basin_bmp_sim.config.evaluation import evaluation_input_paths
 from test_input_scopes import inputs, plet_domain_tables, write_tables
 
 
-def test_annual_discovery_keeps_aliases_and_explicit_asset_labels(tmp_path):
+def test_annual_discovery_keeps_explicit_asset_labels(tmp_path):
     domain = tmp_path / 'domain.gpkg'
     domain.touch()
     afo = tmp_path / 'afo.gpkg'
@@ -36,14 +33,12 @@ def test_annual_discovery_keeps_aliases_and_explicit_asset_labels(tmp_path):
     }), encoding='utf-8')
     expected = {'model_config': form, 'explicit_domain': domain,
                 'animal_operations': afo, 'manure_loading.excretion_factors': factors}
-    for factory in ANNUAL_EVALUATOR_ALIASES:
-        config = {'factory': factory,
-                  'input_files': {'model_config': form.name, 'explicit_domain': domain.name}}
-        assert evaluation_input_paths(config, tmp_path) == expected
-        factors.unlink()
-        with pytest.raises(FileNotFoundError):
-            evaluation_input_paths(config, tmp_path)
-        factors.touch()
+    config = {'factory': ANNUAL_EVALUATOR,
+              'input_files': {'model_config': form.name, 'explicit_domain': domain.name}}
+    assert evaluation_input_paths(config, tmp_path) == expected
+    factors.unlink()
+    with pytest.raises(FileNotFoundError):
+        evaluation_input_paths(config, tmp_path)
 
 
 def test_discovery_does_not_load_science_or_execute_unknown_factory(tmp_path):
@@ -56,15 +51,14 @@ import yaml
 
 class BlockScientificExecution(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.startswith(('basin_bmp_sim.science', 'basin_bmp_sim.interfaces.bmi')):
+        if fullname.startswith(('basin_bmp_sim.science', 'basin_bmp_sim.execution.annual')):
             raise AssertionError('Discovery imported scientific execution: ' + fullname)
         if fullname == 'untrusted_discovery_probe':
             raise AssertionError('Discovery imported an arbitrary evaluator')
 
 sys.meta_path.insert(0, BlockScientificExecution())
-from basin_bmp_sim.execution.input_provenance import (
-    ANNUAL_EVALUATOR_ALIASES, evaluation_input_paths, scientific_input_references,
-)
+from basin_bmp_sim.config.evaluation import ANNUAL_EVALUATOR, evaluation_input_paths
+from basin_bmp_sim.config.annual.assets import scientific_input_references
 root = Path(sys.argv[1])
 domain = root / 'domain.gpkg'; domain.touch()
 afo = root / 'afo.gpkg'; afo.touch()
@@ -72,10 +66,9 @@ form = root / 'formulation.yaml'
 cfg = {'domain': domain.name, 'animal_operations': afo.name,
        'manure_loading': {'method': 'mass_based'}}
 form.write_text(yaml.safe_dump(cfg), encoding='utf-8')
-for factory in ANNUAL_EVALUATOR_ALIASES:
-    assert set(evaluation_input_paths(
-        {'factory': factory, 'input_files': {'model_config': form.name}}, root
-    ).values()) == {form, domain, afo}
+assert set(evaluation_input_paths(
+    {'factory': ANNUAL_EVALUATOR, 'input_files': {'model_config': form.name}}, root
+).values()) == {form, domain, afo}
 references = dict(scientific_input_references(cfg, root))
 assert references['bundled_afo_excretion_factors'].is_file()
 assert evaluation_input_paths(
@@ -88,8 +81,8 @@ assert evaluation_input_paths(
 
 
 @pytest.mark.parametrize('mode', ['statistical', 'plet_rusle'])
-def test_legacy_and_canonical_factory_produce_identical_evaluations(inputs, tmp_path, mode):
-    """An existing YAML factory path still executes the same native science."""
+def test_canonical_factory_repeats_evaluations(inputs, tmp_path, mode):
+    """The same prepared inventories and seed reproduce the annual science."""
     from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
     from basin_bmp_sim.execution.generate_inventory import generate_inventories
 
@@ -117,11 +110,9 @@ def test_legacy_and_canonical_factory_produce_identical_evaluations(inputs, tmp_
                      'location_ids': ['A'], 'temporal_support': 'annual', 'paired_baseline': True}],
     }
     outputs = []
-    factories = [ANNUAL_EVALUATOR,
-                 'basin_bmp_sim.interfaces.annual_inventory_evaluator:create_evaluator']
-    for index, factory in enumerate(factories):
+    for index in range(2):
         evaluation = tmp_path / f'evaluation_{index}.yaml'
-        evaluation.write_text(yaml.safe_dump({**spec, 'factory': factory}), encoding='utf-8')
+        evaluation.write_text(yaml.safe_dump({**spec, 'factory': ANNUAL_EVALUATOR}), encoding='utf-8')
         out = tmp_path / f'evaluated_{index}'
         manifest = json.loads(evaluate_ensemble(evaluation, inventory_dir, out).read_text())
         assert manifest['status'] == 'complete'

@@ -1,4 +1,4 @@
-"""SVG figures for completed annual coupled-ensemble strategy comparisons.
+"""SVG figures for saved annual ensemble strategy comparisons.
 
 The renderers consume validated comparison data and never rerun a formulation
 or modify its results. Statistical comparisons are owned by ``analysis``.

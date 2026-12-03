@@ -49,7 +49,7 @@ if str(ROOT) not in sys.path:
 from basin_bmp_sim.config.loading import load_and_validate_all
 from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
 from basin_bmp_sim.common.logging import make_logger
-from basin_bmp_sim.execution.monte_carlo_driver import Model
+from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner
 from basin_bmp_sim.science.nutrients.surface_load_plet_emc import calculate_plet_pathway_load_rates, calculate_load_diagnostics
 
 INCH_OVER_HA_TO_LITERS = 254_000.0
@@ -373,7 +373,7 @@ def _run_one_cps(
     data["parcel_p"] = pd.DataFrame(
         [{"pid": int(pid), "probability": 1.0}]
     )
-    model = Model(cfg, data, logger)
+    model = AnnualEnsembleRunner(cfg, data, logger)
     model.run_all_scenarios()
 
     bmps_path = scenario_out / "bmps" / "s1.parquet"

@@ -15,7 +15,7 @@ from shapely.geometry import box, mapping
 
 from basin_bmp_sim.config import loading as input_config
 
-from basin_bmp_sim.implementation import sampling
+import basin_bmp_sim.common.sampling as sampling
 from basin_bmp_sim.common.logging import make_logger
 from basin_bmp_sim.science.plet_sampling import _sample_parameter_table
 from utils import download_wbd_huc12 as wbd

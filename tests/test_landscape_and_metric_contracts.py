@@ -12,7 +12,7 @@ from basin_bmp_sim.domain.landscape import landscape_fingerprint
 from basin_bmp_sim.contracts.evaluation import parse_metrics
 from basin_bmp_sim.execution.evaluation import evaluate_inventory
 from basin_bmp_sim.science.annual.evaluator import evaluate_annual_inventory
-from basin_bmp_sim.implementation.strategy import ImplementationStrategy
+from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from test_phase2_scenario_generation import _case
 from test_annual_inventory_evaluator import _inventory
 
@@ -48,7 +48,7 @@ def test_zero_dimension_grassed_design_rejected(field):
 def test_complete_landscape_hash_prevents_hidden_geometry_change(tmp_path):
     shared, cfg, _ = _case('statistical_multi', tmp_path)
     ids = ['P1']
-    strategy = ImplementationStrategy({'schema_version':1, 'base_seed':1, 'n_realizations':1,
+    strategy = BMPStrategy({'schema_version':1, 'base_seed':1, 'n_realizations':1,
         'max_placements':1, 'complete_landscape':True, 'practices':[{'cps':340,'weight':1}],
         'parcels':[{'pid':'P1','area_ha':1.,'perim_m':100.,'weight':1,
                     'eligible_cps':[340],'downstream_pid':None}]})

@@ -5,24 +5,21 @@ import logging
 import sqlite3
 
 import pytest
+import yaml
 
 from basin_bmp_sim.common import io
 from basin_bmp_sim.common.logging import make_logger
-from basin_bmp_sim.execution import cli, ensemble_checkpoints as checkpoints
-from basin_bmp_sim.execution.backend_selection import run_backend_selection
-from basin_bmp_sim.execution.input_provenance import scientific_input_manifest
+from basin_bmp_sim.execution import cli, stream_inventory
+from basin_bmp_sim.config.annual.assets import scientific_input_manifest
 from basin_bmp_sim.execution.output_safety import validate_native_output
-from basin_bmp_sim.interfaces.bmi import MonteCarloDriverBmi
 from model_test_cases import make_statistical_case
-from test_phase13_checkpointed_ensembles import _v3
-from test_phase9_independent_bmi_initialization import _mocked_config_inputs
+from test_streaming_ensemble import _write
 
 
-@pytest.mark.parametrize('entrypoint', ['cli', 'bmi'])
-def test_file_initialized_native_run_with_real_logger(tmp_path, monkeypatch, entrypoint):
+def test_file_initialized_native_run_with_real_logger(tmp_path, monkeypatch):
     from basin_bmp_sim.config import loading, settings
     from basin_bmp_sim.config.validation import configuration
-    from basin_bmp_sim.execution import monte_carlo_driver as driver
+    import basin_bmp_sim.execution.annual.runner as driver
     output = tmp_path / 'out'
     cfg, data = make_statistical_case(output, n_jobs=1, n_scenarios=1,
                                       random_seed=42, bmp_limit_n=1)
@@ -42,13 +39,7 @@ def test_file_initialized_native_run_with_real_logger(tmp_path, monkeypatch, ent
     monkeypatch.setattr(driver, '_write_parquet_atomic', write)
     monkeypatch.setattr(io, '_write_parquet_atomic', write)
     try:
-        if entrypoint == 'cli':
-            assert cli.run_from_config(config, console=False, make_plots=False) == output
-        else:
-            bmi = MonteCarloDriverBmi()
-            bmi.initialize(str(config))
-            bmi.update()
-            bmi.finalize()
+        assert cli.run_from_config(config, console=False, make_plots=False) == output
         manifest = json.loads((output / 'run_manifest.json').read_text())
         assert manifest['status'] == 'complete'
         assert manifest['completed_scenarios'] == 1
@@ -129,25 +120,35 @@ def test_output_preflight_protects_sqlite_companion_names(tmp_path, suffix):
     assert not target.exists()
 
 
-def test_wal_created_during_worker_invalidates_checkpoints(tmp_path, monkeypatch):
-    manifest, _, _, _ = _mocked_config_inputs(monkeypatch, tmp_path, 'mixed_budget')
-    source = tmp_path / 'data.gpkg'
+def test_wal_created_during_worker_invalidates_stream_checkpoint(tmp_path, monkeypatch):
+    strategy, evaluation, cfg = _write(tmp_path)
+    source = tmp_path / "data.gpkg"
+    cfg["factory"] = "declared_asset_evaluator:create_evaluator"
+    cfg["input_files"] = {"database": source.name}
+    evaluation.write_text(yaml.safe_dump(cfg), encoding="utf-8")
     with closing(sqlite3.connect(source)) as writer:
-        writer.execute('CREATE TABLE data (value INTEGER)')
+        writer.execute("CREATE TABLE data (value INTEGER)")
         writer.commit()
-        writer.execute('PRAGMA journal_mode=WAL')
-        (tmp_path / 'watershed.yaml').write_text('parcels: data.gpkg\n')
-        selected = _v3(tmp_path, manifest, n=1)
-        original = checkpoints._run_one_worker
-        def worker(*args):
-            record = original(*args)
-            writer.execute('INSERT INTO data VALUES (1)')
+        writer.execute("PRAGMA journal_mode=WAL")
+        original = stream_inventory._Worker.evaluate
+
+        def worker(self, realization_id):
+            record = original(self, realization_id)
+            writer.execute("INSERT INTO data VALUES (1)")
             writer.commit()
             return record
-        monkeypatch.setattr(checkpoints, '_run_one_worker', worker)
-        destination = tmp_path / 'result.json'
-        destination.write_text('old result')
-        with pytest.raises(ValueError, match='active WAL or journal'):
-            run_backend_selection(selected, destination)
-        assert destination.read_text() == 'old result'
-        assert (tmp_path / 'checkpoints' / '.unverified-run.json').is_file()
+
+        monkeypatch.setattr(stream_inventory._Worker, "evaluate", worker)
+        output = tmp_path / "stream"
+        with pytest.raises(ValueError, match="active WAL or journal"):
+            stream_inventory.stream_ensemble(strategy, evaluation, output, batch_size=1)
+        assert not (output / "run_manifest.json").exists()
+        assert not (output / "summary.json").exists()
+        with closing(sqlite3.connect(output / "stream.sqlite")) as checkpoint:
+            assert checkpoint.execute("SELECT next_index,status FROM checkpoint").fetchone() == (0, "invalid")
+            assert checkpoint.execute("SELECT COUNT(*) FROM evaluations").fetchone()[0] == 0
+        writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    monkeypatch.setattr(stream_inventory._Worker, "evaluate", lambda *args: pytest.fail("invalid checkpoint reused"))
+    # The changed database cannot resume this run even after its WAL is checkpointed.
+    with pytest.raises(ValueError, match="inputs, software or retention settings differ"):
+        stream_inventory.stream_ensemble(strategy, evaluation, output, resume=True)

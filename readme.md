@@ -104,11 +104,11 @@ and completed scientific output formats remain unchanged.
 
 ## Annual execution during migration
 
-The primary study workflow evaluates physical inventories through the model-neutral callable contract. BMI is not required for these integrations. The older annual, sequential BMI path is still present while its direct-call replacement and retirement are developed. The common evaluator boundary is in place; the current annual verification checks still cover that older BMI route. Use the [model integration guide](docs/model_integration.md) for new integrations.
+The study workflow evaluates physical inventories through a model-neutral Python callable. The bundled native annual workflow also uses direct Python calls. New scientific integrations implement the [evaluator contract](docs/model_integration.md); they do not need a prescribed internal model lifecycle. The former BMI adapters and selected-backend API have been removed. See the [source and execution migration guide](docs/source_migration.md) for changed Python imports and historical result support, and [developer verification](docs/release_verification.md) for checks of the supported study workflow.
 
 The bundled annual formulations evaluate fixed inventories through the optional [water-quality evaluator](docs/bundled_models/independent_inventory.md), including compatible animal feeding operation configurations. Install the native dependencies with `python -m pip install -e ".[native]"`. See [bundled scientific implementations](docs/bundled_models/index.md) for scientific assumptions, configurations and examples.
 
-A saved record of a coupled run includes placement-specific scientific draws as well as physical choices, so the original run can be replayed with its original inputs and seeds. This is the meaning of the internal name `CoupledReplayRecord`; it is a different artifact from the physical inventory used to compare formulations. See [the replay explanation](docs/terminology.md#what-is-a-coupled-replay-record).
+An `AnnualReplayRecord` saves the native annual run’s placement choices, designs, scientific response draws, recovery gains and costs. Replaying it requires the original scientific inputs and matching seeds. It is distinct from the physical inventory used to compare formulations. See [the replay explanation](docs/terminology.md#what-is-an-annual-replay-record).
 
 ## Scope and reproducibility
 

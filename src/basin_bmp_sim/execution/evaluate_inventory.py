@@ -10,43 +10,40 @@ import sys
 
 import yaml
 
+from basin_bmp_sim.config.evaluation import parse_evaluation
+from basin_bmp_sim.common.provenance import snapshot_assets
 from basin_bmp_sim.analysis import trajectories
 from basin_bmp_sim.analysis.inventory_summary import summarize_evaluations
 from basin_bmp_sim.analysis.uncertainty_experiment import parse_targets, summarize_experiment, summarize_targets
-from basin_bmp_sim.interfaces.uncertainty import (
-    EXPERIMENT_SEED_POLICY, draw_parameter_set, experiment_evaluation_seed, parse_experiment,
-)
+from basin_bmp_sim.common.random_streams import EXPERIMENT_SEED_POLICY
+from basin_bmp_sim.execution.experiments import draw_parameter_set
+from basin_bmp_sim.common.random_streams import experiment_evaluation_seed
+from basin_bmp_sim.config.experiments import parse_experiment
 from basin_bmp_sim.common.io import _UniqueConfigLoader
 from basin_bmp_sim.common.json_io import decode_json, write_json
 from basin_bmp_sim.common.paths import replace_with_windows_retry, validate_output_paths
-from basin_bmp_sim.execution.input_provenance import (
-    _file_content_sha256, _files_for_path, _require_stable_database,
-    scientific_software_manifest, external_factory_source, sqlite_companions, evaluation_input_paths,
-)
+from basin_bmp_sim.common.provenance import _file_content_sha256
+from basin_bmp_sim.common.provenance import _files_for_path
+from basin_bmp_sim.common.provenance import _require_stable_database
+from basin_bmp_sim.common.provenance import scientific_software_manifest
+from basin_bmp_sim.common.provenance import external_factory_source
+from basin_bmp_sim.common.provenance import sqlite_companions
+from basin_bmp_sim.config.evaluation import evaluation_input_paths
 from basin_bmp_sim.common.validation import fields, integer, text
-from basin_bmp_sim.execution.inventory_artifacts import inventory_source
+from basin_bmp_sim.outputs.inventories import inventory_source
 from basin_bmp_sim.contracts.evaluation import (
     EVALUATION_SCHEMA_VERSION, evaluator_rng_policy, parse_metrics,
 )
-from basin_bmp_sim.execution.evaluation import (
-    EVALUATION_SEED_POLICY, evaluate_inventory, load_evaluator_factory, open_evaluator,
-)
+from basin_bmp_sim.common.random_streams import EVALUATION_SEED_POLICY
+from basin_bmp_sim.execution.evaluation import evaluate_inventory
+from basin_bmp_sim.execution.evaluation import load_evaluator_factory
+from basin_bmp_sim.execution.evaluation import open_evaluator
 
 
 def _digest(raw):
     return sha256(raw).hexdigest()
 
 
-def _snapshot_assets(assets):
-    result = {}
-    for label, path in assets.items():
-        files = []
-        for file in _files_for_path(path):
-            file = file.resolve()
-            _require_stable_database(file)
-            files.append({"path": str(file), "sha256": _file_content_sha256(file)})
-        result[label] = sorted(files, key=lambda x: x["path"])
-    return result
 
 
 
@@ -60,21 +57,10 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
     source = Path(config_path).resolve(strict=True)
     raw = source.read_bytes()
     config = yaml.load(raw.decode("utf-8-sig"), Loader=_UniqueConfigLoader)
-    fields(config, {"schema_version", "evaluation_base_seed", "factory", "metrics"},
-           {"parameters", "input_files", "experiment", "targets", "trajectory"}, "evaluation configuration")
-    if integer(config["schema_version"], "schema_version") != EVALUATION_SCHEMA_VERSION:
-        raise ValueError("Unsupported evaluation configuration schema")
-    seed = integer(config["evaluation_base_seed"], "evaluation_base_seed", high=2**64-1)
-    metrics = parse_metrics(config["metrics"])
-    factory_name = text(config["factory"], "factory")
-    if not re.fullmatch(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*", factory_name):
-        raise ValueError("factory must be an importable module:callable")
-    parameters, inputs = config.get("parameters", {}), config.get("input_files", {})
-    if not isinstance(parameters, dict) or not isinstance(inputs, dict):
-        raise ValueError("parameters and input_files must be mappings")
-    experiment = parse_experiment(config["experiment"], parameters) if "experiment" in config else None
-    targets = parse_targets(config.get("targets", []), metrics)
-    trajectory_config = trajectories.parse_trajectory(config.get("trajectory"), metrics, targets)
+    plan = parse_evaluation(config)
+    seed, metrics, factory_name = plan.base_seed, plan.metrics, plan.factory
+    parameters, experiment = plan.parameters, plan.experiment
+    targets, trajectory_config = plan.targets, plan.trajectory
     trajectory_state = {}
     assets = evaluation_input_paths(config, source.parent)
     root, out = Path(inventory_dir).resolve(strict=True), Path(output_dir).resolve()
@@ -93,7 +79,7 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
     # Draw and validate all configured outer parameters before reserving output.
     draws = {o: draw_parameter_set(experiment, seed, o) if experiment else {}
              for o in range(1, parameter_sets + 1)}
-    asset_snapshot = _snapshot_assets(assets)
+    asset_snapshot = snapshot_assets(assets)
     if evaluation_input_paths(config, source.parent) != assets:
         raise ValueError("Scientific input references changed during preparation")
     factory_source = external_factory_source(factory_name)
@@ -165,7 +151,7 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
     if (inventory_source(root) != (n, hashes, inventory_manifest_hash)
             or _file_content_sha256(source) != _digest(raw)
             or evaluation_input_paths(config, source.parent) != assets
-            or _snapshot_assets(assets) != asset_snapshot
+            or snapshot_assets(assets) != asset_snapshot
             or scientific_software_manifest(factory_name) != software):
         raise ValueError("Evaluation inputs or software changed during execution")
     if (_file_content_sha256(out / "evaluation.yaml") != _digest(raw)

@@ -4,7 +4,7 @@
 
 For a runnable example, see the [independent workflow tutorial](../examples/independent/readme.md).
 
-Generate spatially explicit realizations of individual BMP implementations **without an environmental model**. The generator requires parcel identifiers, physical dimensions, practice eligibility and selection weights, not pollutant inputs, load generation modes, efficiencies, outlets, or a BMI backend.
+Generate spatially explicit realizations of individual BMP implementations **without an environmental model**. The generator requires parcel identifiers, physical dimensions, practice eligibility and selection weights, not pollutant inputs, load generation modes, efficiencies, outlets, or a scientific evaluator.
 
 Use this workflow to study implementation uncertainty alone, generate inventories for independent scientific models, or compare outcomes for the same physical realizations under alternative model structures. A deterministic model can evaluate each inventory; a parameter-perturbed deterministic model or a stochastic model can additionally represent environmental and performance uncertainty. The standalone generator does not evaluate environmental outcomes or assign performance/failure draws.
 
@@ -128,12 +128,12 @@ Every realization has its own uint64 child seed derived using NumPy SeedSequence
 ```python
 from pathlib import Path
 from basin_bmp_sim.common.io import read_config
-from basin_bmp_sim.implementation.strategy_inputs import resolve_strategy
-from basin_bmp_sim.implementation.strategy import ImplementationStrategy
+from basin_bmp_sim.config.strategy import resolve_strategy
+from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from basin_bmp_sim.domain.inventory import validate_inventory
 
 path = Path("strategy.yaml").resolve()
-strategy = ImplementationStrategy(resolve_strategy(read_config(path), path.parent))
+strategy = BMPStrategy(resolve_strategy(read_config(path), path.parent))
 for realization_id, seed in enumerate(strategy.worker_seeds(), 1):
     inventory = strategy.generate(realization_id, seed)
     validate_inventory(inventory)  # also enforced by the generator
@@ -142,7 +142,7 @@ for realization_id, seed in enumerate(strategy.worker_seeds(), 1):
 
 For file-backed strategies, prefer the CLI when provenance and source-change checks are needed. The Python resolver loads the domain and optional cost table; callers using it directly must keep the database immutable and manage provenance themselves. The API validates once and creates fresh stochastic state per realization. The CLI writes one realization at a time rather than keeping the whole ensemble in memory. It currently generates serially.
 
-The physical inventory format is distinct from the annual BMI coupled replay format, which carries model-specific response draws and recovery information. The coupled BMI drivers do not consume standalone inventories directly; use the [fixed-inventory annual water-quality adapter](bundled_models/independent_inventory.md) to evaluate compatible inventories (including explicitly declared feedlot practices) with the bundled scientific models. Independent scientific models can consume these inventories through the [independent evaluation interface and CLI](inventory_evaluation.md), which support arbitrary declared scalar environmental responses. Continue using coupled execution when subsequent implementation decisions need modeled feedback.
+The physical inventory format describes placements, designs and costs. A native annual replay also carries model-specific response draws and recovery information and has a separate saved format. Use the [fixed-inventory annual water-quality evaluator](bundled_models/independent_inventory.md) for compatible inventories, including explicitly declared feedlot practices. Other scientific models consume inventories through the [callable evaluation contract and CLI](inventory_evaluation.md), which support declared scalar environmental responses. The [native annual workflow](bundled_models/annual_execution.md) retains the bundled sequential placement/response behavior.
 
 ## Uncertainty interpretation
 

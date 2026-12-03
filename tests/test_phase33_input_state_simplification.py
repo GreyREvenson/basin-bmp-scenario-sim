@@ -14,10 +14,10 @@ from basin_bmp_sim.config.bmp_loading import load_bmp_selection_probabilities
 from basin_bmp_sim.domain.statistics_validation import (
     validate_named_parameter_stats, validate_numeric_distribution_rows,
 )
-from basin_bmp_sim.execution import monte_carlo_driver
-from basin_bmp_sim.science.model_context import ScenarioModelContext
-from basin_bmp_sim.science.prepared_inputs import PreparedModelInputs
-from basin_bmp_sim.implementation.coupled_context import CoupledImplementationContext
+import basin_bmp_sim.execution.annual.runner as annual_runner
+from basin_bmp_sim.science.annual.context import AnnualScientificContext
+from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
+from basin_bmp_sim.execution.annual.context import AnnualPlacementContext
 from test_phase2_scenario_generation import _case
 from test_serial_stacking_live import _minimal_cfg, _minimal_data
 
@@ -27,21 +27,24 @@ def test_worker_payload_cannot_replace_local_fields(tmp_path, field):
     payload, cfg, seed = _case("mixed_budget", tmp_path)
     payload[field] = object()
     with pytest.raises(ValueError, match=field):
-        ScenarioModelContext(cfg, payload, logging.getLogger(__name__), seed)
+        AnnualScientificContext(cfg, payload, logging.getLogger(__name__), seed)
 
 
 def test_worker_payload_cannot_install_methods_or_realization_state(tmp_path):
     payload, cfg, seed = _case("mixed_budget", tmp_path)
     payload["_sample_from_stats"] = None
     payload["current_pathway_load_rates"] = np.ones((1, 1, 1))
-    ctx = ScenarioModelContext(cfg, payload, logging.getLogger(__name__), seed)
+    ctx = AnnualScientificContext(cfg, payload, logging.getLogger(__name__), seed)
     assert callable(ctx._sample_from_stats)
     assert not hasattr(ctx, "current_pathway_load_rates")
     assert ctx.cfg is cfg
-    generator = CoupledImplementationContext(ctx, seed)
+    generator = AnnualPlacementContext(ctx, seed)
     assert generator.rng is not ctx.rng
     assert generator.afo_inputs is None
     assert generator.parcel_ids is not ctx.parcel_ids
+    assert not hasattr(ctx, "_get_bmp_cost")
+    assert not hasattr(ctx, "_sample_parcel_index")
+    assert callable(generator._get_bmp_cost)
 
 
 def test_preparation_does_not_own_rng_or_read_explicit_csv(tmp_path):
@@ -54,7 +57,7 @@ def test_preparation_does_not_own_rng_or_read_explicit_csv(tmp_path):
     data["cps"] = [340, 329]
     data["bmp_selection_table"] = load_bmp_selection_probabilities(path, data["cps"], logger)
     path.unlink()
-    prepared = PreparedModelInputs(cfg, data, logger)
+    prepared = PreparedAnnualInputs(cfg, data, logger)
     assert not hasattr(prepared, "rng")
     assert not hasattr(prepared, "_sample_from_stats")
     assert prepared.bmp_cps == [329, 340]
@@ -62,7 +65,7 @@ def test_preparation_does_not_own_rng_or_read_explicit_csv(tmp_path):
     assert _get_bmp_selection_probs(prepared) is data["bmp_selection_table"]
     del data["bmp_selection_table"]
     with pytest.raises(ValueError, match="validated bmp_selection_table"):
-        PreparedModelInputs(cfg, data, logger)
+        PreparedAnnualInputs(cfg, data, logger)
 
 
 @pytest.mark.parametrize("stats,pattern", [
@@ -89,7 +92,7 @@ def test_named_and_table_validation_agree(stats, pattern):
 def test_driver_is_not_a_science_reexport_surface():
     for name in ("_ScenarioContext", "_simulate_wetland", "_get_bmp_cost",
                  "_sample_from_stats", "_removed_mass_by_parcel_kg"):
-        assert not hasattr(monte_carlo_driver, name)
+        assert not hasattr(annual_runner, name)
     package = Path(__file__).resolve().parents[1] / "src" / "basin_bmp_sim"
     tree = ast.parse((package / "bmp/sampling/selection.py").read_text(encoding="utf-8"))
     assert not any(isinstance(node, ast.ImportFrom) and

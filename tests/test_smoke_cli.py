@@ -15,7 +15,7 @@ import pandas as pd
 import pytest
 
 from model_test_cases import make_plet_rusle_case, make_statistical_case
-from basin_bmp_sim.execution.monte_carlo_driver import Model
+from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner
 
 
 def _capture_model_writes(monkeypatch):
@@ -25,7 +25,7 @@ def _capture_model_writes(monkeypatch):
         del logger
         written[Path(path).relative_to(Path(path).parents[1])] = df.copy()
 
-    monkeypatch.setattr("basin_bmp_sim.execution.monte_carlo_driver._write_parquet_atomic", capture)
+    monkeypatch.setattr("basin_bmp_sim.execution.annual.runner._write_parquet_atomic", capture)
     return written
 
 
@@ -39,7 +39,7 @@ def test_synthetic_statistical_case_runs_end_to_end(tmp_path, monkeypatch) -> No
         bmp_limit_n=2,
     )
 
-    records = Model(cfg, data, logging.getLogger("smoke.statistical")).run_all_scenarios()
+    records = AnnualEnsembleRunner(cfg, data, logging.getLogger("smoke.statistical")).run_all_scenarios()
 
     assert records
     assert Path("bmps", "s1.parquet") in written
@@ -63,7 +63,7 @@ def test_synthetic_plet_case_uses_supplied_hydrology_and_subsurface_efficiency(
     data["cps"] = [340]
     data["bmp_eff"] = data["bmp_eff"][data["bmp_eff"]["cps"] == 340].reset_index(drop=True)
 
-    Model(cfg, data, logging.getLogger("smoke.plet")).run_all_scenarios()
+    AnnualEnsembleRunner(cfg, data, logging.getLogger("smoke.plet")).run_all_scenarios()
 
     parameter_frames = [
         df for key, df in written.items() if key == Path("load_parameters", "s1.parquet")

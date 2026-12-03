@@ -20,16 +20,22 @@ from basin_bmp_sim.common.io import _UniqueConfigLoader
 from basin_bmp_sim.common.json_io import decode_json
 from basin_bmp_sim.common.paths import validate_output_paths
 from basin_bmp_sim.common.validation import fields, finite, integer, list_value, text
-from basin_bmp_sim.execution.analyze_inventory import _objective, analyze_strategies
-from basin_bmp_sim.execution.evaluate_inventory import _snapshot_assets, evaluate_ensemble
+from basin_bmp_sim.config.analysis import validate_objective
+from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
+from basin_bmp_sim.common.provenance import snapshot_assets
+from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
-from basin_bmp_sim.execution.input_provenance import (
-    _file_content_sha256, external_factory_source, scientific_software_manifest, sqlite_companions, evaluation_input_paths,
-)
+from basin_bmp_sim.common.provenance import _file_content_sha256
+from basin_bmp_sim.common.provenance import external_factory_source
+from basin_bmp_sim.common.provenance import scientific_software_manifest
+from basin_bmp_sim.common.provenance import sqlite_companions
+from basin_bmp_sim.config.evaluation import evaluation_input_paths
 from basin_bmp_sim.analysis.reporting.inventory_figures import KINDS, plot_report
 from basin_bmp_sim.execution.stream_inventory import _publish, _publish_bytes, stream_ensemble
 from basin_bmp_sim.contracts.evaluation import parse_metrics
-from basin_bmp_sim.implementation.strategy_inputs import absolute_strategy_paths, strategy_sources
+from basin_bmp_sim.config.evaluation import parse_evaluation
+from basin_bmp_sim.config.strategy import absolute_strategy_paths
+from basin_bmp_sim.config.strategy import strategy_sources
 
 
 def _yaml(raw):
@@ -54,7 +60,8 @@ def _boolean(value, label):
     return value
 
 
-def _prepare(source, root):
+def prepare_study(source, root):
+    """Validate and resolve a study plan without executing or writing it."""
     raw = source.read_bytes()
     cfg = _yaml(raw)
     fields(cfg, {'schema_version', 'evaluation', 'strategies'},
@@ -83,8 +90,8 @@ def _prepare(source, root):
     evaluation = (source.parent / text(cfg['evaluation'], 'evaluation')).resolve(strict=True)
     ev_raw = evaluation.read_bytes()
     ev = _yaml(ev_raw)
-    metrics = parse_metrics(ev['metrics'])
-    targets = parse_targets(ev.get('targets', []), metrics)
+    evaluation_plan = parse_evaluation(ev)
+    metrics, targets = evaluation_plan.metrics, evaluation_plan.targets
     if 'retain_metrics' in options:
         if options.get('retention', 'compact') != 'compact' or not set(list_value(options['retain_metrics'], 'retain_metrics')) <= {m.name for m in metrics}:
             raise ValueError('retain_metrics must select declared metrics in compact mode')
@@ -94,10 +101,10 @@ def _prepare(source, root):
     if 'budget_usd' in analysis:
         finite(analysis['budget_usd'], 'budget_usd', nonnegative=True)
     if 'cost_effectiveness' in analysis:
-        _objective(analysis['cost_effectiveness'], metrics, effectiveness=True)
+        validate_objective(analysis['cost_effectiveness'], metrics, effectiveness=True)
     objectives = list_value(analysis.get('objectives', []), 'objectives')
     for spec in objectives:
-        _objective(spec, metrics)
+        validate_objective(spec, metrics)
     comparable = _boolean(analysis.get('scientific_comparability_confirmed', False), 'scientific_comparability_confirmed')
     if 'pareto_significant_digits' in analysis:
         integer(analysis['pareto_significant_digits'], 'pareto_significant_digits', 1, 17)
@@ -169,7 +176,7 @@ def _prepare(source, root):
     plan = dict(schema_version=1, kind='bmp_study_plan', workflow=workflow, evaluation=str(evaluation),
                 strategies=entries, streaming=options, gis_tables=gis, plots=plots,
                 configuration_sha256=configs, analysis_sha256=_digest(analysis_raw),
-                assets=_snapshot_assets(inputs), software=scientific_software_manifest(ev['factory']))
+                assets=snapshot_assets(inputs), software=scientific_software_manifest(ev['factory']))
     return raw, analysis_raw, plan, inputs, ev['factory']
 
 
@@ -185,7 +192,7 @@ def _check_inputs(plan, inputs, factory):
     if current_assets != inputs:
         raise ValueError('Study input references changed; use a new output directory')
     if (any(_file_content_sha256(Path(p)) != digest for p, digest in plan['configuration_sha256'].items())
-            or _snapshot_assets(inputs) != plan['assets']
+            or snapshot_assets(inputs) != plan['assets']
             or scientific_software_manifest(factory) != plan['software']):
         raise ValueError('Study inputs or software changed; use a new output directory')
 
@@ -210,7 +217,7 @@ def run_study(study_path, output_dir, *, resume=False, workers=None):
     """Run all configured strategies sequentially, with within-run parallelism."""
     source = Path(study_path).resolve(strict=True)
     root = Path(output_dir).resolve()
-    raw, analysis_raw, plan, inputs, factory = _prepare(source, root)
+    raw, analysis_raw, plan, inputs, factory = prepare_study(source, root)
     workflow = plan['workflow']
     if workflow != 'streaming' and (resume or workers is not None):
         raise ValueError('Resume and worker overrides are available for streaming studies only')

@@ -1,107 +1,114 @@
-"""Cross-platform content identities for annual BMI release evidence.
+"""Portable identities of configured evaluator/study verification inputs.
 
-Scientific files are hashed by their *contents and semantic labels*, not by
-machine-specific absolute paths. Third-party assets must be explicitly listed;
-this does not authenticate unsigned reports or freeze installed dependencies.
+Absolute checkout/output locations are excluded. Configuration text and source
+code normalize CRLF to LF; scientific assets retain exact bytes. External
+entrypoint source is identified, but undeclared transitive dependencies are
+not discovered or executed by this module.
 """
 from __future__ import annotations
 
 from hashlib import sha256
-from importlib import resources, util
+from importlib import metadata
 import json
 from pathlib import Path
-from typing import Sequence
+import platform
 
-from basin_bmp_sim.execution.input_provenance import scientific_input_manifest
-from basin_bmp_sim.interfaces.component_bootstrap import ComponentStartup
-from basin_bmp_sim.interfaces.bmi.public_contract import SNAPSHOT_NAME
+from basin_bmp_sim.common.provenance import external_factory_source
+from basin_bmp_sim.verification.study_inputs import prepare_verification_study
+
+
+def canonical_bytes(value) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False,
+                      ensure_ascii=True).encode('ascii')
+
+
+def content_digest(value) -> str:
+    return sha256(canonical_bytes(value)).hexdigest()
 
 
 def sha256_file(path: str | Path) -> str:
-    """Hash a file without loading it into memory."""
     digest = sha256()
-    with Path(path).open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
+    with Path(path).open('rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
             digest.update(block)
     return digest.hexdigest()
 
 
-def public_contract_sha256() -> str:
-    return sha256(resources.files("basin_bmp_sim.interfaces.bmi").joinpath(SNAPSHOT_NAME)
-                  .read_bytes()).hexdigest()
+def _text_digest(path: Path) -> str:
+    return sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
+
+
+def evaluator_source_sha256(factory: str) -> str:
+    """Identify the installed entrypoint without executing evaluator code."""
+    source = external_factory_source(factory)
+    if source is None:
+        raise ValueError('Verification requires a locatable evaluator factory entrypoint file')
+    return _text_digest(source) if source.suffix.lower() in {'.py', '.pyw'} else sha256_file(source)
+
+
+def evaluation_contract_sha256() -> str:
+    package = Path(__file__).resolve().parents[1]
+    owners = ('contracts/evaluation.py', 'domain/inventory.py', 'execution/evaluation.py')
+    return content_digest({name: _text_digest(package / name) for name in owners})
 
 
 def framework_source_sha256() -> str:
-    """Hash installed framework code/data, independent of checkout path and EOL."""
+    """Hash installed framework source/data independently of checkout path/EOL."""
     package = Path(__file__).resolve().parents[1]
-    files = {}
-    for path in sorted(package.rglob("*")):
-        if path.is_file() and path.suffix in {".py", ".json", ".csv"}:
-            # Git may check out the same text with CRLF on Windows.
-            content = path.read_bytes().replace(b"\r\n", b"\n")
-            files[path.relative_to(package).as_posix()] = sha256(content).hexdigest()
-    return sha256(json.dumps(files, sort_keys=True, separators=(",", ":"))
-                  .encode("utf-8")).hexdigest()
+    return content_digest({p.relative_to(package).as_posix(): _text_digest(p)
+                           for p in sorted(package.rglob('*'))
+                           if p.is_file() and p.suffix in {'.py', '.json', '.csv'}})
 
 
-def _external_factory_source_hash(factory: str | None) -> str | None:
-    """Identify the factory entrypoint file, without assuming its dependencies."""
-    if factory is None:
-        return None
-    module_name = factory.split(":", 1)[0]
-    try:
-        spec = util.find_spec(module_name)
-    except (ImportError, AttributeError, ModuleNotFoundError) as exc:
-        raise ValueError(f"Cannot locate external backend source {module_name!r}") from exc
-    if spec is None or spec.origin is None or not Path(spec.origin).is_file():
-        raise ValueError(f"External backend source is not a regular file: {module_name}")
-    return sha256_file(spec.origin)
+def runtime_identity() -> dict:
+    versions = {}
+    for name in ('numpy', 'pandas', 'PyYAML', 'matplotlib'):
+        try:
+            versions[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            versions[name] = None
+    return {'python': platform.python_version(), 'implementation': platform.python_implementation(),
+            'distributions': versions}
 
 
-def _portable_input_digest(model_config: Path, additional: tuple[Path, ...]) -> str:
-    """Exclude absolute paths so identical Windows/Linux datasets can agree.
+def source_identity(study_path) -> dict:
+    """Bind evidence to source, declared assets, and all study configurations.
 
-    The same input label and suffix are stable across OSes; contents, byte
-    length, and the number of matching files are still part of the digest.
+    Inline parameters and factory names are covered by configuration identity.
+    An evaluator with no file assets is valid. Asset labels and paths relative
+    to each declared asset root preserve identity across machines.
     """
-    manifest = scientific_input_manifest(model_config, additional)
-    rows = sorted((tuple(item["labels"]), Path(item["path"]).suffix.lower(),
-                   item["size_bytes"], item["sha256"]) for item in manifest["files"])
-    payload = json.dumps({"schema_version": 1, "files": rows},
-                         separators=(",", ":"), sort_keys=True).encode("utf-8")
-    return sha256(payload).hexdigest()
-
-
-def source_identity(selection_file: Path, manifest_file: Path, *,
-                    additional_files: Sequence[str | Path] = ()) -> dict[str, str | int | None]:
-    """Bind evidence to selection, startup, scientific data, backend source and API.
-
-    Additional paths are resolved relative to the selection file. Each evidence
-    command must receive the *same ordered* asset list on each platform.
-    Existing v3 ensemble additional-input declarations are also honored.
-    """
-    from basin_bmp_sim.execution.backend_selection import BackendSelection
-
-    selected = BackendSelection.read(selection_file)
-    startup = ComponentStartup.read(manifest_file)
-    base = Path(selection_file).resolve().parent
-    extras: list[Path] = []
-    for item in additional_files:
-        if not isinstance(item, (str, Path)) or not str(item).strip():
-            raise ValueError("Release evidence input files must be nonempty paths")
-        candidate = Path(item).expanduser()
-        extras.append((candidate if candidate.is_absolute() else base / candidate).resolve(strict=True))
-    if selected.ensemble is not None:
-        extras.extend(selected.ensemble.additional_input_files)
-    if len(extras) != len(set(extras)):
-        raise ValueError("Release evidence input files must be distinct")
+    prepared = prepare_verification_study(study_path)
+    plan = prepared.plan
+    configurations = {'study': _text_digest(prepared.source),
+                      'evaluation': _text_digest(Path(plan['evaluation']))}
+    for row in plan['strategies']:
+        if 'inline_strategy' not in row:
+            configurations['strategy:' + row['name']] = _text_digest(Path(row['strategy']))
+    assets = []
+    landscape_indexes = {}
+    for label, root in prepared.inputs.items():
+        root = Path(root)
+        if label.startswith('landscape:'):
+            # Study's internal label includes an absolute path. Its ordered
+            # strategy input declaration supplies a portable semantic label.
+            name = label.split(':', 2)[1]
+            index = landscape_indexes.get(name, 0)
+            landscape_indexes[name] = index + 1
+            portable_label = f'landscape:{name}:{index}'
+        else:
+            portable_label = label
+        members = []
+        for row in plan['assets'][label]:
+            path = Path(row['path'])
+            relative = path.relative_to(root).as_posix() if root.is_dir() else path.name
+            members.append({'member': relative, 'sha256': row['sha256']})
+        assets.append({'label': portable_label, 'files': sorted(members, key=lambda r: r['member'])})
+    factory = prepared.config['factory']
     return {
-        "selection_sha256": sha256_file(selection_file),
-        "startup_sha256": sha256_file(manifest_file),
-        "model_config_sha256": sha256_file(startup.model_config),
-        "public_contract_sha256": public_contract_sha256(),
-        "framework_source_sha256": framework_source_sha256(),
-        "scientific_inputs_sha256": _portable_input_digest(startup.model_config, tuple(extras)),
-        "external_backend_source_sha256": _external_factory_source_hash(selected.external_factory),
-        "additional_scientific_input_count": len(extras),
+        'configuration_sha256': content_digest(configurations),
+        'scientific_inputs_sha256': content_digest(sorted(assets, key=lambda r: r['label'])),
+        'evaluation_contract_sha256': evaluation_contract_sha256(),
+        'framework_source_sha256': framework_source_sha256(),
+        'evaluator_source_sha256': evaluator_source_sha256(factory),
     }

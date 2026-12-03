@@ -20,144 +20,30 @@ from basin_bmp_sim.common.json_io import decode_json, write_json
 from basin_bmp_sim.common.paths import validate_output_paths
 from basin_bmp_sim.common.validation import fields, finite, integer, list_value, text
 from basin_bmp_sim.domain.inventory import validate_inventory
-from basin_bmp_sim.execution.inventory_artifacts import inventory_source
+from basin_bmp_sim.outputs.inventories import inventory_source, load_inventories, _read, _yaml, _verified
+from basin_bmp_sim.outputs.evaluations import load_evaluations
+from basin_bmp_sim.outputs.streaming import load_streaming_summary
+from basin_bmp_sim.config.analysis import validate_objective
 from basin_bmp_sim.contracts.evaluation import validate_impacts, parse_metrics
-from basin_bmp_sim.execution.evaluation import evaluation_seed, EVALUATION_SEED_POLICY
-from basin_bmp_sim.interfaces.uncertainty import parse_experiment, experiment_evaluation_seed, EXPERIMENT_SEED_POLICY
 
 
-def _read(path, expected=None):
-    raw = path.read_bytes()
-    digest = sha256(raw).hexdigest()
-    if expected is not None and digest != expected:
-        raise ValueError(f'Artifact hash mismatch: {path}')
-    return raw, digest
 
 
-def _yaml(raw):
-    return yaml.load(raw.decode('utf-8-sig'), Loader=_UniqueConfigLoader)
 
 
-def _verified(path, digest):
-    if not isinstance(digest, str) or len(digest) != 64:
-        raise ValueError(f'Missing artifact hash: {path}')
-    return _read(path, digest)[0]
 
 
-def _load_inventory(root):
-    n, hashes, digest = inventory_source(root)
-    manifest = decode_json(_verified(root / 'run_manifest.json', digest))
-    snapshot = 'resolved_strategy.yaml' if 'resolved_strategy_sha256' in manifest else 'strategy.yaml'
-    config = _yaml(_verified(root / snapshot, manifest['resolved_strategy_sha256' if snapshot.startswith('resolved') else 'strategy_sha256']))
-    inventories = {}
-    for i in range(1, n+1):
-        name = f'inventory_{i}.json'
-        inv = decode_json(_verified(root / name, hashes[name]))
-        validate_inventory(inv)
-        if inv['realization_id'] != i:
-            raise ValueError('Inventory ID does not match filename')
-        inventories[i] = inv
-    return inventories, config, hashes, digest
 
 
-def _load_evaluations(root, inventories, hashes, inventory_digest):
-    raw, digest = _read(root / 'run_manifest.json')
-    m = decode_json(raw)
-    if (not isinstance(m, dict) or m.get('kind') != 'bmp_inventory_evaluation_ensemble' or m.get('status') != 'complete'
-            or integer(m.get('schema_version'), 'evaluation schema') != 1
-            or m.get('inventory_manifest_sha256') != inventory_digest):
-        raise ValueError('Expected a complete evaluation of the specified inventory ensemble')
-    cfg = _yaml(_verified(root / 'evaluation.yaml', m.get('evaluation_config_sha256')))
-    metrics = parse_metrics(cfg['metrics'])
-    if parse_metrics(m['metrics']) != metrics:
-        raise ValueError('Evaluation metric declarations differ from configuration')
-    seed = integer(cfg['evaluation_base_seed'], 'evaluation_base_seed', high=2**64-1)
-    if seed != m.get('evaluation_base_seed') or cfg['factory'] != m.get('factory'):
-        raise ValueError('Evaluation manifest configuration mismatch')
-    exp = parse_experiment(cfg['experiment'], cfg.get('parameters', {})) if 'experiment' in cfg else None
-    ids = exp.inventory_ids if exp and exp.inventory_ids is not None else tuple(inventories)
-    if not set(ids) <= inventories.keys():
-        raise ValueError('Evaluation references unknown inventory IDs')
-    outer, repeats = (exp.parameter_sets, exp.replicates) if exp else (1, 1)
-    if (m.get('seed_policy') != (EXPERIMENT_SEED_POLICY if exp else EVALUATION_SEED_POLICY)
-            or m.get('completed_realizations') != len(ids) or m.get('requested_realizations') != len(ids)
-            or (exp and (m.get('completed_evaluations') != len(ids)*outer*repeats
-                         or m.get('requested_evaluations') != len(ids)*outer*repeats))):
-        raise ValueError('Evaluation count or seed policy mismatch')
-    if exp:
-        record = fields(m.get('experiment'), {'design', 'inventory_ids', 'sampled_parameters'}, set(), 'experiment manifest')
-        # JSON converts dataclass tuples into lists. Compare the stored design
-        # with the configuration rather than rerunning historical random draws.
-        if record['design'] != json.loads(json.dumps(asdict(exp))) or record['inventory_ids'] != list(ids):
-            raise ValueError('Experiment manifest design mismatch')
-        draws = fields(record['sampled_parameters'], {str(o) for o in range(1, outer+1)}, set(), 'sampled parameter sets')
-        for values in draws.values():
-            fields(values, set(exp.parameter_draws), set(), 'sampled parameters')
-            for value in values.values():
-                finite(value, 'sampled parameter')
-    elif 'experiment' in m:
-        raise ValueError('Unexpected experiment manifest')
-    grid = {f'evaluation_{i}_{o}_{r}.json' if exp else f'evaluation_{i}.json': (i,o,r)
-            for o in range(1, outer+1) for i in ids for r in range(1, repeats+1)}
-    file_hashes = m.get('evaluation_sha256')
-    if not isinstance(file_hashes, dict) or set(file_hashes) != set(grid) or {p.name for p in root.glob('evaluation_*.json')} != set(grid):
-        raise ValueError('Evaluation file set does not match expected grid')
-    _verified(root / 'summary.json', m.get('summary_sha256'))
-    results = []
-    for name, (i,o,r) in grid.items():
-        row = decode_json(_verified(root / name, file_hashes[name]))
-        required = {'schema_version','kind','realization_id','inventory_seed','evaluation_seed','bmp_count','total_cost_usd','values','inventory_sha256'}
-        fields(row, required | ({'parameter_set_id','replicate_id'} if exp else set()), {'bmp_impacts'}, 'evaluation record')
-        inv = inventories[i]
-        expected_seed = experiment_evaluation_seed(seed,o,i,r) if exp else evaluation_seed(seed,i)
-        if (integer(row['schema_version'], 'schema') != 1 or row['kind'] != 'bmp_inventory_evaluation'
-                or integer(row['realization_id'], 'realization ID', 1) != i
-                or row['inventory_sha256'] != hashes[f'inventory_{i}.json']
-                or integer(row['inventory_seed'], 'inventory seed') != inv['seed']
-                or integer(row['evaluation_seed'], 'evaluation seed') != expected_seed
-                or integer(row['bmp_count'], 'BMP count') != inv['bmp_count']
-                or row['total_cost_usd'] != inv['total_cost_usd']
-                or (exp and (integer(row['parameter_set_id'], 'parameter set ID', 1) != o
-                             or integer(row['replicate_id'], 'replicate ID', 1) != r))):
-            raise ValueError(f'Evaluation identity or inventory mismatch: {name}')
-        if row['total_cost_usd'] is not None:
-            finite(row['total_cost_usd'], 'total cost', nonnegative=True)
-        values = fields(row['values'], {s.name for s in metrics}, set(), 'metric values')
-        for s in metrics:
-            locations = fields(values[s.name], set(s.location_ids), set(), 'metric locations')
-            for loc, entry in locations.items():
-                fields(entry, {'scenario','baseline','change'} if s.paired_baseline else {'scenario'}, set(), 'metric quantities')
-                for value in entry.values():
-                    finite(value, 'metric value')
-                if s.paired_baseline and entry['change'] != entry['scenario'] - entry['baseline']:
-                    raise ValueError('Inconsistent paired change')
-        if ('bmp_impacts' in row) != (cfg.get('trajectory') is not None):
-            raise ValueError('Evaluation attribution declaration mismatch')
-        if 'bmp_impacts' in row:
-            validate_impacts(row['bmp_impacts'], inv, metrics, values)
-        results.append(row)
-    return results, metrics, digest, m
 
 
-def _objective(spec, metrics, *, effectiveness=False):
-    fields(spec, {'metric','location','quantity','direction'}, set(), 'objective')
-    direction = spec['direction']
-    if direction not in ('increase','decrease'):
-        raise ValueError('Objective direction must be increase or decrease')
-    parse_targets([dict(name='objective', metric=spec['metric'], location=spec['location'], quantity=spec['quantity'],
-                        operator='>=', threshold=0)], metrics)
-    if effectiveness and spec['quantity'] != 'change':
-        raise ValueError('Cost effectiveness requires paired change')
-    return spec
 
 
 def _stream_row(name, root, cfg, budget, objectives):
-    # Deferred import: the streaming runner also uses the common objective validator.
-    from basin_bmp_sim.execution.stream_inventory import load_streaming_summary
     manifest, summary, digest = load_streaming_summary(root)
     metrics = parse_metrics(manifest['metrics'])
     targets = parse_targets(cfg.get('targets', []), metrics)
-    effectiveness = _objective(cfg['cost_effectiveness'], metrics, effectiveness=True) if 'cost_effectiveness' in cfg else None
+    effectiveness = validate_objective(cfg['cost_effectiveness'], metrics, effectiveness=True) if 'cost_effectiveness' in cfg else None
     # Summary-only records cannot answer new decision queries. Never silently
     # substitute the old targets or compute a partial result from retained rows.
     if (targets != manifest['targets'] or budget != manifest['budget_usd']
@@ -165,7 +51,7 @@ def _stream_row(name, root, cfg, budget, objectives):
         raise ValueError('Streaming analysis targets, budget and cost effectiveness must match the completed run')
     means = []
     for spec in objectives:
-        _objective(spec, metrics)
+        validate_objective(spec, metrics)
         stat = summary['metrics'][spec['metric']][spec['location']][spec['quantity']]
         means.append(finite(stat.get('pooled', stat)['mean'], 'objective mean'))
     implementation = {k: summary[k] for k in ('n_inventories','bmp_count','total_cost_usd','stop_reasons','practices',
@@ -234,7 +120,7 @@ def analyze_strategies(config_path, output_path):
             verified_streams.append((ev_dir, digest))
             rows.append(row)
             continue
-        inv, strategy, hashes, digest = _load_inventory(inv_dir)
+        inv, strategy, hashes, digest = load_inventories(inv_dir)
         row = {'name': name, 'inventory_dir': str(inv_dir), 'inventory_manifest_sha256': digest,
                'implementation': implementation_summary(list(inv.values()), strategy['parcels'], strategy['practices'], strategy.get('features', ()))}
         verified_inventories.append((inv_dir, (len(inv), hashes, digest)))
@@ -243,7 +129,7 @@ def analyze_strategies(config_path, output_path):
         checks.append((inv_dir / 'run_manifest.json', digest))
         checks.extend((inv_dir / f, h) for f,h in hashes.items())
         if ev_dir is not None:
-            results, metrics, ev_digest, manifest = _load_evaluations(ev_dir, inv, hashes, digest)
+            results, metrics, ev_digest, manifest = load_evaluations(ev_dir, inv, hashes, digest)
             verified_evaluations.append((ev_dir, set(manifest['evaluation_sha256'])))
             checks.append((ev_dir / 'evaluation.yaml', manifest['evaluation_config_sha256']))
             checks.append((ev_dir / 'summary.json', manifest['summary_sha256']))
@@ -254,9 +140,9 @@ def analyze_strategies(config_path, output_path):
             elif set(metrics) != set(common_metrics):
                 raise ValueError('Strategy evaluation metric declarations must match')
             targets = parse_targets(cfg.get('targets', []), metrics)
-            effectiveness = _objective(cfg['cost_effectiveness'], metrics, effectiveness=True) if 'cost_effectiveness' in cfg else None
+            effectiveness = validate_objective(cfg['cost_effectiveness'], metrics, effectiveness=True) if 'cost_effectiveness' in cfg else None
             for spec in objectives:
-                _objective(spec, metrics)
+                validate_objective(spec, metrics)
             evaluated = [inv[i] for i in sorted({r['realization_id'] for r in results})]
             row.update(evaluation_dir=str(ev_dir), evaluation_manifest_sha256=ev_digest,
                        factory=manifest['factory'], evaluated_inventory_ids=[v['realization_id'] for v in evaluated],
@@ -301,7 +187,7 @@ def analyze_strategies(config_path, output_path):
         if {p.name for p in ev_dir.glob('evaluation_*.json')} != names:
             raise ValueError('Evaluation artifacts changed during analysis')
     if verified_streams:
-        from basin_bmp_sim.execution.stream_inventory import load_streaming_summary
+        from basin_bmp_sim.outputs.streaming import load_streaming_summary
         for stream_dir, digest in verified_streams:
             if load_streaming_summary(stream_dir)[2] != digest:
                 raise ValueError('Streaming artifacts changed during analysis')

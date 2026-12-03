@@ -141,7 +141,7 @@ A Python caller can use the same contract without file-based orchestration:
 from basin_bmp_sim.contracts.evaluation import parse_metrics
 from basin_bmp_sim.execution.evaluation import evaluate_inventory, open_evaluator
 
-# inventory: a physical inventory dict from ImplementationStrategy.generate or JSON
+# inventory: a physical inventory dict from BMPStrategy.generate or JSON
 # create_evaluator: factory with the signature described above
 # declarations: list of metric dictionaries
 metrics = parse_metrics(declarations)
@@ -153,12 +153,12 @@ The API validates the physical inventory schema, placement IDs, treatment
 fractions, cost consistency, and JSON data before evaluation. It does not infer
 missing geometry, validate a model's spatial domain, or enforce a scientific
 model's engineering/eligibility assumptions. The evaluator must verify these.
-The older annual BMI path remains available during migration, but it is not
-required by this evaluator contract. The bundled annual formulations evaluate
-fixed inventories through `science.annual.evaluator:create_evaluator`; the
-old `interfaces.annual_inventory_evaluator` factory path temporarily forwards
-to the same implementation. Removal of the separate BMI path is subsequent
-work, not a requirement for new integrations.
+The bundled native annual workflow now executes direct Python calls. New
+integrations use the callable contract above. The old
+`interfaces.annual_inventory_evaluator` forwarding factory is removed; use
+`science.annual.evaluator:create_evaluator` for the bundled formulations.
+See [model integration](model_integration.md#migration-scope) for migration
+and verification scope.
 
 ## Uncertainty and reproducibility
 
@@ -205,7 +205,7 @@ writes:
 The ordinary summary is descriptive, not a prediction interval or a formal
 uncertainty decomposition. Experiment-specific filenames and summaries are
 explained in the [uncertainty guide](uncertainty_experiments.md). The existing pollutant-specific target, strategy-comparison,
-sensitivity and bootstrap utilities use the coupled result schema; they do not
+sensitivity and bootstrap utilities use the historical annual result-v2 schema; they do not
 consume these outputs yet. The decoupled disk evaluator runs serially and retains
 scalar evaluation results for exact percentile calculation. That runner does not
 support resume or overwrite. The separate [streaming workflow](streaming_execution.md)

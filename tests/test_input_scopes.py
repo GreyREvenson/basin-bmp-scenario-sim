@@ -16,7 +16,7 @@ from shapely.geometry import Point, box
 
 from basin_bmp_sim.config import loading as input_config
 
-from basin_bmp_sim.implementation import sampling
+import basin_bmp_sim.common.sampling as sampling
 from basin_bmp_sim.config.scopes import (
     assign_parcels_to_hucs,
     load_scoped_input_tables,
@@ -24,7 +24,8 @@ from basin_bmp_sim.config.scopes import (
     validate_huc_polygons,
 )
 from basin_bmp_sim.config.validation.configuration import validate_config
-from basin_bmp_sim.execution.monte_carlo_driver import Model
+from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner
+from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
 from basin_bmp_sim.science.plet_sampling import _sample_parameter_table, _sample_plet_hydrology
 from utils.create_parcel_huc import write_parcel_huc
 
@@ -132,7 +133,7 @@ def test_statistical_domain_only_run_shares_draws_and_is_reproducible(inputs, pa
     assert len(rates) == 5
     assert rates.sample_group.nunique() == 1
     serial = Path(cfg["outputs"])
-    Model(cfg, data, logging.getLogger("scope.serial")).run_all_scenarios()
+    AnnualEnsembleRunner(cfg, data, logging.getLogger("scope.serial")).run_all_scenarios()
     first = pd.read_parquet(serial / "parcels" / "s1.parquet")
     second = pd.read_parquet(serial / "parcels" / "s2.parquet")
     col = "baseline_load_rate_TN_kg_ha_yr"
@@ -141,7 +142,7 @@ def test_statistical_domain_only_run_shares_draws_and_is_reproducible(inputs, pa
     cfg["outputs"] = str(serial.parent / "parallel")
     cfg["parallel"] = {"n_jobs": 2}
     data["parallel"] = cfg["parallel"]
-    Model(cfg, data, logging.getLogger("scope.parallel")).run_all_scenarios()
+    AnnualEnsembleRunner(cfg, data, logging.getLogger("scope.parallel")).run_all_scenarios()
     for scenario in (1, 2):
         pd.testing.assert_frame_equal(
             pd.read_parquet(serial / "parcels" / f"s{scenario}.parquet"),
@@ -193,7 +194,7 @@ def test_plet_domain_and_huc_parameters_reach_runtime(inputs):
     surface = data["pollutant_concentrations"].set_index("pid")
     assert surface.loc[1, "value"] == 4.0
     assert surface.loc[3, "value"] == 2.0
-    Model(cfg, data, logging.getLogger("scope.plet")).run_all_scenarios()
+    AnnualEnsembleRunner(cfg, data, logging.getLogger("scope.plet")).run_all_scenarios()
     realized = pd.read_parquet(Path(cfg["outputs"]) / "load_parameters" / "s1.parquet")
     assert len(realized) == 5
 
@@ -300,7 +301,7 @@ def test_statistical_huc_draws_are_shared_only_within_each_huc(inputs):
         for code in ("05090202", "05090203")
     ])
     data = input_config.load_and_validate_all(cfg, Logger())
-    Model(cfg, data, logging.getLogger("scope.huc-statistical")).run_all_scenarios()
+    AnnualEnsembleRunner(cfg, data, logging.getLogger("scope.huc-statistical")).run_all_scenarios()
     first = pd.read_parquet(Path(cfg["outputs"]) / "parcels" / "s1.parquet").set_index("pid")
     values = first["baseline_load_rate_TN_kg_ha_yr"]
     values.index = values.index.astype(int)
@@ -534,5 +535,5 @@ def test_explicit_bmp_selection_is_loaded_before_preparation(inputs):
     data = input_config.load_and_validate_all(cfg, Logger())
     assert data["bmp_selection_table"].to_dict("records") == [{"cps": 340, "probability": 1.0}]
     selection.unlink()
-    prepared = Model(cfg, data, logging.getLogger("test.preloaded_selection"))
+    prepared = PreparedAnnualInputs(cfg, data, logging.getLogger("test.preloaded_selection"))
     np.testing.assert_array_equal(prepared.bmp_selection_probs, [1.0])

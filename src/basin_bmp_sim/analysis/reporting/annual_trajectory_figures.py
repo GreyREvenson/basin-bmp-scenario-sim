@@ -1,6 +1,6 @@
-"""Create summary plots from annual coupled-evaluation trajectories.
+"""Create summary plots from native annual evaluation trajectories.
 
-This module turns the coupled format's scenario trajectory data into line plots
+This module turns the native annual format's scenario trajectory data into line plots
 comparing BMP sequences across pollutants, outlets, and x/y-axis combinations.
 """
 

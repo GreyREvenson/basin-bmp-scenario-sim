@@ -18,7 +18,8 @@ from basin_bmp_sim.domain.constants import (
     DATA_BMP_COST,
     DATA_CPS,
 )
-from basin_bmp_sim.implementation.costs import _estimate_costs_for_probabilities, _select_cost_rate_median
+from basin_bmp_sim.bmp_generation.costs import _estimate_costs_for_probabilities
+from basin_bmp_sim.bmp_generation.costs import _select_cost_rate_median
 
 
 class DummyLogger:

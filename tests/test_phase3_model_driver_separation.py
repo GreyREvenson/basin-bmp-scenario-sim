@@ -7,9 +7,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from basin_bmp_sim.science.model_context import ScenarioModelContext
-from basin_bmp_sim.science.formulations.annual_realization import AnnualModelRealization
-from basin_bmp_sim.implementation.coupled_generator import CoupledImplementationGenerator
+from basin_bmp_sim.science.annual.context import AnnualScientificContext
+from basin_bmp_sim.science.annual.realization import AnnualModelRealization
+from basin_bmp_sim.execution.annual.generation import AnnualPlacementGenerator
+from basin_bmp_sim.execution.annual.context import AnnualPlacementContext
+from basin_bmp_sim.science.bmp_response.records import BMPResponseInputs
+from basin_bmp_sim.outputs.annual_replay import PlacementReplayRecord
 from test_phase2_scenario_generation import _case
 
 
@@ -17,36 +20,41 @@ from test_phase2_scenario_generation import _case
 def test_native_model_api_preserves_response_and_replay(case, tmp_path):
     """The driver and file output system are not required to apply a placement."""
     payload, cfg, seed = _case(case, tmp_path)
-    ctx = ScenarioModelContext(cfg, payload, logging.getLogger(f"p3.{case}"), seed)
+    ctx = AnnualScientificContext(cfg, payload, logging.getLogger(f"p3.{case}"), seed)
     scientific = AnnualModelRealization.initialize(ctx, ctx.logger)
     initial = scientific.baseline_load_rates.copy()
     np.testing.assert_array_equal(scientific.load_rates, initial)
 
-    generator = CoupledImplementationGenerator(ctx, cfg)
-    generator.validate_replay(ctx, 1, seed)
-    plan = generator.next_realization(ctx)
+    placement_ctx = AnnualPlacementContext(ctx, seed)
+    placement_ctx.rng = ctx.rng
+    generator = AnnualPlacementGenerator(placement_ctx, cfg)
+    generator.validate_replay(placement_ctx, 1, seed)
+    plan = generator.next_realization(placement_ctx)
     assert plan is not None
+    assert isinstance(plan, BMPResponseInputs)
 
     pending = scientific.apply_placement(plan, 1)
     assert pending.bmp_record["cps"] == plan.choice.cps
     assert pending.bmp_record["pid"] == plan.choice.pid
     assert "cost_usd" not in pending.bmp_record  # generator still owns cost
 
-    realized = generator.complete_placement(ctx, plan, recovery_gains=pending.recovery_gains)
-    record = scientific.complete_placement(pending, realized.cost_usd)
-    assert record["cost_usd"] == realized.cost_usd
+    realized = generator.complete_placement(placement_ctx, plan, recovery_gains=pending.recovery_gains)
+    record = scientific.complete_placement(pending)
+    assert "cost_usd" not in record  # scientific completion has no economic input
+    assert isinstance(realized, PlacementReplayRecord)
+    assert realized.cost_usd >= 0.0
     assert generator.total_bmp == 1
     assert all(np.isfinite(values) for reductions in scientific.delivered_reductions.values()
                for values in reductions.values())
 
-    scenario = generator.complete_scenario(ctx, 1, seed)
+    scenario = generator.complete_scenario(placement_ctx, 1, seed)
     assert scenario.placements[0] == realized
 
 
 def test_context_exposes_sampling_not_fixed_science_services(tmp_path):
     """Only stochastic operations remain on the context; science is called directly."""
     payload, cfg, seed = _case("mixed_budget", tmp_path)
-    ctx = ScenarioModelContext(cfg, payload, logging.getLogger("p3.context"), seed)
+    ctx = AnnualScientificContext(cfg, payload, logging.getLogger("p3.context"), seed)
     for name in (
         "_simulate_wetland", "_simulate_grassed",
         "_simulate_infield", "_apply_pathway_reduction", "_delivery_coeffs",
@@ -54,6 +62,8 @@ def test_context_exposes_sampling_not_fixed_science_services(tmp_path):
         assert name not in vars(ctx)
         assert not hasattr(ctx, name)
     assert callable(ctx._sample_from_stats)
+    assert not hasattr(ctx, "_get_bmp_cost")
+    assert not hasattr(ctx, "_sample_parcel_index")
     assert ctx.afo_inputs is None
 
 
@@ -61,12 +71,12 @@ def test_context_requires_shared_domain_fields(tmp_path):
     payload, cfg, seed = _case("mixed_budget", tmp_path)
     del payload["parcel_ids"]
     with pytest.raises(ValueError, match="parcel_ids"):
-        ScenarioModelContext(cfg, payload, logging.getLogger("p3.missing"), seed)
+        AnnualScientificContext(cfg, payload, logging.getLogger("p3.missing"), seed)
 
 
 def test_unsupported_scientific_model_rejected(tmp_path):
     payload, cfg, seed = _case("mixed_budget", tmp_path)
     payload["load_generation_mode"] = "not_a_model"
-    ctx = ScenarioModelContext(cfg, payload, logging.getLogger("p3.invalid"), seed)
+    ctx = AnnualScientificContext(cfg, payload, logging.getLogger("p3.invalid"), seed)
     with pytest.raises(ValueError, match="Unsupported load-generation mode"):
         AnnualModelRealization.initialize(ctx, ctx.logger)

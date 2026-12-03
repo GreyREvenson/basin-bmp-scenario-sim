@@ -16,7 +16,7 @@ from basin_bmp_sim.science.afo.inputs import load_afo_inputs
 from basin_bmp_sim.science.afo.manure import mass_afo_realization
 from basin_bmp_sim.config.loading import load_and_validate_all
 from basin_bmp_sim.config.settings import resolve_config_paths
-from basin_bmp_sim.execution.monte_carlo_driver import Model
+from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner
 from test_afo import _package, _parcels, _state
 from test_afo_mass import _load, _mass_package
 from test_input_distribution_standardization import Ctx
@@ -385,7 +385,7 @@ def test_custom_csv_config_and_parallel_mass_simulations(inputs, tmp_path):
     for n_jobs in (1, 2):
         cfg["parallel"] = {"n_jobs": n_jobs}
         cfg["outputs"] = str(tmp_path / f"run_{n_jobs}")
-        Model(cfg, data, logging.getLogger(f"afo.excretion.{n_jobs}")).run_all_scenarios()
+        AnnualEnsembleRunner(cfg, data, logging.getLogger(f"afo.excretion.{n_jobs}")).run_all_scenarios()
     for scenario in (1, 2):
         first = pd.read_parquet(tmp_path / "run_1" / "afo_mass_ledger" / f"s{scenario}.parquet")
         second = pd.read_parquet(tmp_path / "run_2" / "afo_mass_ledger" / f"s{scenario}.parquet")

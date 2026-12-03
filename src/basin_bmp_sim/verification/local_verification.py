@@ -1,161 +1,88 @@
-"""Run release-evidence checks locally, without a hosted CI service.
+"""Collect current-host evaluator/study evidence for architecture review.
 
-This orchestration tool records software behavior for architecture review.
-Scientific validity and third-party BMI endorsement remain outside its scope.
+The configured streaming study is executed serially and with spawned workers;
+use a deliberately small verification study. No workload is silently resized.
 """
 from __future__ import annotations
 
 import argparse
 import json
-import platform
 from pathlib import Path
+import platform
 from tempfile import TemporaryDirectory
-from typing import Any, Sequence
 
-from basin_bmp_sim.execution.backend_selection import BackendSelection
-from basin_bmp_sim.verification.acceptance import accept_backend
-from basin_bmp_sim.verification.portability import _atomic_report, verify_portability
+from basin_bmp_sim.common.paths import validate_output_paths
+from basin_bmp_sim.common.validation import integer
+from basin_bmp_sim.verification.acceptance import accept_study
+from basin_bmp_sim.verification.evidence_io import write_report
+from basin_bmp_sim.verification.portability import verify_portability
 from basin_bmp_sim.verification.release_evidence import source_identity
 from basin_bmp_sim.verification.release_gate import evaluate_release_gate
 from basin_bmp_sim.verification.report_contract import IDENTITY_FIELDS, validate_report_contract
-from basin_bmp_sim.interfaces.component_bootstrap import ComponentStartup
+from basin_bmp_sim.verification.study_inputs import prepare_verification_study
 
 
-def _identity(report: dict[str, Any]) -> tuple[Any, ...]:
-    return tuple(report.get(key) for key in IDENTITY_FIELDS)
+def _identity(report):
+    return tuple(report.get(field) for field in IDENTITY_FIELDS)
 
 
-def run_local_verification(
-    selection_file: str | Path,
-    evidence_dir: str | Path,
-    *,
-    n_scenarios: int = 2,
-    n_jobs: int = 2,
-    require_bmipy: bool = True,
-    additional_files: Sequence[str | Path] = (),
-    operating_system: str | None = None,
-) -> dict[str, Any]:
-    """Collect acceptance and spawn evidence on the *actual* local OS.
+def run_local_verification(study_path, evidence_dir, *, workers=2):
+    """Publish verified reports for the actual host, retaining other-OS evidence.
 
-    The other operating system's report can be copied into ``evidence_dir``.
-    All execution and report comparisons finish before any existing evidence
-    is replaced. Cross-platform report consistency is checked before publish.
-    A run without official bmipy is useful for diagnostics but will not satisfy
-    the release gate.
+    All checks and cross-platform identity comparisons finish before replacing
+    existing reports. Each report is published atomically. Missing Windows or
+    Linux evidence remains missing; this function cannot select a different OS.
     """
-    selection_file = Path(selection_file).expanduser().resolve(strict=True)
-    selection = BackendSelection.read(selection_file)
-    startup = ComponentStartup.read(selection.component_manifest)
-    if selection.backend != "external" or selection.ensemble is not None:
-        raise ValueError("Local verification requires a single-scenario external backend selection")
-    if startup.replay_file is not None:
-        raise ValueError("Local verification requires a fresh startup without replay_file")
+    workers = integer(workers, 'verification workers', 2, 64)
     system = platform.system()
-    if operating_system is not None and operating_system != system:
-        raise ValueError("Cannot verify an operating system other than the current host")
-    if system not in {"Windows", "Linux"}:
-        raise ValueError("Local release portability verification is supported on Windows and Linux")
-    if type(n_scenarios) is not int or n_scenarios < 2 or type(n_jobs) is not int or not 2 <= n_jobs <= 64:
-        raise ValueError("Local verification requires at least two scenarios and 2–64 workers")
-
-    evidence_dir = Path(evidence_dir).expanduser().resolve()
-    output_names = {"acceptance.json", f"{system.lower()}.json"}
-    inputs = {selection_file, selection.component_manifest, startup.model_config}
-    for item in additional_files:
-        candidate = Path(item).expanduser()
-        inputs.add((candidate if candidate.is_absolute() else selection_file.parent / candidate)
-                   .resolve(strict=True))
-    if any((evidence_dir / name).resolve() in inputs for name in output_names):
-        raise ValueError("Evidence output would overwrite an input configuration file")
-
-    # Preflight provenance prior to the expensive scientific runs. In
-    # particular, third-party assets must be explicitly declared.
-    expected = source_identity(selection_file, selection.component_manifest,
-                               additional_files=additional_files)
-    if expected["additional_scientific_input_count"] < 1:
-        raise ValueError("External backend verification requires at least one declared scientific asset")
-
-    acceptance = accept_backend(selection_file, additional_files=tuple(additional_files))
-    portability = verify_portability(
-        selection_file, n_scenarios=n_scenarios, n_jobs=n_jobs,
-        require_bmipy=require_bmipy, additional_files=tuple(additional_files),
-    )
-    validate_report_contract(acceptance, "acceptance")
-    validate_report_contract(portability, "portability")
-    if (portability.get("operating_system") != system or
-            acceptance.get("backend") != "external" or
-            portability.get("backend") != "external" or
-            acceptance.get("external_factory") != selection.external_factory or
-            portability.get("external_factory") != selection.external_factory or
-            _identity(acceptance) != _identity(portability) or
-            _identity(acceptance) != _identity(expected) or
-            source_identity(selection_file, selection.component_manifest,
-                            additional_files=additional_files) != expected):
-        raise ValueError("Acceptance and portability evidence refer to different scientific inputs or backends")
-
-    # Stage files and validate the release gate, including any existing report
-    # from the other OS, before replacing anything in the destination.
-    with TemporaryDirectory(prefix="bmi-evidence-stage-") as temp:
-        staging = Path(temp)
-        staged_acceptance = staging / "acceptance.json"
-        staged_portability = staging / f"{system.lower()}.json"
-        _atomic_report(staged_acceptance, acceptance)
-        _atomic_report(staged_portability, portability)
-        windows = (staged_portability if system == "Windows"
-                   else evidence_dir / "windows.json")
-        linux = (staged_portability if system == "Linux"
-                 else evidence_dir / "linux.json")
-        windows = windows if windows.is_file() else None
-        linux = linux if linux.is_file() else None
-        # Official BMI is optional for diagnostic runs. The release gate
-        # rejects unchecked reports; do not pretend those checks passed.
-        if require_bmipy:
-            review = evaluate_release_gate(
-                acceptance=staged_acceptance, windows=windows, linux=linux)
-        else:
-            review = {"ready": False, "status": "pending_official_bmipy",
-                      "limitations": ["Official bmipy check was not run"]}
-            # Still check cross-platform provenance when another report exists.
-            other = linux if system == "Windows" else windows
-            if other is not None:
-                data = json.loads(other.read_text(encoding="utf-8"))
-                validate_report_contract(data, "portability")
-                if (_identity(data) != _identity(expected) or
-                        data.get("external_factory") != selection.external_factory):
-                    raise ValueError("Existing cross-platform evidence refers to different scientific inputs or backend")
-
-        evidence_dir.mkdir(parents=True, exist_ok=True)
-        _atomic_report(evidence_dir / "acceptance.json", acceptance)
-        _atomic_report(evidence_dir / f"{system.lower()}.json", portability)
+    if system not in {'Windows', 'Linux'}:
+        raise ValueError('Local release verification requires Windows or Linux')
+    prepared = prepare_verification_study(study_path, require_streaming=True)
+    destination = Path(evidence_dir).expanduser().resolve()
+    acceptance_path, portability_path = destination / 'acceptance.json', destination / f'{system.lower()}.json'
+    validate_output_paths([acceptance_path, portability_path], prepared.protected)
+    expected = source_identity(prepared.source)
+    other_system = 'Windows' if system == 'Linux' else 'Linux'
+    other_path = destination / f'{other_system.lower()}.json'
+    if other_path.exists():
+        review = evaluate_release_gate(**{other_system.lower(): other_path})
+        if review['identity'] != expected or review['factory'] != prepared.config['factory']:
+            raise ValueError('Existing cross-platform evidence refers to different inputs or evaluator')
+    acceptance = accept_study(prepared.source)
+    portability = verify_portability(prepared.source, workers=workers)
+    validate_report_contract(acceptance, 'acceptance')
+    validate_report_contract(portability, 'portability')
+    if (acceptance.get('operating_system') != system or portability.get('operating_system') != system
+            or acceptance.get('factory') != prepared.config['factory']
+            or portability.get('factory') != prepared.config['factory']
+            or _identity(acceptance) != _identity(portability) or _identity(acceptance) != _identity(expected)
+            or source_identity(prepared.source) != expected):
+        raise ValueError('Acceptance and portability evidence refer to different inputs or evaluator')
+    with TemporaryDirectory(prefix='verification-evidence-stage-') as temporary:
+        staging = Path(temporary)
+        a, p = staging / 'acceptance.json', staging / f'{system.lower()}.json'
+        write_report(a, acceptance)
+        write_report(p, portability)
+        platforms = {system.lower(): p, other_system.lower(): other_path if other_path.exists() else None}
+        review = evaluate_release_gate(acceptance=a, **platforms)
+        write_report(acceptance_path, acceptance, protected=prepared.protected)
+        write_report(portability_path, portability, protected=prepared.protected)
     return {
-        "operating_system": system,
-        "acceptance_report": str(evidence_dir / "acceptance.json"),
-        "portability_report": str(evidence_dir / f"{system.lower()}.json"),
-        "release_gate_status": review["status"],
-        "ready_for_architecture_release_review": review["ready"],
+        'operating_system': system, 'acceptance_report': str(acceptance_path),
+        'portability_report': str(portability_path), 'release_gate_status': review['status'],
+        'ready_for_architecture_release_review': review['ready'],
     }
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Collect public BMI acceptance and serial/spawn/resume evidence locally")
-    parser.add_argument("selection_json", type=Path)
-    parser.add_argument("evidence_dir", type=Path)
-    parser.add_argument("--n-scenarios", type=int, default=2)
-    parser.add_argument("--n-jobs", type=int, default=2)
-    parser.add_argument("--input-file", action="append", default=[],
-                        help="Extra scientific asset, relative to selection JSON (repeatable)")
-    parser.add_argument("--without-bmipy", action="store_true",
-                        help="Diagnostic run only; cannot satisfy release gate")
-    args = parser.parse_args()
-    result = run_local_verification(
-        args.selection_json, args.evidence_dir,
-        n_scenarios=args.n_scenarios, n_jobs=args.n_jobs,
-        additional_files=tuple(args.input_file),
-        require_bmipy=not args.without_bmipy,
-    )
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='Collect evaluator and serial/spawn/resume/report evidence for a configured streaming study.')
+    parser.add_argument('study_yaml')
+    parser.add_argument('evidence_dir')
+    parser.add_argument('--workers', type=int, default=2)
+    args = parser.parse_args(argv)
+    result = run_local_verification(args.study_yaml, args.evidence_dir, workers=args.workers)
     print(json.dumps(result, indent=2, sort_keys=True))
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

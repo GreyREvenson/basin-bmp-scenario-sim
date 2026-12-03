@@ -11,7 +11,7 @@ from test_reproducibility_helpers import (
     assert_outputs_equal,
     read_canonical_outputs,
 )
-from basin_bmp_sim.execution.monte_carlo_driver import Model
+from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner
 from basin_bmp_sim.domain.constants import (
     CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS,
     CFG_DETERMINISTIC_BMP_TYPE_ORDER,
@@ -35,7 +35,7 @@ def _run_case(builder, outputs_dir, *, n_jobs: int, random_seed: int) -> None:
         bmp_limit_n=3,
     )
     logger = logging.getLogger(f"reproducibility.{outputs_dir.name}")
-    Model(cfg, data, logger).run_all_scenarios()
+    AnnualEnsembleRunner(cfg, data, logger).run_all_scenarios()
 
 
 def test_statistical_mode_repeat_run_reproducible_serial(tmp_path) -> None:
@@ -123,7 +123,7 @@ def test_deterministic_design_produces_identical_scenario_trajectories(tmp_path)
     data[DATA_CPS] = [412, 656]
     data[DATA_BMP_EFFICIENCY]["cps"] = data[DATA_BMP_EFFICIENCY]["cps"].replace({340: 412, 345: 656})
 
-    Model(cfg, data, logging.getLogger("test_deterministic_design")).run_all_scenarios()
+    AnnualEnsembleRunner(cfg, data, logging.getLogger("test_deterministic_design")).run_all_scenarios()
 
     a = pd.read_parquet(tmp_path / "bmps" / "s1.parquet")
     b = pd.read_parquet(tmp_path / "bmps" / "s2.parquet")

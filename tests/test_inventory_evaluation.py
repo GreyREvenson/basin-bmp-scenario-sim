@@ -15,8 +15,9 @@ from basin_bmp_sim.analysis.inventory_summary import summarize_evaluations
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.contracts.evaluation import parse_metrics
-from basin_bmp_sim.execution.evaluation import evaluate_inventory, evaluation_seed
-from basin_bmp_sim.implementation.strategy import ImplementationStrategy
+from basin_bmp_sim.execution.evaluation import evaluate_inventory
+from basin_bmp_sim.common.random_streams import evaluation_seed
+from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from basin_bmp_sim.domain.inventory import validate_inventory
 from reference_backend.inventory_demo import create_evaluator
 
@@ -50,7 +51,7 @@ def files(tmp_path):
 
 def test_deterministic_and_stochastic_evaluators_preserve_inventory():
     cfg = config()
-    inventory = ImplementationStrategy(strategy()).generate(1, 7)
+    inventory = BMPStrategy(strategy()).generate(1, 7)
     original = deepcopy(inventory)
     metrics = parse_metrics(cfg["metrics"])
     evaluator = create_evaluator(cfg["parameters"], {})
@@ -73,7 +74,7 @@ def test_deterministic_and_stochastic_evaluators_preserve_inventory():
 
 
 def test_general_signed_metric_and_paired_change():
-    inventory = ImplementationStrategy(strategy()).generate(1, 7)
+    inventory = BMPStrategy(strategy()).generate(1, 7)
     metrics = parse_metrics([{"name": "carbon_flux", "unit": "kg C/day", "spatial_support": "custom region",
                               "location_ids": ["region-1"], "temporal_support": "daily mean", "paired_baseline": True}])
     def evaluate(inv, rng):
@@ -96,7 +97,7 @@ def test_general_signed_metric_and_paired_change():
 ])
 def test_invalid_model_responses(mutate, match):
     cfg = config()
-    inventory = ImplementationStrategy(strategy()).generate(1, 7)
+    inventory = BMPStrategy(strategy()).generate(1, 7)
     evaluator = create_evaluator(cfg["parameters"], {})
     def bad(inv, rng):
         r = evaluator(inv, rng)
@@ -114,7 +115,7 @@ def test_invalid_model_responses(mutate, match):
     (lambda i: i["placements"][0].update(placement_id=2), "placement_id"),
 ])
 def test_invalid_inventory(mutate, match):
-    inventory = ImplementationStrategy(strategy()).generate(1, 7)
+    inventory = BMPStrategy(strategy()).generate(1, 7)
     mutate(inventory)
     with pytest.raises(ValueError, match=match):
         validate_inventory(inventory)
@@ -199,7 +200,7 @@ def test_evaluator_import_independent_of_native_science_and_generator():
     import basin_bmp_sim
     env = dict(os.environ, PYTHONPATH=str(Path(basin_bmp_sim.__file__).resolve().parents[1]))
     code = ("import sys; from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble; "
-            "assert not any(m.startswith(('basin_bmp_sim.science', 'basin_bmp_sim.implementation', 'basin_bmp_sim.interfaces.bmi', 'basin_bmp_sim.config')) for m in sys.modules)")
+            "assert not any(m.startswith(('basin_bmp_sim.science', 'basin_bmp_sim.bmp_generation', 'basin_bmp_sim.execution.annual', 'basin_bmp_sim.config.loading', 'basin_bmp_sim.config.annual')) for m in sys.modules)")
     subprocess.run([sys.executable, "-c", code], env=env, check=True)
 
 
@@ -220,7 +221,7 @@ def test_invalid_metric_declaration(mutate, match):
 def test_empty_inventory_is_a_valid_zero_intervention_scenario():
     cfg = strategy()
     cfg["max_placements"] = 0
-    inv = ImplementationStrategy(cfg).generate(1, 7)
+    inv = BMPStrategy(cfg).generate(1, 7)
     settings = config()
     result = evaluate_inventory(inv, create_evaluator(settings["parameters"], {}),
                                 parse_metrics(settings["metrics"]), 10)
@@ -232,12 +233,12 @@ def test_generation_detects_changed_export_before_completion(tmp_path, monkeypat
     source = tmp_path / "strategy.yaml"
     source.write_text(yaml.safe_dump(strategy()), encoding="utf-8")
     output = tmp_path / "inventories"
-    original = ImplementationStrategy.generate
+    original = BMPStrategy.generate
     def mutate_previous(self, realization_id, seed):
         if realization_id == 2:
             (output / "inventory_1.json").write_text("{}")
         return original(self, realization_id, seed)
-    monkeypatch.setattr(ImplementationStrategy, "generate", mutate_previous)
+    monkeypatch.setattr(BMPStrategy, "generate", mutate_previous)
     with pytest.raises(ValueError, match="Exported inventory files changed"):
         generate_inventories(source, output)
     assert json.loads((output / "run_manifest.json").read_text())["status"] == "incomplete"

@@ -1,0 +1,186 @@
+"""Direct orchestration of one native annual BMP realization.
+
+The native workflow interleaves physical generation, scientific response and
+cost sampling. This coordinator preserves that ordering with ordinary Python
+values and one explicit RNG stream. It is an internal annual implementation,
+not a model-integration contract or a time-stepping interface.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+from basin_bmp_sim.common.validation import integer
+from basin_bmp_sim.domain.constants import OUTPUT_COST_USD
+from basin_bmp_sim.domain.parcel_graph import validate_acyclic_upstream_map
+from basin_bmp_sim.execution.annual.context import AnnualPlacementContext
+from basin_bmp_sim.execution.annual.generation import AnnualPlacementGenerator
+from basin_bmp_sim.outputs.annual_replay import AnnualReplayRecord
+from basin_bmp_sim.science.annual.realization import AnnualModelRealization
+
+
+def validate_annual_domain(ctx) -> None:
+    """Validate ordered native identities and physical inputs before sampling.
+
+    The generator and science share one prepared domain, so there is no second
+    index manifest to negotiate. Keep the meaningful geometry, selection and
+    topology checks for direct Python callers as well as file-based execution.
+    """
+    for name in ("parcel_ids", "outlet_oids", "pollutants", "pathway_names"):
+        ids = [str(value) for value in getattr(ctx, name)]
+        if not ids or any(not value for value in ids) or len(set(ids)) != len(ids):
+            raise ValueError(f"Annual domain {name} must contain unique nonempty identities")
+    parcels = list(map(str, ctx.parcel_ids))
+    n = len(parcels)
+    if ctx.pid_to_index != {pid: i for i, pid in enumerate(parcels)}:
+        raise ValueError("Annual domain parcel IDs and index order disagree")
+    for name in ("parcel_area_ha", "parcel_perim_m"):
+        values = np.asarray(getattr(ctx, name), dtype=float)
+        if values.shape != (n,) or not np.isfinite(values).all() or np.any(values < 0):
+            raise ValueError(f"Annual domain {name} geometry must be finite and nonnegative")
+    if len(ctx.parcel_up_idxs) != n:
+        raise ValueError("Annual domain upstream connectivity has the wrong number of parcels")
+    upstream = {}
+    for idx, neighbors in enumerate(ctx.parcel_up_idxs):
+        if any(isinstance(v, (bool, np.bool_)) or not isinstance(v, (int, np.integer))
+               or not 0 <= v < n for v in neighbors):
+            raise ValueError("Annual domain upstream connectivity has an invalid parcel index")
+        if idx in neighbors or len(set(neighbors)) != len(neighbors):
+            raise ValueError("Annual domain upstream connectivity has a self-link or duplicate")
+        upstream[parcels[idx]] = [parcels[int(i)] for i in neighbors]
+    validate_acyclic_upstream_map(upstream)
+    selection = list(ctx.selection_source_idxs)
+    ids = list(map(str, ctx.parcel_selection_ids))
+    if (len(selection) != len(ids) or len(set(selection)) != len(selection)
+            or any(isinstance(v, (bool, np.bool_)) or not isinstance(v, (int, np.integer))
+                   or not 0 <= v < n for v in selection)):
+        raise ValueError("Annual domain selection indices are invalid")
+    if any(pid != parcels[int(idx)] for pid, idx in zip(ids, selection)):
+        raise ValueError("Annual domain selection IDs disagree with their indices")
+    probabilities = np.asarray(ctx.parcel_selection_probs, dtype=float)
+    if (probabilities.shape != (len(selection),) or not np.isfinite(probabilities).all()
+            or np.any(probabilities < 0)
+            or not np.isclose(probabilities.sum(), 1.0, rtol=0.0, atol=1e-8)):
+        raise ValueError("Annual domain selection probabilities must be nonnegative and sum to one")
+    codes = list(ctx.bmp_cps)
+    if (not codes or len(set(codes)) != len(codes)
+            or any(isinstance(v, (bool, np.bool_)) or not isinstance(v, (int, np.integer))
+                   or v <= 0 for v in codes)):
+        raise ValueError("Annual domain practice codes must be unique positive integers")
+
+
+@dataclass(frozen=True)
+class CompletedBMPResponse:
+    """One completed native placement and its cumulative scientific effects."""
+
+    cps: int
+    parcel_index: int
+    cost_usd: float
+    completed_count: int
+    total_cost_usd: float
+    delivered_reductions: np.ndarray
+    bmp_record: dict
+
+
+@dataclass
+class AnnualRunCoordinator:
+    """An initialized native annual run with explicit scientific ownership.
+
+    This object owns no executable, process or open file. Its worker owns the
+    run lifetime. Once any placement fails, the run cannot be advanced or
+    published as a completed replay; a fresh realization is required.
+    """
+
+    ctx: Any
+    generator_context: AnnualPlacementContext
+    model: AnnualModelRealization
+    generator: AnnualPlacementGenerator
+    scenario_id: int
+    seed: int
+    _exhausted: bool = False
+    _failed: bool = False
+
+    @classmethod
+    def start(cls, ctx, cfg, logger, *, scenario_id: int, seed: int,
+              replay: AnnualReplayRecord | None = None) -> "AnnualRunCoordinator":
+        """Prepare native science and placement state without transport wrappers."""
+        integer(scenario_id, "scenario_id", low=1)
+        integer(seed, "worker seed", low=0, high=2**64 - 1)
+        validate_annual_domain(ctx)
+        generation = AnnualPlacementContext(ctx, seed)
+        # Shared deliberately: the historical native sequence crosses science,
+        # physical placement and cost in a specified order within a realization.
+        generation.rng = ctx.rng
+        model = AnnualModelRealization.initialize(ctx, logger)
+        generator = AnnualPlacementGenerator(generation, cfg, replay=replay)
+        generator.validate_replay(generation, scenario_id, seed)
+        run = cls(ctx, generation, model, generator, scenario_id, seed)
+        run._validate_scientific_state()
+        return run
+
+    def _validate_scientific_state(self) -> None:
+        shape = (len(self.ctx.parcel_ids), len(self.ctx.pollutants))
+        for name in ("baseline_load_rates", "load_rates"):
+            values = np.asarray(getattr(self.model, name), dtype=float)
+            if values.shape != shape or not np.isfinite(values).all():
+                raise ValueError(f"Annual scientific {name} has invalid shape or nonfinite values")
+
+    def _require_usable(self) -> None:
+        if self._failed:
+            raise RuntimeError("Annual run failed; start a fresh realization before continuing")
+
+    def next_bmp(self) -> CompletedBMPResponse | None:
+        """Complete selection, response, recovery, cost and mass accounting once."""
+        self._require_usable()
+        if self._exhausted:
+            return None
+        try:
+            request = self.generator.next_realization(self.generator_context)
+            if request is None:
+                self._exhausted = True
+                return None
+            # The request contains physical design and response draws. Recovery
+            # can consume science draws before the cost operation consumes its
+            # draws; accounting then uses the completed scientific response.
+            pending = self.model.apply_placement(request, self.scenario_id)
+            gains = tuple(pending.recovery_gains)
+            if any(not np.isfinite(v) or not 0 <= v <= 1 for v in gains):
+                raise ValueError("Annual recovery gains must be finite values in [0, 1]")
+            completed = self.generator.complete_placement(
+                self.generator_context, request, recovery_gains=gains,
+            )
+            cost = float(completed.cost_usd)
+            if not np.isfinite(cost) or cost < 0:
+                raise ValueError("Annual placement cost must be finite and nonnegative")
+            # Preserve the native output field order. Scientific completion
+            # itself does not require cost; only the native output joins it.
+            pending.bmp_record[OUTPUT_COST_USD] = cost
+            record = self.model.complete_placement(pending)
+            self._validate_scientific_state()
+            delivered = np.asarray([
+                [self.model.delivered_reductions[p][oid] for oid in self.ctx.outlet_oids]
+                for p in self.ctx.pollutants
+            ], dtype=float)
+            if not np.isfinite(delivered).all():
+                raise ValueError("Annual delivered effects contain nonfinite values")
+            return CompletedBMPResponse(
+                cps=completed.choice.cps, parcel_index=completed.choice.parcel_index,
+                cost_usd=cost, completed_count=self.generator.total_bmp,
+                total_cost_usd=float(self.generator.total_cost),
+                delivered_reductions=delivered, bmp_record=record,
+            )
+        except BaseException:
+            self._failed = True
+            raise
+
+    def completed_replay(self) -> AnnualReplayRecord:
+        """Collect completed choices and scientific draws without resampling."""
+        self._require_usable()
+        replay = self.generator.complete_scenario(
+            self.generator_context, self.scenario_id, self.seed,
+        )
+        if replay.scenario_id != self.scenario_id or replay.seed != self.seed:
+            raise ValueError("Annual replay identity or seed mismatch")
+        return replay

@@ -24,26 +24,26 @@ For scientific analyses, archive:
 - logs
 - canonical output parquet files
 
-## Resumable selected-backend ensembles
+## Resumable studies
 
-Version-3 backend selections use checkpoint envelope schema 3 and record
-scientific input content hashes, framework source/data hashes and selected
-runtime versions in `run.json`. Resume requires a valid checkpoint envelope and matching run identity.
-If a worker fails, the runner checks the fingerprint before permitting a
-resume. Detected changes or an unverified hard interruption permanently mark
-the checkpoint directory as unusable for resume, even if the original files
-are restored. Start a new checkpoint directory; do not remove the verification
-marker. Changing inputs or code between verified runs also requires a new
-checkpoint directory. Use a fresh Python process and immutable inputs/code
-while workers execute. These checks cannot detect edits restored between
-checks or completely identify third-party/native-library environments.
-See [run integrity](run_integrity.md) for details.
+The primary streaming study workflow records scientific input and software
+fingerprints and commits completed batches to SQLite. Resume requires the same
+study identity and verified stored records. Changing worker count is allowed;
+changing scientific inputs, parameters or software requires a new run. Detected
+input changes invalidate the run even if those files are subsequently restored.
+Do not edit run metadata or delete an active-run lock to force reuse. See
+[streaming execution](../streaming_execution.md) and [run integrity](../run_integrity.md).
+
+Native annual YAML runs require a new output directory and do not provide
+checkpoint resume. Historical selected-backend checkpoint directories cannot
+be resumed by a study.
 
 ## Parallel execution
 
-The native model uses `joblib` for scenario-level parallelism. Selected-backend
-v3 uses a separate spawned-process pool and checkpoint runner; see
-[backend/BMI](backend_bmi.md) for the distinct seed policy and options.
+The native annual runner uses `joblib` for realization-level parallelism. The
+primary streaming workflow uses spawned workers and committed batches. Their
+seed policies are intentionally distinct; see [annual execution](annual_execution.md)
+and [streaming execution](../streaming_execution.md).
 
     parallel:
       n_jobs: -1

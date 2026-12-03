@@ -14,7 +14,7 @@ from basin_bmp_sim.execution.evaluation import (
 )
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
-from basin_bmp_sim.implementation.strategy import ImplementationStrategy
+from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from test_inventory_evaluation import strategy
 
 
@@ -45,7 +45,7 @@ def test_prepared_evaluator_owns_resources_and_copies_factory_configuration():
         paths.clear()
         return ResourceEvaluator(closed)
 
-    inventory = ImplementationStrategy(strategy()).generate(1, 7)
+    inventory = BMPStrategy(strategy()).generate(1, 7)
     with open_evaluator(factory, parameters, assets, METRICS) as evaluator:
         first = evaluate_inventory(inventory, evaluator, METRICS, 42)
         assert first == evaluate_inventory(inventory, evaluator, METRICS, 42)
@@ -84,7 +84,7 @@ def test_prepared_resource_closed_when_contract_validation_fails(problem, match)
 def test_plain_function_requires_declaration_but_no_cleanup_method():
     def evaluate(inventory, rng):
         return {"response": {"basin": {"baseline": 10, "scenario": 7}}}
-    inventory = ImplementationStrategy(strategy()).generate(1, 7)
+    inventory = BMPStrategy(strategy()).generate(1, 7)
     with pytest.raises(ValueError, match="declare metric_specs"):
         evaluate_inventory(inventory, evaluate, METRICS, 42)
     evaluate.metric_specs = METRICS
@@ -186,10 +186,3 @@ def test_disk_runner_closes_resources_before_publishing_completion(tmp_path, res
     assert marker.read_text(encoding="utf-8") == "closed"
     manifest = json.loads((output / "run_manifest.json").read_text(encoding="utf-8"))
     assert manifest["status"] == ("complete" if failure == "none" else "incomplete")
-
-
-def test_legacy_imports_share_canonical_implementation():
-    from basin_bmp_sim.interfaces import inventory_evaluation as old
-    assert old.MetricSpec is MetricSpec
-    assert old.parse_metrics is parse_metrics
-    assert old.evaluate_inventory is evaluate_inventory

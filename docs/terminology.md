@@ -20,7 +20,7 @@
 | Ensemble | A collection of inventory realizations or scientific evaluations. State which is counted: scientific repetitions do not create additional physical inventories. |
 | Baseline | The scientific reference condition used for a paired comparison. Its assumptions, forcing and spatial and temporal support must be defined by the evaluator. |
 | Scenario | A general hypothetical management or environmental condition; also the retained schema name for the evaluated condition. It is not the canonical name for every strategy, inventory or evaluation. |
-| Saved record of a coupled run / coupled replay record | Recorded physical choices and placement-specific scientific draws used to reproduce an annual coupled run with its original inputs and seeds. It is distinct from a physical inventory. |
+| Annual replay record | Completed physical choices and placement-specific scientific draws used to reproduce a native annual realization with its original inputs and seeds. It is distinct from a physical inventory. |
 
 A **model** remains a useful general term. Use **model formulation** when
 identifying its scientific representation and **parameterization** for its
@@ -78,13 +78,34 @@ written in YAML. The formulation identifier, selected scientific process
 options and software version together identify the scientific setup. See
 [model integration](model_integration.md) for the evaluator contract.
 
-## What is a coupled replay record?
+## What is an annual replay record?
 
-In a **coupled run**, BMP selection and scientific evaluation proceed together, one implementation at a time. This execution path can support strategies that use scientific feedback before the next selection. A **saved record of a coupled run** retains the realized placement choices, designs, efficiencies, failures, costs and recovery information needed by that path. The Python name is `CoupledReplayRecord`.
+The native annual workflow selects and evaluates BMPs sequentially. A completed
+**annual replay record** retains the realized choices, designs, efficiencies,
+failures, costs and AFO recovery draws. Its Python types are
+`outputs.annual_replay.AnnualReplayRecord` and `PlacementReplayRecord`.
 
-**Replay** means reproducing that run using its recorded choices and placement-specific scientific draws, together with the original scientific inputs, configuration and seeds. The record is not a complete snapshot of scientific state: for example, baseline load sampling still depends on the original inputs and seed. `Replay` is the intended term; `relay` would mean passing information onward.
+**Replay** means reproducing that realization using its saved choices and
+placement-specific draws, together with the original scientific inputs,
+configuration and seed. It does not mean forwarding data to another component,
+and it is not a complete snapshot of scientific state. Baseline load sampling
+still depends on the original inputs and seed.
 
-A physical inventory serves a different purpose: it describes what was implemented so that the same implementations can be evaluated under different scientific formulations or assumptions. It excludes efficiencies, failures and other model-dependent response draws. No new user configuration file is required by the internal replay-class rename.
+The runtime scientific request is a separate `BMPResponseInputs` value in
+`science.bmp_response.records`. It supplies a physical choice and design plus
+scientific response inputs. It has no economic cost and is not a completed
+replay record. Scientific accounting can finish without a cost; the native
+coordinator adds the sampled cost to its native output record.
+
+A **physical inventory** describes what was implemented so it can be evaluated
+under different formulations or parameterizations. It excludes efficiencies,
+failures and recovery draws. A completed annual replay includes those values
+because its purpose is reproducing one scientific realization. No additional
+YAML file is required by this internal distinction.
+
+The older name `CoupledReplayRecord` has been retired. The saved version-1 JSON
+fields, including `scenario_id`, remain unchanged. See [annual execution and
+replay](bundled_models/annual_execution.md).
 
 ## Configuration roles
 
@@ -104,79 +125,87 @@ One study has one shared evaluation definition. Structural comparisons use separ
 
 | Package or module under `basin_bmp_sim` | What belongs there |
 |---|---|
-| `implementation` | Physical strategy preparation, eligibility, placement, design and costs; explicitly named coupled generation and replay modules. |
-| `domain` | Physical inventory and landscape contracts, identifiers, statistics and cost-table validation. |
-| `science.formulations` | Supported formulation definitions, method-plan construction, and annual scientific assembly. |
-| `science.annual.evaluator` | Bundled annual interpretation of physical inventories and extraction of declared scientific results. |
+| `bmp_generation` | Physical strategies, placement eligibility and selection, designs, and costs. |
+| `domain` | Inventory and landscape contracts, physical placement values, identifiers, and numeric validation. |
+| `config` | Configuration parsing, asset resolution, and file loading/validation; includes strategy and experiment preparation. |
+| `contracts.evaluation` | Public whole-inventory evaluator protocol, metric declarations and pure result/attribution validation. |
+| `execution.evaluation` | Evaluator preparation, seeded invocation, validation and optional resource cleanup. |
+| `execution.annual` | The native annual runner and direct coordination of placement, scientific response and cost. |
+| Other `execution` modules | Study and lower-level commands, orchestration, experiments and run lifecycle. |
+| `science.formulations` | Supported formulation definitions, registry and method-plan construction. |
+| `science.annual` | Bundled annual input preparation, scientific state/realization, and fixed-inventory evaluator. |
+| `science.bmp_response` | Scientific efficiency/failure sampling and `BMPResponseInputs`. |
 | Other `science` packages and `bmp` | Scientific process calculations, practice definitions and response methods reused by formulations. |
-| `contracts.evaluation` | Public evaluator protocol, metric declarations and pure result/attribution validation. |
-| `execution.evaluation` | Shared evaluator preparation, resource lifetime, seeded invocation and result assembly. |
-| `interfaces` | Forwarding evaluator imports and the older annual BMI contracts/adapters during migration. |
-| Other `execution` modules | Study commands, run orchestration, CLI argument handling, provenance and checkpoint management. |
 | `analysis` | Numerical summaries, uncertainty decomposition, target attainment and strategy comparisons. |
-| `analysis.reporting` | All figure rendering and plot indexes for completed results. |
-| `analysis.annual.bmp_summaries` | Numerical BMP summaries for the native annual output contract. |
-| `outputs.annual_trajectories` | Validation, collection, reading and writing of persisted annual trajectory records. |
-| `config` | Bundled annual input loading, normalization and validation. |
-| `verification` | Software contract, portability and release-evidence checks. These checks establish tested software behavior; scientific validity requires separate evidence. |
+| `analysis.annual` | Numerical analysis of native or previously completed annual results. |
+| `analysis.reporting` | All figure rendering and plot indexes. |
+| `outputs` | Persisted inventory/evaluation/streaming readers, annual replay and annual result/trajectory formats. |
+| `common` | Shared numerical sampling, seed helpers, provenance, path safety and basic I/O. |
+| `verification` | Software contract, portability and release-evidence checks; empirical scientific validity needs separate evidence. |
+
+The `implementation` and `interfaces` source directories have been removed.
+General model integrations use the callable evaluator contract. The native
+annual workflow uses ordinary Python calls and does not require BMI methods,
+exchange arrays, logical clocks or RNG-state transport.
+
+The scientific source is still partly contextual: prepared mappings include
+fields needed by native placement, and scientific kernels maintain some mutable
+pathway and AFO state on `AnnualScientificContext`. The annual coordinator is an
+internal implementation for the bundled formulations. It is not a universal
+scientific interface or a promise that arbitrary models share its internal
+state. See [framework architecture](framework_architecture.md).
 
 ## Python import changes and compatibility
 
-Use the canonical paths below in custom scripts. The former top-level
-`reporting` and `certification` packages have been removed; their imports and
-module commands must be updated. Evaluator imports retain their explicit
-forwarding modules during the current contract migration.
+Custom scripts must use the canonical owners. The retired modules are not
+forwarding stubs. All paths in the table are relative to `basin_bmp_sim`.
 
-| Previous internal name | Canonical name |
+| Previous internal name | Canonical owner |
 |---|---|
-| `scenarios.standalone.StandaloneStrategy` | `implementation.strategy.ImplementationStrategy` |
-| `scenarios.generator.StochasticScenarioGenerator` | `implementation.coupled_generator.CoupledImplementationGenerator` |
-| `scenarios.generator.BMPScenario` | `implementation.coupled_replay.CoupledReplayRecord` |
-| `scenarios.generator.RealizedBMPPlacement` | `implementation.coupled_replay.CoupledPlacementRecord` |
-| `scenarios.generator_context.GeneratorModelContext` | `implementation.coupled_context.CoupledImplementationContext` |
-| Other `scenarios.*` modules | Corresponding `implementation.*` modules |
-| `science.assemblies.annual_model_realization` | `science.formulations.annual_realization` |
-| `science.assemblies.statistical_annual` | `science.formulations.statistical` |
-| `science.assemblies.plet_rusle_annual` | `science.formulations.plet_rusle` |
-| `science.formulations.formulation_registry` | `science.formulations.registry` |
-| `science.formulations.formulation_builder` | `science.formulations.builder` |
-| `results.plotting` or `reporting.annual_figures` | `analysis.reporting.annual_trajectory_figures` |
-| `reporting.inventory_figures` | `analysis.reporting.inventory_figures` |
-| `reporting.comparison_figures` | `analysis.reporting.annual_comparison_figures` |
-| `reporting.uncertainty_figures` | `analysis.reporting.annual_uncertainty_figures` |
-| `reporting.bmp_summary` | `analysis.annual.bmp_summaries` |
-| `reporting.trajectory_loading` and `reporting.trajectory_output_manager` | `outputs.annual_trajectories` |
-| `certification.acceptance`, `.portability`, `.release_evidence` and `.release_gate` | Corresponding `verification` modules |
-| `certification.local_certification.run_local_certification` | `verification.local_verification.run_local_verification` |
-| `certification.portability.certify_portability` | `verification.portability.verify_portability` |
-| `interfaces.inventory_evaluation.MetricSpec` and metric/result validation | `contracts.evaluation`; forwarding imports remain available |
-| `interfaces.inventory_evaluation.evaluate_inventory` and `evaluation_seed` | `execution.evaluation`; forwarding imports remain available |
-| `interfaces.annual_inventory_evaluator.create_evaluator` | `science.annual.evaluator.create_evaluator`; the old factory forwards and retains nested asset discovery |
+| `implementation.strategy.ImplementationStrategy` | `bmp_generation.strategy.BMPStrategy` |
+| `implementation.strategy_inputs`, `implementation.parcel_source` | `config.strategy`, `config.parcel_source` |
+| `implementation.bmp_designs`, `placement_selection`, `eligibility`, `costs` | Corresponding `bmp_generation.designs`, `selection`, `eligibility`, `costs` modules |
+| `implementation.sampling` | `common.sampling` |
+| `bmp.sampling.efficiency` and scientific draws formerly in `implementation.coupled_generator` | `science.bmp_response.sampling` |
+| `implementation.coupled_generator.CoupledImplementationGenerator` | `execution.annual.generation.AnnualPlacementGenerator` |
+| `implementation.coupled_context.CoupledImplementationContext` | `execution.annual.context.AnnualPlacementContext` |
+| `implementation.coupled_replay.CoupledReplayRecord` | `outputs.annual_replay.AnnualReplayRecord` |
+| `implementation.coupled_replay.CoupledPlacementRecord` | `outputs.annual_replay.PlacementReplayRecord` for completed records; `science.bmp_response.records.BMPResponseInputs` for scientific requests |
+| `science.model_context.ScenarioModelContext` | `science.annual.context.AnnualScientificContext` |
+| `science.prepared_inputs.PreparedModelInputs` | `science.annual.inputs.PreparedAnnualInputs` |
+| `science.formulations.annual_realization` | `science.annual.realization` |
+| `interfaces.inventory_evaluation` | `contracts.evaluation` for declarations/validation; `execution.evaluation` for invocation/lifecycle |
+| `interfaces.annual_inventory_evaluator:create_evaluator` | `science.annual.evaluator:create_evaluator` |
+| `interfaces.uncertainty` | `config.experiments`, `execution.experiments` and `common.random_streams`, according to responsibility |
+| `execution.input_provenance` | `common.provenance`, `config.evaluation` and `config.annual.assets`, according to responsibility |
+| `execution.monte_carlo_driver.Model` | `execution.annual.runner.AnnualEnsembleRunner` |
+| Top-level `reporting` modules | `analysis.reporting` renderers, `analysis.annual.bmp_summaries` numerical summaries and `outputs.annual_trajectories` persistence |
+| Top-level `certification` modules | `verification` modules and verification-named functions |
 
-Independent figure rendering is owned by
-`analysis.reporting.inventory_figures.plot_report`; `execution.plot_inventory`
-retains CLI handling. The annual trajectory, comparison and uncertainty
-renderers share the same `analysis.reporting` directory. Numerical BMP
-summaries live in `analysis.annual.bmp_summaries`, and persisted annual
-trajectory I/O lives in `outputs.annual_trajectories`.
+Update an old annual evaluator factory in `evaluation.yaml` to
+`basin_bmp_sim.science.annual.evaluator:create_evaluator`. This canonical path
+retains nested scientific asset discovery. Independent evaluators keep the
+factory/callable contract described in [model integration](model_integration.md).
 
-The primary commands remain `basin-bmp-run` and `basin-bmp-report`. The project display name is **Basin BMP Simulation Framework**; the distribution remains `basin-bmp-sim` and Python imports remain rooted at `basin_bmp_sim`. A repository hosting rename is separate from source-package organization.
+The primary commands remain `basin-bmp-run` and `basin-bmp-report`.
+`basin-bmp-sim` remains the optional native annual command; the former
+selected-backend options and external annual BMI protocol are retired.
+[Annual execution](bundled_models/annual_execution.md) explains that migration.
+Previously completed annual result JSON can still be read by the retained
+annual analysis tools; old execution checkpoints are not a new execution API.
 
-Versioned data contracts retain their established field names, including
-`scenario` in independent responses, `scenario_id` in coupled replay and native
-`n_scenarios` settings. The older BMI execution path and its public schema are
-still present in this release; they are scheduled for replacement rather than
-being requirements of the new evaluator contract. Reporting now resides under
-`analysis/reporting`, and software checks use `verification`. The broader
-`bmp_generation` and scientific-source reorganization, along with BMI removal,
-remain subsequent work.
+The project display name is **Basin BMP Simulation Framework**; the distribution
+remains `basin-bmp-sim` and Python imports remain rooted at `basin_bmp_sim`.
+Repository hosting names are unchanged. Versioned data contracts retain
+`scenario` in independent responses, `scenario_id` in annual replay, native
+`n_scenarios` settings and established native output filenames.
 
-Acceptance, portability and release-gate reports now use schema version 4;
-acceptance and portability use explicit verification scope names. Their
-current checks still describe the annual BMI route. Regenerate older release
-evidence for the current source; changing a
-schema number or recorded hash does not make old evidence current. This is
-separate from reading completed scientific results, whose output schemas and
-filenames are unchanged. See [annual release verification](bundled_models/release_verification.md).
-
-Framework source paths and contents are part of execution provenance. A source reorganization therefore changes run fingerprints even when scientific calculations are equivalent. Finish a partial run with its original code and environment, or start a fresh output directory after updating; do not edit recorded hashes to force checkpoint reuse. Compatible completed outputs can be reported through the normal manifest-verification path without re-executing their scientific evaluations. Preserve their original provenance. See [run integrity](run_integrity.md) and [study reporting](study_execution.md#reporting).
+Source paths and contents are part of execution provenance. A reorganization
+therefore changes run fingerprints even when calculations are equivalent.
+Finish a partial run with its original code/environment, or start a fresh
+output directory after updating; do not edit recorded hashes to force reuse.
+Compatible completed outputs can be reported through manifest verification
+while retaining their original provenance. Regenerate software verification
+evidence for the current source and execution route. See [run
+integrity](run_integrity.md), [study reporting](study_execution.md#reporting) and
+[release verification](bundled_models/release_verification.md).

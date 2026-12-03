@@ -187,7 +187,7 @@ def test_main_applies_cli_overrides_creates_outputs_and_runs_pipeline(tmp_path, 
     monkeypatch.setattr(run_model, "validate_config", fake_validate_config)
     monkeypatch.setattr(run_model, "make_logger", fake_make_logger)
     monkeypatch.setattr(run_model, "load_and_validate_all", fake_load_and_validate_all)
-    monkeypatch.setattr(run_model, "Model", CapturingModel)
+    monkeypatch.setattr(run_model, "AnnualEnsembleRunner", CapturingModel)
     monkeypatch.setattr(run_model, "make_summary_plots", fake_make_summary_plots)
 
     run_model.main()
@@ -268,7 +268,7 @@ def test_main_passes_console_false_when_quiet(tmp_path, monkeypatch) -> None:
 
     monkeypatch.setattr(run_model, "make_logger", fake_make_logger)
     monkeypatch.setattr(run_model, "load_and_validate_all", lambda cfg, logger_arg: {})
-    monkeypatch.setattr(run_model, "Model", lambda cfg, data, logger_arg: SimpleNamespace(run_all_scenarios=lambda: []))
+    monkeypatch.setattr(run_model, "AnnualEnsembleRunner", lambda cfg, data, logger_arg: SimpleNamespace(run_all_scenarios=lambda: []))
     monkeypatch.setattr(run_model, "make_summary_plots", lambda *args, **kwargs: None)
 
     run_model.main()
@@ -300,7 +300,7 @@ def test_main_uses_config_verbose_flag_for_file_logging_not_quiet_flag(tmp_path,
     monkeypatch.setattr(run_model, "normalize_config", lambda raw: dict(cfg))
     monkeypatch.setattr(run_model, "validate_config", lambda normalized: None)
     monkeypatch.setattr(run_model, "load_and_validate_all", lambda cfg, logger: {})
-    monkeypatch.setattr(run_model, "Model", lambda cfg, data, logger: SimpleNamespace(run_all_scenarios=lambda: []))
+    monkeypatch.setattr(run_model, "AnnualEnsembleRunner", lambda cfg, data, logger: SimpleNamespace(run_all_scenarios=lambda: []))
     monkeypatch.setattr(run_model, "make_summary_plots", lambda *args, **kwargs: None)
 
     def fake_make_logger(outputs_dir, *, verbose, console, scenario_id=None):
@@ -340,7 +340,7 @@ def test_main_without_cli_overrides_uses_config_values(tmp_path, monkeypatch) ->
 
     monkeypatch.setattr(run_model, "make_logger", fake_make_logger)
     monkeypatch.setattr(run_model, "load_and_validate_all", fake_load_and_validate_all)
-    monkeypatch.setattr(run_model, "Model", lambda cfg, data, logger_arg: SimpleNamespace(run_all_scenarios=lambda: []))
+    monkeypatch.setattr(run_model, "AnnualEnsembleRunner", lambda cfg, data, logger_arg: SimpleNamespace(run_all_scenarios=lambda: []))
     monkeypatch.setattr(run_model, "make_summary_plots", lambda *args, **kwargs: None)
 
     run_model.main()

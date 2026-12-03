@@ -1,4 +1,4 @@
-"""Feedlot runoff, baseline loads and implementation cost quantities."""
+"""Feedlot runoff and baseline scientific loads."""
 
 from __future__ import annotations
 from basin_bmp_sim.science.random_streams import scientific_stream, animal_rows
@@ -20,28 +20,6 @@ from .shared import _draw, _finite
 from .allocation import _select_manure_fields
 
 
-def feedlot_bmp_cost_quantities(inputs: Mapping[str, Any], host_pid: str, cps: int) -> tuple[float, float | None]:
-    """Return treated feedlot area and optional configured length for one BMP.
-
-    Multiple AFOs sharing a host are treated by one parcel/BMP placement, so
-    their operation-level dimensions are added. A missing area override uses
-    the actual AFO footprint. Length is never inferred from parcel area.
-    """
-    operations = [op for op in inputs.get("operations", ()) if str(op["pid"]) == str(host_pid)]
-    if not operations:
-        raise ValueError(f"Feedlot BMP CPS {cps} host pid {host_pid} has no AFO operations")
-    dimensions = inputs.get("feedlot_cost_dimensions", {})
-    area = 0.
-    length = 0.
-    all_lengths = True
-    for op in operations:
-        dims = dimensions.get((str(op["afo_id"]), int(cps)), {})
-        area += float(dims.get("cost_area_ha", op["feedlot_area_ha"]))
-        if "cost_length_m" not in dims:
-            all_lengths = False
-        else:
-            length += float(dims["cost_length_m"])
-    return area, (length if all_lengths else None)
 
 
 def _feedlot_concentration(op: Mapping[str, Any], animals: Sequence[Mapping[str, Any]], pol: str) -> float:

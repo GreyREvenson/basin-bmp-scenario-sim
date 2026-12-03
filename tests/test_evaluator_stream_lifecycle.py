@@ -1,6 +1,9 @@
 """Evaluator resources are closed across serial and spawned streaming work."""
+from concurrent.futures import Future
 from contextlib import closing
+import gc
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import sqlite3
@@ -10,7 +13,10 @@ import sys
 import pytest
 import yaml
 
-from basin_bmp_sim.execution.stream_inventory import stream_ensemble, iter_retained_evaluations
+from basin_bmp_sim.execution.stream_inventory import (
+    _finish_sessions, _request_inventory, _SessionDisconnected, stream_ensemble,
+)
+from basin_bmp_sim.outputs.streaming import iter_retained_evaluations
 from stream_lifecycle_evaluator import metric_declarations
 from test_inventory_evaluation import strategy
 
@@ -51,6 +57,37 @@ def _assert_closed(records):
         assert events[-1]['event'] == 'close'
         assert sum(event['event'] == 'close' for event in events) == 1
         assert not Path(events[0]['resource']).exists()
+
+
+@pytest.mark.parametrize('operation', ['request', 'shutdown'])
+def test_failed_session_send_releases_serialization_buffer(monkeypatch, operation):
+    """A failed pipe write must not leave exported BytesIO buffers in its traceback."""
+    gc.collect()
+    unraisable = []
+    monkeypatch.setattr(sys, 'unraisablehook', lambda info: unraisable.append(
+        (type(info.exc_value).__name__, str(info.exc_value))
+    ))
+
+    def fail_send():
+        connection, peer = multiprocessing.Pipe()
+        peer.close()
+        with closing(connection):
+            if operation == 'request':
+                with pytest.raises(_SessionDisconnected) as failure:
+                    _request_inventory(connection, 0, 1)
+                assert isinstance(failure.value.__cause__, OSError)
+            else:
+                finished = Future()
+                finished.set_result(None)
+                with pytest.raises(OSError):
+                    _finish_sessions([connection], [finished], None)
+
+    fail_send()
+    # Exception tracebacks retain send frames until cyclic garbage collection.
+    # With Connection.send on Python 3.13 these frames can hold an exported
+    # BytesIO buffer, whose finalizer then emits an unrelated cleanup warning.
+    gc.collect()
+    assert unraisable == []
 
 
 @pytest.mark.parametrize('workers', [1, 2])

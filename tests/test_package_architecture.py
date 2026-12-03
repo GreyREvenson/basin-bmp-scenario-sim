@@ -7,8 +7,7 @@ from importlib import resources
 from pathlib import Path
 
 import basin_bmp_sim
-from basin_bmp_sim.verification.release_gate import audit_public_reference_backend
-from basin_bmp_sim.interfaces.bmi.public_contract import verify_public_contract
+from basin_bmp_sim.verification.release_gate import audit_reference_evaluator
 
 
 def test_source_tree_has_single_package_and_no_legacy_alias_files():
@@ -28,8 +27,10 @@ def test_source_tree_has_single_package_and_no_legacy_alias_files():
     assert not (package / "summaries.py").exists()
     # Internal package migrations must not leave competing Python owners.
     # Bytecode remnants from an editable installation are harmless.
-    for relative in ("scenarios", "results", "science/assemblies", "reporting", "certification"):
+    for relative in ("scenarios", "results", "science/assemblies", "reporting", "certification",
+                     "interfaces", "implementation"):
         assert not any((package / relative).rglob("*.py")), relative
+    assert not (package / "interfaces" / "bmi" / "public_contract_v1.json").exists()
 
 
 def test_internal_python_imports_use_canonical_package_name():
@@ -40,6 +41,11 @@ def test_internal_python_imports_use_canonical_package_name():
         "basin_bmp_sim.science.formulations.formulation_registry",
         "basin_bmp_sim.science.formulations.formulation_builder",
         "basin_bmp_sim.reporting", "basin_bmp_sim.certification",
+        "basin_bmp_sim.interfaces", "basin_bmp_sim.implementation",
+        "basin_bmp_sim.execution.ensemble_runner",
+        "basin_bmp_sim.execution.ensemble_checkpoints",
+        "basin_bmp_sim.execution.backend_selection",
+        "basin_bmp_sim.execution.bmi_coupling",
     )
     for file in package.rglob("*.py"):
         tree = ast.parse(file.read_text(encoding="utf-8"), filename=str(file))
@@ -71,9 +77,26 @@ def test_numerical_analysis_is_separate_from_figure_rendering():
                 assert node.module.split(".")[0] != "matplotlib", file
 
 
-def test_packaged_scientific_assets_and_public_contract_are_accessible():
+def test_packaged_scientific_asset_and_reference_evaluator_are_accessible():
     root = resources.files("basin_bmp_sim")
     table = root.joinpath("data", "afo", "manure_excretion_reference.csv")
     assert table.is_file() and table.read_text(encoding="utf-8").startswith("species,")
-    verify_public_contract()
-    assert audit_public_reference_backend()["passed"]
+    assert audit_reference_evaluator()["passed"]
+
+
+def test_completed_outputs_and_analysis_do_not_import_execution():
+    """Reporting completed runs must not load or own a simulation runner."""
+    package = Path(basin_bmp_sim.__file__).parent
+    for owner in ("outputs", "analysis"):
+        for file in (package / owner).rglob("*.py"):
+            tree = ast.parse(file.read_text(encoding="utf-8"), filename=str(file))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    names = [node.module]
+                else:
+                    continue
+                assert not any(name == "basin_bmp_sim.execution" or
+                               name.startswith("basin_bmp_sim.execution.")
+                               for name in names), file

@@ -29,8 +29,8 @@ class BlockNative(importlib.abc.MetaPathFinder):
         if fullname.split('.')[0] in blocked:
             # pandas may probe optional packages and catch ImportError.
             raise ModuleNotFoundError(fullname, name=fullname)
-        if fullname.startswith(('basin_bmp_sim.science', 'basin_bmp_sim.config',
-                                'basin_bmp_sim.interfaces.bmi')):
+        if fullname.startswith(('basin_bmp_sim.science', 'basin_bmp_sim.config.loading',
+                                'basin_bmp_sim.config.annual', 'basin_bmp_sim.execution.annual')):
             raise AssertionError('Unexpected native import: ' + fullname)
 sys.meta_path.insert(0, BlockNative())
 from basin_bmp_sim.execution.generate_inventory import generate_inventories

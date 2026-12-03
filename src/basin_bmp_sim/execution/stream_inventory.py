@@ -6,10 +6,12 @@ from concurrent.futures import ProcessPoolExecutor, wait as wait_for_futures
 from contextlib import closing, contextmanager, ExitStack
 from dataclasses import asdict
 from hashlib import sha256
+from io import BytesIO
 import json
 import logging
 import multiprocessing
 from multiprocessing.connection import wait
+from multiprocessing.reduction import ForkingPickler
 import os
 from pathlib import Path
 import re
@@ -18,6 +20,7 @@ import sys
 
 import yaml
 
+from basin_bmp_sim.config.evaluation import parse_evaluation
 from basin_bmp_sim.analysis import streaming_summary
 from basin_bmp_sim.analysis.uncertainty_experiment import parse_targets
 from basin_bmp_sim.common.io import _UniqueConfigLoader
@@ -25,21 +28,29 @@ from basin_bmp_sim.common.json_io import decode_json
 from basin_bmp_sim.common.paths import replace_with_windows_retry, validate_output_paths
 from basin_bmp_sim.common.validation import fields, finite, integer, text
 from basin_bmp_sim.analysis import trajectories
-from basin_bmp_sim.execution.evaluate_inventory import _snapshot_assets
-from basin_bmp_sim.execution.analyze_inventory import _objective
+from basin_bmp_sim.common.provenance import snapshot_assets
+from basin_bmp_sim.config.analysis import validate_objective
 from basin_bmp_sim.execution.generate_inventory import _source_hash
-from basin_bmp_sim.execution.input_provenance import (
-    _file_content_sha256, _require_stable_database, external_factory_source, scientific_software_manifest, sqlite_companions, evaluation_input_paths,
-)
+from basin_bmp_sim.common.provenance import _file_content_sha256
+from basin_bmp_sim.common.provenance import _require_stable_database
+from basin_bmp_sim.common.provenance import external_factory_source
+from basin_bmp_sim.common.provenance import scientific_software_manifest
+from basin_bmp_sim.common.provenance import sqlite_companions
+from basin_bmp_sim.config.evaluation import evaluation_input_paths
 from basin_bmp_sim.contracts.evaluation import EVALUATION_SCHEMA_VERSION, parse_metrics
-from basin_bmp_sim.execution.evaluation import (
-    EVALUATION_SEED_POLICY, evaluate_inventory, load_evaluator_factory, open_evaluator,
-)
-from basin_bmp_sim.interfaces.uncertainty import (
-    EXPERIMENT_SEED_POLICY, draw_parameter_set, experiment_evaluation_seed, parse_experiment,
-)
-from basin_bmp_sim.implementation.strategy_inputs import absolute_strategy_paths, strategy_sources, resolve_strategy
-from basin_bmp_sim.implementation.strategy import ImplementationStrategy, SEED_POLICY
+from basin_bmp_sim.common.random_streams import EVALUATION_SEED_POLICY
+from basin_bmp_sim.execution.evaluation import evaluate_inventory
+from basin_bmp_sim.execution.evaluation import load_evaluator_factory
+from basin_bmp_sim.execution.evaluation import open_evaluator
+from basin_bmp_sim.common.random_streams import EXPERIMENT_SEED_POLICY
+from basin_bmp_sim.execution.experiments import draw_parameter_set
+from basin_bmp_sim.common.random_streams import experiment_evaluation_seed
+from basin_bmp_sim.config.experiments import parse_experiment
+from basin_bmp_sim.config.strategy import absolute_strategy_paths
+from basin_bmp_sim.config.strategy import strategy_sources
+from basin_bmp_sim.config.strategy import resolve_strategy
+from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
+from basin_bmp_sim.bmp_generation.strategy import SEED_POLICY
 
 
 def _json(value):
@@ -53,7 +64,7 @@ def _hash(value):
 class _Worker:
     """Each process owns its prepared strategy and evaluator per parameter set."""
     def __init__(self, resolved, config, assets):
-        self.strategy = ImplementationStrategy(resolved)
+        self.strategy = BMPStrategy(resolved)
         self.metrics = parse_metrics(config['metrics'])
         self.seed = config['evaluation_base_seed']
         self.attributed_impacts = config.get('trajectory') is not None
@@ -109,6 +120,14 @@ class _SessionDisconnected(RuntimeError):
         self.session_index = session_index
 
 
+def _send_session_message(connection, value):
+    """Send pickled bytes without retaining a BytesIO view if the pipe breaks."""
+    with BytesIO() as buffer:
+        ForkingPickler(buffer, None).dump(value)
+        payload = buffer.getvalue()
+    connection.send_bytes(payload)
+
+
 def _initialize_sessions(connections):
     """Transfer pipe handles during spawn, without a runtime resource server."""
     global _session_connections
@@ -140,14 +159,14 @@ def _run_worker_session(index, args):
         if position != index:
             other.close()
     with closing(connection):
-        connection.send('ready')
+        _send_session_message(connection, 'ready')
         with _Worker(*args) as worker:
-            connection.send('prepared')
+            _send_session_message(connection, 'prepared')
             while True:
                 realization_id = connection.recv()
                 if realization_id is None:
                     return
-                connection.send((realization_id, worker.evaluate(realization_id)))
+                _send_session_message(connection, (realization_id, worker.evaluate(realization_id)))
 
 
 def _await_sessions(pairs, sessions):
@@ -177,7 +196,7 @@ def _await_sessions(pairs, sessions):
 
 def _request_inventory(connection, session_index, realization_id):
     try:
-        connection.send(realization_id)
+        _send_session_message(connection, realization_id)
     except (EOFError, OSError) as exc:
         raise _SessionDisconnected(session_index) from exc
 
@@ -222,7 +241,7 @@ def _finish_sessions(connections, sessions, original_error):
     transport_errors = []
     for connection in connections:
         try:
-            connection.send(None)
+            _send_session_message(connection, None)
         except (OSError, EOFError) as exc:
             transport_errors.append(exc)
     readable = set(connections)
@@ -345,26 +364,15 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
     source, evaluation = (Path(p).resolve(strict=True) for p in (strategy_path, evaluation_path))
     raw_strategy, strategy_hash = _read_yaml(source)
     config, evaluation_hash = _read_yaml(evaluation)
-    fields(config, {'schema_version', 'evaluation_base_seed', 'factory', 'metrics'},
-           {'parameters', 'input_files', 'experiment', 'targets', 'trajectory'}, 'evaluation configuration')
-    if integer(config['schema_version'], 'schema_version') != EVALUATION_SCHEMA_VERSION:
-        raise ValueError('Unsupported evaluation configuration schema')
-    seed = integer(config['evaluation_base_seed'], 'evaluation_base_seed', high=2**64-1)
-    metrics = parse_metrics(config['metrics'])
-    targets = parse_targets(config.get('targets', []), metrics)
-    trajectory_config = trajectories.parse_trajectory(config.get('trajectory'), metrics, targets)
-    effectiveness = _objective(cost_effectiveness, metrics, effectiveness=True) if cost_effectiveness is not None else None
+    plan = parse_evaluation(config)
+    seed, metrics = plan.base_seed, plan.metrics
+    targets, trajectory_config = plan.targets, plan.trajectory
+    effectiveness = validate_objective(cost_effectiveness, metrics, effectiveness=True) if cost_effectiveness is not None else None
     metric_names = {m.name for m in metrics}
     retained = sorted(metric_names if retain_metrics is None else {text(m, 'retained metric') for m in retain_metrics})
     if not set(retained) <= metric_names or (retention != 'compact' and retain_metrics is not None):
         raise ValueError('retain_metrics must select declared metrics in compact mode')
-    factory = text(config['factory'], 'factory')
-    if not re.fullmatch(r'[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*', factory):
-        raise ValueError('factory must be an importable module:callable')
-    parameters, inputs = config.get('parameters', {}), config.get('input_files', {})
-    if not isinstance(parameters, dict) or not isinstance(inputs, dict):
-        raise ValueError('parameters and input_files must be mappings')
-    experiment = parse_experiment(config['experiment'], parameters) if 'experiment' in config else None
+    factory, parameters, experiment = plan.factory, plan.parameters, plan.experiment
     assets = evaluation_input_paths(config, evaluation.parent)
     landscape_sources = strategy_sources(raw_strategy, source.parent)
     out = Path(output_dir).resolve()
@@ -378,7 +386,7 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
             raise ValueError('Input references changed during execution')
         return {'strategy': _file_content_sha256(source), 'evaluation': _file_content_sha256(evaluation),
                 'landscape_sources': {str(p): _source_hash(p) for p in landscape_sources},
-                'assets': _snapshot_assets(assets), 'software': scientific_software_manifest(factory)}
+                'assets': snapshot_assets(assets), 'software': scientific_software_manifest(factory)}
 
     provenance = snapshot()
     if provenance['strategy'] != strategy_hash or provenance['evaluation'] != evaluation_hash:
@@ -388,7 +396,7 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
     if strategy_sources(absolute, source.parent) != landscape_sources:
         raise ValueError("Strategy input paths changed during preparation")
     resolved = resolve_strategy(absolute, source.parent)
-    strategy = ImplementationStrategy(resolved)
+    strategy = BMPStrategy(resolved)
     ids = experiment.inventory_ids if experiment and experiment.inventory_ids is not None else range(1, strategy.n_realizations+1)
     if max(ids) > strategy.n_realizations:
         raise ValueError('Requested inventory_id does not exist in strategy')
@@ -548,71 +556,12 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
     return out / 'run_manifest.json'
 
 
-def _verified_database(output_dir):
-    """Verify the immutable published database and summary before reading."""
-    root = Path(output_dir).resolve(strict=True)
-    manifest = decode_json((root / 'run_manifest.json').read_bytes())
-    path = root / 'stream.sqlite'
-    _require_stable_database(path)
-    if (manifest.get('kind') != 'bmp_streaming_ensemble' or manifest.get('status') != 'complete'
-            or _file_content_sha256(path) != manifest.get('database_sha256')
-            or _file_content_sha256(root / 'summary.json') != manifest.get('summary_sha256')):
-        raise ValueError('Expected verified complete streaming ensemble')
-    return path
 
 
-def load_streaming_summary(output_dir):
-    """Read a completed summary and its verified run identity without retaining rows.
-
-    Compare the published manifest with the transactional checkpoint metadata,
-    not just the hashes supplied by the manifest itself. Original input files
-    need not still exist; the immutable configuration snapshots are verified.
-    """
-    root = Path(output_dir).resolve(strict=True)
-    raw = (root / 'run_manifest.json').read_bytes()
-    manifest = decode_json(raw)
-    path = _verified_database(root)
-    summary = decode_json((root / 'summary.json').read_bytes())
-    with closing(sqlite3.connect(path.as_uri()+'?mode=ro', uri=True)) as db:
-        checkpoint = db.execute('SELECT fingerprint,metadata,next_index,status,rng_policy FROM checkpoint WHERE id=1').fetchone()
-    if checkpoint is None:
-        raise ValueError('Missing streaming checkpoint')
-    fingerprint, metadata, count, status, policy = checkpoint
-    identity = decode_json(metadata)
-    expected = {**identity, 'status': 'complete', 'completed_inventories': count,
-                'completed_evaluations': identity['requested_evaluations'],
-                'evaluator_rng_policy': decode_json(policy), 'fingerprint': fingerprint,
-                'summary_sha256': manifest['summary_sha256'], 'database_sha256': manifest['database_sha256']}
-    if (status != 'complete' or fingerprint != _hash(identity) or manifest != expected
-            or count != identity['requested_inventories']
-            or summary.get('kind') != 'bmp_streaming_summary'
-            or summary.get('schema_version') != 1
-            or summary.get('metrics_schema') != identity['metrics']
-            or summary.get('n_inventories') != count
-            or summary.get('n_evaluations') != identity['requested_evaluations']):
-        raise ValueError('Streaming manifest, summary and checkpoint identity differ')
-    copies = identity['configuration_sha256']
-    if set(copies) != {'strategy.yaml', 'evaluation.yaml', 'resolved_strategy.yaml'} or any(
-            _file_content_sha256(root / name) != digest for name, digest in copies.items()):
-        raise ValueError('Streaming configuration snapshot differs')
-    _verified_database(root)
-    if (root / 'run_manifest.json').read_bytes() != raw:
-        raise ValueError('Streaming manifest changed during analysis')
-    return manifest, summary, sha256(raw).hexdigest()
 
 
-def iter_retained_evaluations(output_dir):
-    """Read retained scalar records, possibly a user-selected metric or inventory subset."""
-    with closing(sqlite3.connect(_verified_database(output_dir).as_uri()+'?mode=ro', uri=True)) as db:
-        for (payload,) in db.execute('SELECT payload FROM evaluations ORDER BY inventory_id,parameter_set_id,replicate_id'):
-            yield decode_json(payload)
 
 
-def iter_retained_inventories(output_dir):
-    """Read retained physical inventories without loading the entire ensemble."""
-    with closing(sqlite3.connect(_verified_database(output_dir).as_uri()+'?mode=ro', uri=True)) as db:
-        for (payload,) in db.execute('SELECT payload FROM inventories ORDER BY inventory_id'):
-            yield decode_json(payload)
 
 
 def main(argv=None):

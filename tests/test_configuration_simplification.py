@@ -7,9 +7,10 @@ import yaml
 
 from basin_bmp_sim.execution import study, stream_inventory
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
-from basin_bmp_sim.execution.input_provenance import evaluation_input_paths, ANNUAL_EVALUATOR
-from basin_bmp_sim.execution.inventory_artifacts import inventory_source
-from basin_bmp_sim.implementation.strategy_inputs import resolve_strategy
+from basin_bmp_sim.config.evaluation import evaluation_input_paths
+from basin_bmp_sim.config.evaluation import ANNUAL_EVALUATOR
+from basin_bmp_sim.outputs.inventories import inventory_source
+from basin_bmp_sim.config.strategy import resolve_strategy
 from test_inventory_evaluation import strategy, config
 
 
@@ -120,7 +121,7 @@ def test_inline_gis_uniform_eligibility_expands_per_strategy(tmp_path):
            'strategies':[{'name':'cover', 'max_placements':1, 'practices':[340]},
                          {'name':'mixed', 'max_placements':1, 'practices':[340,329]}]}
     path = dump(tmp_path / 'study.yaml', cfg)
-    _, _, plan, _, _ = study._prepare(path, tmp_path / 'out')
+    _, _, plan, _, _ = study.prepare_study(path, tmp_path / 'out')
     for row, expected in zip(plan['strategies'], ([340], [340,329])):
         physical = yaml.safe_load(row['inline_strategy'])
         assert all(p['eligible_cps']==expected for p in resolve_strategy(physical, tmp_path)['parcels'])

@@ -20,14 +20,13 @@ from basin_bmp_sim.config.validation.configuration import validate_config
 from basin_bmp_sim.domain.inventory import validate_inventory, validate_design_dimensions
 from basin_bmp_sim.domain.landscape import fingerprint_upstream
 from basin_bmp_sim.config.annual.assets import scientific_input_references
-from basin_bmp_sim.implementation.bmp_designs import BMPDesign
-from basin_bmp_sim.implementation.coupled_generator import sample_bmp_response
-from basin_bmp_sim.implementation.coupled_replay import CoupledPlacementRecord
-from basin_bmp_sim.implementation.placement_selection import PlacementChoice
-from basin_bmp_sim.science.formulations.annual_realization import AnnualModelRealization
-from basin_bmp_sim.science.model_context import ScenarioModelContext
+from basin_bmp_sim.domain.placement import BMPDesign, PlacementChoice
+from basin_bmp_sim.science.bmp_response.sampling import sample_bmp_response
+from basin_bmp_sim.science.bmp_response.records import BMPResponseInputs
+from basin_bmp_sim.science.annual.realization import AnnualModelRealization
+from basin_bmp_sim.science.annual.context import AnnualScientificContext
 from basin_bmp_sim.science.random_streams import scientific_stream, POLICY
-from basin_bmp_sim.science.prepared_inputs import PreparedModelInputs
+from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
 from basin_bmp_sim.science.routing.outlet_delivery import _accumulate_delivered_bmp_reductions
 
 
@@ -100,7 +99,7 @@ def evaluate_annual_inventory(cfg, shared, inventory, rng, logger, *, feedlot_pr
     """Evaluate one fixed inventory with a newly initialized scientific context."""
     validate_inventory(inventory)
     # Prepared data are read-only; mutable realization arrays belong to ctx.
-    ctx = ScenarioModelContext(deepcopy(cfg), shared, logger, seed=0)
+    ctx = AnnualScientificContext(deepcopy(cfg), shared, logger, seed=0)
     if "landscape_sha256" in inventory and inventory["landscape_sha256"] != fingerprint_upstream(
             ctx.parcel_ids, ctx.parcel_area_ha, ctx.parcel_perim_m, ctx.parcel_up_idxs):
         raise ValueError("Inventory landscape fingerprint does not match the annual model")
@@ -122,15 +121,14 @@ def evaluate_annual_inventory(cfg, shared, inventory, rng, logger, *, feedlot_pr
     for record, (choice, design) in zip(inventory["placements"], plans):
         identity = (choice.pid, choice.cps, "feature", record["feature_id"]) if "feature_id" in record else (choice.pid, choice.cps, "parcel")
         efficiencies, failed, scale = sample_bmp_response(ctx, choice.cps, identity=identity)
-        placement = CoupledPlacementRecord(choice, design, efficiencies, failed, scale)
+        placement = BMPResponseInputs(choice, design, efficiencies, failed, scale)
         with scientific_stream(ctx, "bmp_recovery", *identity):
             pending = model.apply_placement(placement, inventory['realization_id'])
-        # No economic sampling: complete the scientific accounting transaction.
-        # Its internal cost record is discarded, not exposed as an inventory cost.
+        # Complete scientific accounting without an economic value or draw.
         if attributed_impacts:
             previous = {p: {oid: model.delivered_reductions[p][oid] for oid in ctx.outlet_oids}
                         for p in ctx.pollutants}
-        model.complete_placement(pending, 0.0)
+        model.complete_placement(pending)
         if attributed_impacts:
             impacts.append({'placement_id': record['placement_id'], 'changes': {
                 f'{p}_export': {str(oid): previous[p][oid] - model.delivered_reductions[p][oid]
@@ -168,7 +166,7 @@ def create_evaluator(parameters, input_files):
     _validate_feedlot_practices(cfg.get('feedlot_bmp_cps') or [], feedlot_codes,
                                 cfg.get('animal_operations'))
     logger = logging.getLogger('basin_bmp.inventory.annual')
-    prepared = PreparedModelInputs(cfg, load_and_validate_all(cfg, logger, include_strategy=False), logger)
+    prepared = PreparedAnnualInputs(cfg, load_and_validate_all(cfg, logger, include_strategy=False), logger)
     shared = prepared._shared_payload()
 
     def evaluate(inventory, rng):

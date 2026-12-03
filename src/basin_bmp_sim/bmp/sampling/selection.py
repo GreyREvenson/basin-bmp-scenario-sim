@@ -9,7 +9,7 @@ simulation outputs.
 
 from __future__ import annotations
 
-from basin_bmp_sim.implementation.costs import _estimate_costs_for_probabilities
+from basin_bmp_sim.bmp_generation.costs import _estimate_costs_for_probabilities
 
 import pandas as pd
 import numpy as np

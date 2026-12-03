@@ -9,6 +9,7 @@ from __future__ import annotations
 from importlib.resources import files
 from pathlib import Path
 from typing import Any, Iterable
+from basin_bmp_sim.common.provenance import _files_for_path, _require_stable_database, _file_content_sha256
 
 from basin_bmp_sim.common.io import read_config
 from basin_bmp_sim.common.utils import ci_get
@@ -86,3 +87,30 @@ def discover_evaluation_assets(assets: dict[str, Path]) -> dict[str, Path]:
             raise ValueError(f'Conflicting scientific input label {key}')
         assets[key] = path
     return assets
+
+
+def scientific_input_manifest(model_config: Path,
+                              additional_files: tuple[Path, ...] = ()) -> dict[str, Any]:
+    """Record content hashes of file-backed scientific inputs without sampling.
+
+    Paths are absolute, so the inventory is independent of the caller's CWD.
+    Identical paths used by multiple config keys are recorded once, with all
+    referencing labels. Scientific input contents (not mtimes) determine
+    the run fingerprint. The YAML's own SHA is handled by the caller.
+    """
+    model_config = model_config.resolve()
+    from basin_bmp_sim.config.settings import normalize_config
+    references = scientific_input_references(normalize_config(read_config(model_config)), model_config.parent,
+                                             additional_files)
+    labels_by_path: dict[Path, set[str]] = {}
+    for label, source in references:
+        for data_file in _files_for_path(source):
+            resolved = data_file.resolve()
+            _require_stable_database(resolved)
+            labels_by_path.setdefault(resolved, set()).add(label)
+    inventory = [
+        {"path": str(path), "labels": sorted(labels),
+         "size_bytes": path.stat().st_size, "sha256": _file_content_sha256(path)}
+        for path, labels in sorted(labels_by_path.items(), key=lambda pair: str(pair[0]))
+    ]
+    return {"schema_version": 1, "files": inventory}

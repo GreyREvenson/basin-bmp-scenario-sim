@@ -24,13 +24,13 @@ from basin_bmp_sim.domain.constants import (
     OUTPUT_WETLAND_AREA,
 )
 from basin_bmp_sim.science.plet_initialization import initialize_plet_rusle_state
-from basin_bmp_sim.execution.monte_carlo_driver import Model
-from basin_bmp_sim.science.model_context import ScenarioModelContext
+from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
+from basin_bmp_sim.science.annual.context import AnnualScientificContext
 
 
-def _model_with_nonselectable_upstream_parcels() -> Model:
-    """Build a minimal Model whose hydrologic universe is larger than parcel_p."""
-    model = Model.__new__(Model)
+def _model_with_nonselectable_upstream_parcels() -> PreparedAnnualInputs:
+    """Build prepared inputs whose hydrologic universe is larger than parcel_p."""
+    model = PreparedAnnualInputs.__new__(PreparedAnnualInputs)
     model.cfg = {}
     model.data = {DATA_AVG_AREA_HA: 1.0, DATA_AVG_PERIM_M: 100.0}
 
@@ -106,7 +106,7 @@ def test_wetland_treats_nonselectable_upstream_parcels() -> None:
     model = _model_with_nonselectable_upstream_parcels()
     shared = model._shared_payload()
     logger = logging.getLogger("test_element18_wetland")
-    ctx = ScenarioModelContext({}, shared, logger, seed=1)
+    ctx = AnnualScientificContext({}, shared, logger, seed=1)
 
     # Force a 1-ha wetland with a 2:1 catchment ratio, requiring all three
     # 1-ha hydrologic parcels (C plus nonselectable A and B).
@@ -139,7 +139,7 @@ def test_deterministic_wetland_design_uses_only_selected_parcel() -> None:
     model = _model_with_nonselectable_upstream_parcels()
     model.cfg = {CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS: True}
     model.parcel_area_ha[2] = 2.0
-    ctx = ScenarioModelContext(model.cfg, model._shared_payload(), logging.getLogger("test_fixed_wetland"), seed=1)
+    ctx = AnnualScientificContext(model.cfg, model._shared_payload(), logging.getLogger("test_fixed_wetland"), seed=1)
     ctx._sample_from_stats = lambda *args, **kwargs: pytest.fail("design must not be sampled")
     ctx.current_pathway_load_rates = np.full((3, 1, 1), 10.0, dtype=float)
     load_rates = np.full((3, 1), 10.0, dtype=float)
@@ -176,7 +176,7 @@ def test_grassed_design_respects_config(
     }
     model.parcel_area_ha[2] = 2.0
     model.parcel_perim_m[2] = 100.0
-    ctx = ScenarioModelContext(model.cfg, model._shared_payload(), logging.getLogger("test_grassed_design"), seed=1)
+    ctx = AnnualScientificContext(model.cfg, model._shared_payload(), logging.getLogger("test_grassed_design"), seed=1)
     draw_iter = iter(draws)
     sampled = []
 

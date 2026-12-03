@@ -8,10 +8,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from basin_bmp_sim.science.afo.feedlot import feedlot_bmp_cost_quantities
+from basin_bmp_sim.bmp_generation.costs import feedlot_bmp_cost_quantities
 from basin_bmp_sim.science.afo.inputs import load_afo_inputs
 from basin_bmp_sim.science.afo.excretion import animal_production
-from basin_bmp_sim.implementation.costs import _estimate_costs_for_probabilities, _get_bmp_cost
+from basin_bmp_sim.bmp_generation.costs import _estimate_costs_for_probabilities
+from basin_bmp_sim.bmp_generation.costs import _get_bmp_cost
 from basin_bmp_sim.domain.statistics_validation import validate_stats_rows, validate_named_parameter_stats
 from test_afo import _package, _parcels
 from test_afo_mass import _load, _mass_package
@@ -193,8 +194,9 @@ def test_scenario_bmp_record_uses_feedlot_cost_area_not_host_parcel(inputs, tmp_
     """End-to-end placement calculation without requiring a Parquet engine."""
     import logging
     from pathlib import Path
-    from basin_bmp_sim.execution.monte_carlo_driver import Model, _run_one_scenario
-    import basin_bmp_sim.execution.monte_carlo_driver as model_module
+    from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
+    from basin_bmp_sim.execution.annual.runner import _run_one_scenario
+    import basin_bmp_sim.execution.annual.runner as model_module
 
     cfg, paths, parcels, _ = inputs
     cfg.pop('huc_parameters')
@@ -211,7 +213,7 @@ def test_scenario_bmp_record_uses_feedlot_cost_area_not_host_parcel(inputs, tmp_
                   {'cps': 340, 'cost_component':'mobilization', 'unit':'usd/project', 'value':100}]).to_csv(path,index=False)
     cfg['bmp_cost'] = str(path)
     data = load_and_validate_all(cfg, Logger())
-    model = Model(cfg, data, logging.getLogger('feedlot.cost.integration'))
+    model = PreparedAnnualInputs(cfg, data, logging.getLogger('feedlot.cost.integration'))
     written = {}
 
     def record(df, path, *, logger):

@@ -10,11 +10,12 @@ from xml.etree import ElementTree
 import numpy as np
 import pytest
 
-from basin_bmp_sim.analysis.input_sensitivity import (
-    SensitivityConfig, _average_ranks, _spearman, analyze_input_sensitivity,
-    write_input_sensitivity,
-)
-from basin_bmp_sim.analysis.ensemble_analysis import DecisionSupportConfig
+from basin_bmp_sim.analysis.annual.input_sensitivity import SensitivityConfig
+from basin_bmp_sim.analysis.annual.input_sensitivity import _average_ranks
+from basin_bmp_sim.analysis.annual.input_sensitivity import _spearman
+from basin_bmp_sim.analysis.annual.input_sensitivity import analyze_input_sensitivity
+from basin_bmp_sim.analysis.annual.input_sensitivity import write_input_sensitivity
+from basin_bmp_sim.analysis.annual.ensemble_analysis import DecisionSupportConfig
 from test_phase14_ensemble_decision_support import _analysis_config, _synthetic_ensemble
 
 
@@ -189,7 +190,7 @@ def test_cli_matches_direct_api(tmp_path):
     expected = tmp_path / "expected.json"
     actual = tmp_path / "actual.json"
     write_input_sensitivity(source, trace, targets, config, expected)
-    subprocess.run([sys.executable, "-m", "basin_bmp_sim.analysis.input_sensitivity",
+    subprocess.run([sys.executable, "-m", "basin_bmp_sim.analysis.annual.input_sensitivity",
                     str(source), str(trace), str(targets), str(config), str(actual)],
                    check=True, capture_output=True, text=True)
     assert actual.read_bytes() == expected.read_bytes()

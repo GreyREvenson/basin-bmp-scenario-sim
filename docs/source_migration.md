@@ -1,0 +1,201 @@
+# Source and execution migration
+
+[Documentation index](index.md) | [Architecture](framework_architecture.md) | [Terminology and import mappings](terminology.md#python-import-changes-and-compatibility)
+
+The maintained execution paths now use direct calls instead of BMI mechanics. General
+model integrations use the whole-inventory evaluator contract, and the bundled
+native annual workflow directly coordinates its placement and scientific
+components. The primary study commands and scientific output schemas remain
+available; several internal imports and the former selected-backend API change.
+
+## Apply the update and keep the two primary commands
+
+After applying the patch, reinstall from the repository root so installed
+commands and package contents reflect the changed source layout:
+
+```bash
+python -m pip install -e ".[native,dev]"
+python -m pytest tests
+```
+
+Then run a study and produce its analyses/figures with the same two commands:
+
+```bash
+basin-bmp-run examples/east_fork/plet_rusle/stochastic/study.yaml outputs/plet_stochastic
+basin-bmp-report outputs/plet_stochastic
+```
+
+Use a new output directory for a new run. Source paths and contents contribute
+to execution fingerprints, so a partially completed run created by earlier
+source cannot simply resume after this refactor. Finish it in its original
+environment or start fresh. Preserve recorded provenance; do not edit hashes
+to force checkpoint reuse. Compatible completed study outputs remain readable
+and reportable under the existing manifest checks.
+
+The study/evaluation/strategy organization is unchanged. The four primary
+[East Fork input sets](../examples/east_fork/readme.md) remain self-contained,
+with separate formulation and deterministic/stochastic parameterization
+directories. The distribution is still `basin-bmp-sim`, Python imports still
+start with `basin_bmp_sim`, and the repository name has not changed.
+
+## Update evaluator configuration and custom imports
+
+For the bundled annual scientific evaluator, use:
+
+```yaml
+factory: basin_bmp_sim.science.annual.evaluator:create_evaluator
+input_files:
+  model_config: formulation.yaml
+```
+
+The former `basin_bmp_sim.interfaces.annual_inventory_evaluator:create_evaluator`
+factory is removed. The canonical path retains discovery of known nested
+scientific assets. Other evaluators declare their complete input files and
+directories explicitly.
+
+The `implementation/` and `interfaces/` source packages are removed, without
+compatibility forwarding modules. Update custom scripts using the exact
+[import/symbol mapping table](terminology.md#python-import-changes-and-compatibility).
+The old `execution.monte_carlo_driver.Model` is now
+`execution.annual.runner.AnnualEnsembleRunner`. Pending scientific requests use
+`science.bmp_response.records.BMPResponseInputs`; completed replay values use
+`PlacementReplayRecord` and `AnnualReplayRecord`. They have different roles:
+scientific completion requires no economic cost, while the native coordinator
+adds the actual sampled cost to its output record. This does not change costs
+stored in physical inventories or treat unknown costs as known zero values.
+
+## Integrating another scientific model
+
+A configured factory receives `(parameters, input_files)` and returns a
+callable `evaluator(inventory, rng)` with `metric_specs`. The evaluator owns
+translation to model inputs, model execution and extraction of declared
+outputs. The framework does not require `initialize/update/finalize`, a clock,
+grids, variable getters/setters or a BMI wrapper. A resource-owning evaluator
+can provide `close()`; individual BMP attribution additionally requires
+`evaluate_with_impacts()` and reconciled ordered contributions.
+
+An existing external annual backend needs an explicit integration implementing
+this whole-inventory contract. Renaming its former `apply_bmp` or `snapshot`
+methods is not sufficient. Models still need to support the selected practices,
+physical dimensions, spatial mappings and response metrics scientifically.
+See [model integration](model_integration.md) and
+[the evaluator contract](inventory_evaluation.md).
+
+## Retired commands and checkpoints
+
+The native annual YAML command remains available:
+
+```bash
+basin-bmp-sim examples/east_fork/statistical/deterministic/formulation.yaml --outputs outputs/native_statistical --seed 42
+```
+
+It executes the bundled annual realization directly and retains its detailed
+native diagnostics and replay outputs. It is separate from expanding a study's
+strategies and uncertainty experiment. See
+[annual execution](bundled_models/annual_execution.md).
+
+The former selected-backend execution options are retired:
+`--backend-selection`, `--coupled-result`, `--analysis-config`,
+`--analysis-result`, `--input-trace-result`, `--input-ledger-result` and
+`--confirm-external-independent-draws` on `basin-bmp-sim`. They produce an
+explicit migration error. Startup/selection JSON files, external annual BMI
+bundles, BMI exchange contracts and selected-backend checkpoints no longer
+select an execution path. Old selected-backend checkpoints cannot be resumed
+through the study or native runner.
+
+### Analyzing existing annual result-v2 files
+
+Completed historical annual ensemble JSON can still be analyzed without its
+retired producer. These commands now live under `analysis.annual`:
+
+```bash
+python -m basin_bmp_sim.analysis.annual.ensemble_analysis existing_ensemble.json decision_support.json analysis.json
+python -m basin_bmp_sim.analysis.annual.ensemble_comparison comparison_sources.json decision_support.json comparison.json
+python -m basin_bmp_sim.analysis.annual.strategy_uncertainty comparison_sources.json decision_support.json uncertainty_settings.json uncertainty.json
+python -m basin_bmp_sim.analysis.annual.realization_trace existing_ensemble.json input_trace.json --ledger input_ledger.json
+python -m basin_bmp_sim.analysis.annual.input_sensitivity existing_ensemble.json input_trace.json decision_support.json sensitivity_settings.json sensitivity.json
+```
+
+The filenames above represent the corresponding existing result/configuration
+files. These are offline analysis commands, not a new result-v2 simulator.
+External result tracing retains its explicit confirmation requirement where
+applicable; see [annual input sensitivity](bundled_models/ensemble_analysis.md#realization-aligned-sensitivity)
+and [annual ensemble analysis](bundled_models/ensemble_analysis.md).
+Plot renderers remain together under `analysis.reporting`; scientific
+persistence belongs under `outputs`.
+
+## Replay compatibility and random sequences
+
+The annual replay JSON schema remains version **1**. Existing fields such as
+`scenario_id`, placement choices/designs, efficiencies, failure state, recovery
+gains and cost retain their serialized names and meanings. Native filenames
+such as `scenario_definitions/sN.json` are preserved. A replay still requires
+the original formulation, inputs, seed and compatible execution settings;
+it is not a complete scientific-state snapshot or a physical inventory.
+
+The native route preserves 32-bit child-state seeds and one interleaved worker
+RNG. Independent inventory/evaluation execution uses different seed domains,
+and the independent annual evaluator uses named scientific streams. Historical
+selected ensembles used a 64-bit child-seed schedule. Equal root seeds across
+those paths do not imply identical realizations.
+
+`outputs.annual_ensemble.export_ensemble_replays(result_file, output_dir)` remains
+a Python helper for extracting saved records from a historical ensemble. There
+is no replacement `-m` exporter CLI. Extracted historical uint64-seeded records
+must not be presumed compatible with the native YAML runner's uint32 seed
+schedule or a different scientific provider. Preserve the original scientific
+and seed assumptions when interpreting them.
+
+## Verification evidence must be regenerated
+
+Acceptance, portability and release-gate evidence now use schema version **5**
+and describe the callable evaluator and primary study workflow. Historical
+version-4 evidence exercised the removed interface and cannot qualify for the
+new gate. Keep it as a historical record and collect fresh evidence in a new
+directory; changing its version, scope, platform or hashes is not verification.
+
+The current checks cover evaluator repeatability/state reset, optional cleanup,
+actual serial-versus-spawned study results, a completed checkpoint resume and
+report generation without altering completed run files. Genuine Windows and
+Linux evidence is collected separately. They establish software behavior for
+the declared workload, not empirical scientific validity or support for every
+possible model. See [developer verification](release_verification.md) and
+[the detailed evidence contract](bundled_models/release_verification.md).
+
+Tests whose only purpose was the removed BMI packet, grid, clock, adapter or
+selected-backend protocol are retired. Their absence is not treated as proof
+of equivalent scientific behavior. Direct annual coordinator tests cover
+state isolation, native draw sequencing, output accounting, failure handling,
+domain checks and replay. Existing scientific goldens, mass/AFO/pathway tests,
+independent-evaluation tests and version-1 replay fixtures remain. New study
+verification tests cover the maintained execution boundary.
+
+The standard regression suite is `python -m pytest tests`. Shipped-example
+documentation checks remain separately opt-in:
+
+```bash
+python -m pytest scripts/test_documentation.py
+```
+
+## Work intentionally deferred
+
+The refactor removes the execution machinery that was no longer needed while
+preserving scientific equations, draw order and versioned outputs. It does not
+claim that every scientific module has reached its final organization.
+
+- Some PLET preparation/helpers remain at the `science` package root; a complete
+  PLET source reorganization is deferred.
+- The large constants catalogue has not been fully split by domain owner.
+- Annual prepared inputs remain a shared mapping with some selection-related
+  fields; scientific kernels still keep mutable pathway/AFO state on their
+  context. A fully typed, immutable scientific/physical payload split is
+  deferred.
+- The native annual coordinator is specific to the bundled formulations; it
+  is not a generic scientific lifecycle or automatic adaptive BMP optimizer.
+- Physical design families and model-specific scientific compatibility still
+  constrain integrations; arbitrary physical/scientific plugins are not
+  enabled merely by removing BMI.
+
+See [source ownership](framework_architecture.md) for current boundaries and
+[terminology](terminology.md) for the model, model structure, formulation and
+parameterization distinctions retained throughout the documentation.

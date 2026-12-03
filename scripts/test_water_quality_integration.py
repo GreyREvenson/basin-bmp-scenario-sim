@@ -18,8 +18,8 @@ from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
 from basin_bmp_sim.config.spatial_loading import _load_domain, _load_parcels
 from basin_bmp_sim.config.validation.configuration import validate_config
 from basin_bmp_sim.science.annual.evaluator import evaluate_annual_inventory
-from basin_bmp_sim.implementation.strategy import ImplementationStrategy
-from basin_bmp_sim.science.prepared_inputs import PreparedModelInputs
+from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
+from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / 'examples/east_fork'
@@ -55,7 +55,7 @@ def inventories(tmp_path_factory):
     generate_inventories(ROOT / 'examples/east_fork/statistical/deterministic/strategies/cover_20.yaml', root)
     result = {False: json.loads((root / 'inventory_1.json').read_text(encoding='utf-8'))}
     for afo, cps in [(True, 313)]:
-        result[afo] = ImplementationStrategy({
+        result[afo] = BMPStrategy({
             'schema_version': 1, 'base_seed': 42, 'n_realizations': 1,
             'max_placements': 2, 'deterministic_design': True,
             'practices': [{'cps': cps, 'weight': 1}],
@@ -69,7 +69,7 @@ def inventories(tmp_path_factory):
 @pytest.mark.parametrize('name,afo,concentration', CASES, ids=[f'{name}-{"feedlot" if afo else "field"}{"-concentration" if concentration else ""}' for name, afo, concentration in CASES])
 def test_fixed_inventory_on_full_watershed(name, afo, concentration, inventories):
     cfg = _config(name, concentration)
-    shared = PreparedModelInputs(cfg, load_and_validate_all(cfg, LOGGER), LOGGER)._shared_payload()
+    shared = PreparedAnnualInputs(cfg, load_and_validate_all(cfg, LOGGER), LOGGER)._shared_payload()
     assert len(shared['parcel_ids']) > 1000
     inventory = inventories[afo]
     assert inventory['bmp_count'] == (2 if afo else 20)
@@ -93,7 +93,8 @@ def test_end_to_end_water_quality_tutorial(tmp_path):
     import yaml
     from basin_bmp_sim.execution.generate_inventory import generate_inventories
     from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
-    from basin_bmp_sim.execution.stream_inventory import stream_ensemble, iter_retained_evaluations
+    from basin_bmp_sim.execution.stream_inventory import stream_ensemble
+    from basin_bmp_sim.outputs.streaming import iter_retained_evaluations
     from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
 
     example = ROOT / 'examples/east_fork/statistical/deterministic'

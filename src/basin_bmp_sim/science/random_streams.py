@@ -1,14 +1,14 @@
-"""Named scientific streams for independent evaluation; coupled calls are unchanged."""
+"""Named scientific streams for independent evaluation; native annual calls are unchanged."""
 from contextlib import contextmanager
 
-from basin_bmp_sim.interfaces.uncertainty import scoped_rng
+from basin_bmp_sim.common.random_streams import scoped_rng
 
 POLICY = "annual-named-science-v1"
 
 
 @contextmanager
 def scientific_stream(ctx, process, *keys):
-    """Temporarily select a named stream; preserve original coupled draw order."""
+    """Temporarily select a named stream; preserve original native annual draw order."""
     root = getattr(ctx, "scientific_seed", None)
     if root is None:
         yield

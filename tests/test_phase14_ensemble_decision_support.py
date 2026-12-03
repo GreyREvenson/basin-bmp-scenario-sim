@@ -1,22 +1,19 @@
-"""Phase 14: signed annual targets, cost-effectiveness and optional CLI reports."""
+"""Signed targets and cost-effectiveness for saved annual result-v2 files."""
 from __future__ import annotations
 
 from hashlib import sha256
 import json
-import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
 
-from basin_bmp_sim.execution import cli as run_model
-from basin_bmp_sim.execution.backend_selection import run_backend_selection
-from basin_bmp_sim.analysis.ensemble_analysis import (
-    DecisionSupportConfig, ReductionTarget, analyze_ensemble, write_ensemble_analysis,
-)
-from basin_bmp_sim.execution.ensemble_runner import ENSEMBLE_SEED_POLICY, ensemble_worker_seeds
-from test_phase12_backend_ensembles import _plugin, _selection
-from test_phase13_checkpointed_ensembles import _v3
-from test_phase9_independent_bmi_initialization import _mocked_config_inputs
+from basin_bmp_sim.analysis.annual.ensemble_analysis import DecisionSupportConfig
+from basin_bmp_sim.analysis.annual.ensemble_analysis import ReductionTarget
+from basin_bmp_sim.analysis.annual.ensemble_analysis import analyze_ensemble
+from basin_bmp_sim.analysis.annual.ensemble_analysis import write_ensemble_analysis
+from basin_bmp_sim.outputs.annual_ensemble import ENSEMBLE_SEED_POLICY
+from basin_bmp_sim.outputs.annual_ensemble import ensemble_worker_seeds
 
 
 def _synthetic_ensemble():
@@ -188,78 +185,32 @@ def test_analysis_is_repeatable_and_source_hash_is_exact(tmp_path):
     assert json.loads(one.read_text())["source_ensemble_sha256"] == sha256(source.read_bytes()).hexdigest()
 
 
-@pytest.mark.parametrize("backend", ["native", "external"])
-def test_real_selected_ensemble_analysis_leaves_science_results_unchanged(monkeypatch, tmp_path, backend):
-    manifest, shared, cfg, _ = _mocked_config_inputs(monkeypatch, tmp_path, "afo_recovery")
-    if backend == "external":
-        _plugin(monkeypatch, shared, cfg, 42)
-    selected = _selection(tmp_path, manifest, backend=backend, n=2)
-    expected = tmp_path / "normal.json"
-    run_backend_selection(selected, expected)
-    baseline = expected.read_bytes()
-    source = json.loads(baseline)
-    pollutant = source["index_manifest"]["pollutants"][0]
-    outlet = source["index_manifest"]["outlet_oids"][0]
-    cfgpath = _analysis_config(tmp_path, targets=[{
-        "name": "first outlet", "pollutant": pollutant,
-        "outlet_oid": outlet, "minimum_removed_mass_kg": 0,
-    }], budget_usd=100000)
-    actual = tmp_path / "with_analysis.json"
-    report = tmp_path / "report.json"
-    monkeypatch.setattr(sys, "argv", [
-        "basin-bmp-sim", "--backend-selection", str(selected), "--coupled-result", str(actual),
-        "--analysis-config", str(cfgpath), "--analysis-result", str(report),
-    ])
-    run_model.main()
-    assert actual.read_bytes() == baseline
-    answer = json.loads(report.read_text())
-    assert answer["backend"] == backend
-    assert answer["n_scenarios"] == 2
-    assert answer["source_ensemble_sha256"] == sha256(actual.read_bytes()).hexdigest()
 
 
-def test_checkpointed_ensemble_analysis_is_the_same_as_uncheckpointed(monkeypatch, tmp_path):
-    manifest, _, _, _ = _mocked_config_inputs(monkeypatch, tmp_path, "mixed_budget")
-    v2 = _selection(tmp_path, manifest, n=2)
-    original = tmp_path / "v2.json"
-    run_backend_selection(v2, original)
-    v3 = _v3(tmp_path, manifest, n=2)
-    checkpointed = tmp_path / "v3.json"
-    run_backend_selection(v3, checkpointed)
-    assert checkpointed.read_bytes() == original.read_bytes()
-    result = json.loads(original.read_text())
+
+
+
+
+@pytest.mark.parametrize("fixture,backend,count", [
+    ("annual_result_v2_native_mixed_budget.json", "native", 4),
+    ("annual_result_v2_native_afo_recovery.json", "native", 4),
+    ("annual_result_v2_external_afo_recovery.json", "external", 2),
+])
+def test_historical_annual_results_remain_readable_without_execution(tmp_path, fixture, backend, count):
+    # Captured from the pre-retirement producer, not recreated by current code.
+    frozen = Path(__file__).parent / "golden" / fixture
+    source = tmp_path / "saved_ensemble.json"
+    original = frozen.read_bytes()
+    source.write_bytes(original)
+    domain = json.loads(original)["index_manifest"]
     config = _analysis_config(tmp_path, targets=[{
-        "name": "outlet reduction", "pollutant": result["index_manifest"]["pollutants"][0],
-        "outlet_oid": result["index_manifest"]["outlet_oids"][0],
-        "minimum_removed_mass_kg": 0,
-    }])
-    report1, report2 = tmp_path / "report1.json", tmp_path / "report2.json"
-    write_ensemble_analysis(original, config, report1)
-    write_ensemble_analysis(checkpointed, config, report2)
-    assert report1.read_bytes() == report2.read_bytes()
-    checkpoints = tmp_path / "checkpoints"
-    assert len(list(checkpoints.glob("realization_*.json"))) == 2
-
-
-def test_cli_rejects_analysis_on_single_scenario_or_missing_pair(monkeypatch, tmp_path):
-    manifest, _, _, _ = _mocked_config_inputs(monkeypatch, tmp_path, "mixed_budget")
-    selected = _selection(tmp_path, manifest, n=2)
-    cfg = _analysis_config(tmp_path)
-    result = tmp_path / "result.json"
-    monkeypatch.setattr(sys, "argv", ["basin-bmp-sim", "--backend-selection", str(selected),
-                                        "--coupled-result", str(result), "--analysis-config", str(cfg)])
-    with pytest.raises(SystemExit) as exc:
-        run_model.main()
-    assert exc.value.code == 1
-    assert not result.exists()
-    raw = json.loads(selected.read_text())
-    raw["schema_version"] = 1
-    del raw["ensemble"]
-    selected.write_text(json.dumps(raw))
-    monkeypatch.setattr(sys, "argv", ["basin-bmp-sim", "--backend-selection", str(selected),
-                                        "--coupled-result", str(result), "--analysis-config", str(cfg),
-                                        "--analysis-result", str(tmp_path / "report.json")])
-    with pytest.raises(SystemExit) as exc:
-        run_model.main()
-    assert exc.value.code == 1
-    assert not result.exists()
+        "name": "first outlet", "pollutant": domain["pollutants"][0],
+        "outlet_oid": domain["outlet_oids"][0], "minimum_removed_mass_kg": 0,
+    }], budget_usd=100000)
+    result = tmp_path / "report.json"
+    write_ensemble_analysis(source, config, result)
+    report = json.loads(result.read_text())
+    assert report["backend"] == backend
+    assert report["n_scenarios"] == count
+    assert report["source_ensemble_sha256"] == sha256(original).hexdigest()
+    assert source.read_bytes() == original

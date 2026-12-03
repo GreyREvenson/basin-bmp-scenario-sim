@@ -9,7 +9,7 @@ from basin_bmp_sim.config.bmp_loading import load_bmp_selection_probabilities
 from basin_bmp_sim.domain.constants import DATA_PARCELS
 import basin_bmp_sim.config.loading as input_config
 from basin_bmp_sim.config.spatial_loading import _build_parcel_down_map
-from basin_bmp_sim.execution.monte_carlo_driver import Model
+from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
 
 
 class DummyLogger:
@@ -90,7 +90,7 @@ def test_load_bmp_selection_probabilities_rejects_missing_cps_rows(tmp_path) -> 
         load_bmp_selection_probabilities(bmp_sel, [329, 412], DummyLogger())
 
 def test_prepare_lookup_tables_rejects_duplicate_parcel_ids() -> None:
-    model = Model.__new__(Model)
+    model = PreparedAnnualInputs.__new__(PreparedAnnualInputs)
     model.data = {
         DATA_PARCELS: pd.DataFrame(
             {
@@ -103,7 +103,7 @@ def test_prepare_lookup_tables_rejects_duplicate_parcel_ids() -> None:
     model.logger = DummyLogger()
 
     with pytest.raises(ValueError, match="Duplicate parcel IDs"):
-        Model._prepare_lookup_tables(model)
+        PreparedAnnualInputs._prepare_lookup_tables(model)
 
 
 def test_config_rejects_legacy_per_file_parcel_and_outlet_keys() -> None:

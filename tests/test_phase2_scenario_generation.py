@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 
@@ -15,8 +16,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import basin_bmp_sim.execution.monte_carlo_driver as model
-from basin_bmp_sim.implementation.coupled_replay import CoupledReplayRecord
+import basin_bmp_sim.execution.annual.runner as model
+from basin_bmp_sim.outputs.annual_replay import AnnualReplayRecord
 from test_architecture_result_equivalence import _compare_values
 from test_plet_end_to_end_regression import _shared_payload, _single_mass_afo_payload, _config
 
@@ -84,7 +85,7 @@ def _case(case: str, output: Path):
     return base, cfg, seed
 
 
-def _capture(monkeypatch, output: Path, case: str, scenario: CoupledReplayRecord | None = None):
+def _capture(monkeypatch, output: Path, case: str, scenario: AnnualReplayRecord | None = None):
     payload, cfg, seed = _case(case, output)
     written = {}
 
@@ -105,7 +106,7 @@ def _capture(monkeypatch, output: Path, case: str, scenario: CoupledReplayRecord
             for key, rows in trajectory.items()
         },
     }
-    return results, CoupledReplayRecord.load(output / "scenario_definitions/s1.json")
+    return results, AnnualReplayRecord.load(output / "scenario_definitions/s1.json")
 
 
 @pytest.mark.parametrize("case", sorted(GOLDEN))
@@ -113,15 +114,20 @@ def test_phase2_matches_unmodified_branch_and_replays(case, tmp_path, monkeypatc
     generated, realization = _capture(monkeypatch, tmp_path / "generated", case)
     _compare_values(GOLDEN[case], generated)
     assert len(realization.placements) == len(generated["tables"]["bmps/s1.parquet"]["cps"])
-    assert realization == CoupledReplayRecord.from_dict(realization.to_dict())
+    assert realization == AnnualReplayRecord.from_dict(realization.to_dict())
 
-    # Replay must not run any placement-selection or design sampling.
-    from basin_bmp_sim.implementation import coupled_generator as generator_module
+    # Replay must not redraw selection, design, efficiency/failure or cost.
+    from basin_bmp_sim.execution.annual import generation as generator_module
+    from basin_bmp_sim.execution.annual.context import AnnualPlacementContext
     with monkeypatch.context() as scope:
-        scope.setattr(generator_module.CoupledImplementationGenerator, "next_placement",
+        scope.setattr(generator_module.AnnualPlacementGenerator, "next_placement",
                       lambda *args: (_ for _ in ()).throw(AssertionError("resampled placement")))
         scope.setattr(generator_module, "sample_bmp_design",
                       lambda *args: (_ for _ in ()).throw(AssertionError("resampled design")))
+        scope.setattr(generator_module, "sample_bmp_response",
+                      lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("resampled response")))
+        scope.setattr(AnnualPlacementContext, "_get_bmp_cost",
+                      lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("resampled cost")))
         replayed, replay_record = _capture(scope, tmp_path / "replayed", case, realization)
     _compare_values(generated, replayed)
     assert realization == replay_record
@@ -129,16 +135,51 @@ def test_phase2_matches_unmodified_branch_and_replays(case, tmp_path, monkeypatc
 
 def test_replay_rejects_wrong_seed_and_domain(tmp_path, monkeypatch):
     _, realization = _capture(monkeypatch, tmp_path / "generated", "mixed_budget")
-    from basin_bmp_sim.science.model_context import ScenarioModelContext
+    from basin_bmp_sim.science.annual.context import AnnualScientificContext
     import logging
     payload, cfg, seed = _case("mixed_budget", tmp_path / "another")
-    ctx = ScenarioModelContext(cfg, payload, logging.getLogger("replay_test"), seed)
-    from basin_bmp_sim.implementation.coupled_generator import CoupledImplementationGenerator
+    ctx = AnnualScientificContext(cfg, payload, logging.getLogger("replay_test"), seed)
+    from basin_bmp_sim.execution.annual.generation import AnnualPlacementGenerator
     wrong_seed = replace(realization, seed=42)
     with pytest.raises(ValueError, match="ID/seed"):
-        CoupledImplementationGenerator(ctx, cfg, replay=wrong_seed).validate_replay(ctx, 1, seed)
+        AnnualPlacementGenerator(ctx, cfg, replay=wrong_seed).validate_replay(ctx, 1, seed)
     wrong_domain = replace(realization, parcel_ids_digest="deadbeef")
     with pytest.raises(ValueError, match="parcel IDs"):
-        CoupledImplementationGenerator(ctx, cfg, replay=wrong_domain).validate_replay(ctx, 1, seed)
+        AnnualPlacementGenerator(ctx, cfg, replay=wrong_domain).validate_replay(ctx, 1, seed)
     with pytest.raises(ValueError, match="schema version"):
-        CoupledReplayRecord.from_dict({**realization.to_dict(), "schema_version": 200})
+        AnnualReplayRecord.from_dict({**realization.to_dict(), "schema_version": 200})
+
+
+def test_replay_completion_requires_the_pending_response(tmp_path):
+    """A saved response cannot be skipped, replaced or completed with new gains."""
+    import logging
+    from basin_bmp_sim.execution.annual.context import AnnualPlacementContext
+    from basin_bmp_sim.execution.annual.generation import AnnualPlacementGenerator
+    from basin_bmp_sim.science.annual.context import AnnualScientificContext
+    from basin_bmp_sim.science.bmp_response.records import BMPResponseInputs
+
+    saved = AnnualReplayRecord.load(Path(__file__).parent / "golden/coupled_replay_v1.json")
+    payload, cfg, seed = _case("mixed_budget", tmp_path)
+    scientific = AnnualScientificContext(cfg, payload, logging.getLogger("replay_boundary"), seed)
+    ctx = AnnualPlacementContext(scientific, seed)
+    generator = AnnualPlacementGenerator(ctx, cfg, replay=saved)
+    generator.validate_replay(ctx, 1, seed)
+    initial_rng = deepcopy(ctx.rng.bit_generator.state)
+    request = generator.next_realization(ctx)
+    assert isinstance(request, BMPResponseInputs)
+    with pytest.raises(RuntimeError, match="Complete the current replay"):
+        generator.next_realization(ctx)
+    with pytest.raises(ValueError, match="pending placement"):
+        generator.complete_scenario(ctx, 1, seed)
+    with pytest.raises(ValueError, match="response inputs"):
+        generator.complete_placement(ctx, replace(request, failed=not request.failed),
+                                     recovery_gains=request.recovery_gains)
+    with pytest.raises(ValueError, match="recovery gains"):
+        generator.complete_placement(ctx, request,
+                                     recovery_gains=request.recovery_gains + (.25,))
+    assert generator.total_bmp == 0
+    while request is not None:
+        generator.complete_placement(ctx, request, recovery_gains=request.recovery_gains)
+        request = generator.next_realization(ctx)
+    assert generator.complete_scenario(ctx, 1, seed) == saved
+    assert ctx.rng.bit_generator.state == initial_rng

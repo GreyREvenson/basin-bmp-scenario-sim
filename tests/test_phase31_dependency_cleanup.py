@@ -1,4 +1,4 @@
-"""Architectural boundaries and deduplicated implementation contracts."""
+"""Architectural boundaries and shared validation/calculation owners."""
 
 from __future__ import annotations
 
@@ -46,7 +46,8 @@ def test_no_obsolete_import_surfaces() -> None:
 
 
 def test_low_level_science_has_no_loader_or_driver_dependency() -> None:
-    for package in ("science", "bmp", "domain", "implementation"):
+    for package in ("science", "bmp", "domain", "bmp_generation"):
+        assert (PACKAGE / package).is_dir(), package
         for source in (PACKAGE / package).rglob("*.py"):
             tree = ast.parse(source.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
@@ -68,6 +69,26 @@ def test_low_level_science_has_no_loader_or_driver_dependency() -> None:
                         "basin_bmp_sim.config.loading",
                         "basin_bmp_sim.config.table_sources",
                     )), (source, node.lineno, name)
+
+
+def test_scientific_response_does_not_import_generation_or_replay() -> None:
+    """Scientific response can execute without placement policy or saved records."""
+    sources = list((PACKAGE / "science" / "bmp_response").glob("*.py"))
+    assert sources
+    for source in sources:
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                imports = [node.module or ""]
+            elif isinstance(node, ast.Import):
+                imports = [entry.name for entry in node.names]
+            else:
+                continue
+            assert all(not name.startswith((
+                "basin_bmp_sim.bmp_generation",
+                "basin_bmp_sim.outputs",
+                "basin_bmp_sim.execution",
+            )) for name in imports), (source, node.lineno)
 
 
 def test_one_owner_for_repeated_helpers() -> None:

@@ -1,22 +1,28 @@
-"""Versioned identities and scope of annual software-verification evidence.
+"""Versioned evidence for the callable evaluator and primary study workflow.
 
-Version 4 changes report terminology while retaining the existing annual BMI
-checks. It does not represent removal of that execution path or new scientific
-validation. Earlier report versions must be regenerated under current code.
+Version 5 replaces the retired annual transport checks with observed evaluator
+and study behavior. Historical reports cannot be upgraded by editing labels.
 """
 from __future__ import annotations
 
 from typing import Any, Literal
 
-ACCEPTANCE_REPORT_SCHEMA_VERSION = 4
-PORTABILITY_REPORT_SCHEMA_VERSION = 4
-GATE_SCHEMA_VERSION = 4
-ACCEPTANCE_SCOPE = "project_annual_bmi_black_box_verification"
-PORTABILITY_SCOPE = "project_annual_bmi_serial_parallel_spawn_and_resume_verification"
+ACCEPTANCE_REPORT_SCHEMA_VERSION = 5
+PORTABILITY_REPORT_SCHEMA_VERSION = 5
+GATE_SCHEMA_VERSION = 5
+ACCEPTANCE_SCOPE = "inventory_evaluator_repeatability_and_lifetime_verification"
+PORTABILITY_SCOPE = "study_serial_spawn_completed_resume_and_reporting_verification"
 IDENTITY_FIELDS = (
-    "selection_sha256", "startup_sha256", "model_config_sha256",
-    "public_contract_sha256", "framework_source_sha256", "scientific_inputs_sha256",
-    "external_backend_source_sha256", "additional_scientific_input_count",
+    "configuration_sha256", "scientific_inputs_sha256", "evaluation_contract_sha256",
+    "framework_source_sha256", "evaluator_source_sha256",
+)
+ACCEPTANCE_CHECKS = (
+    "metric_contract_validated", "same_instance_repeat", "fresh_instance_repeat",
+    "inventory_isolated", "success_lifetimes_closed", "error_lifetime_closed",
+)
+PORTABILITY_CHECKS = (
+    "serial_parallel_results_identical", "completed_resume_unchanged",
+    "report_completed", "report_preserved_run_files", "inputs_unchanged",
 )
 
 
@@ -32,5 +38,5 @@ def validate_report_contract(data: dict[str, Any], kind: Literal["acceptance", "
             f"{kind.capitalize()} report schema or scope is incompatible; expected schema {version}. "
             "Regenerate verification evidence with the current framework and "
             "basin_bmp_sim.verification.local_verification on each required operating system. "
-            "Keep historical reports unchanged; editing their labels does not rerun the checks."
+            "Keep historical reports unchanged; editing labels does not rerun the checks."
         )

@@ -1,98 +1,82 @@
-# Coupled annual run integrity and scientific provenance
+# Native annual run integrity
 
-[Documentation index](../index.md) | [Framework architecture](framework_architecture.md)
+[Documentation index](../index.md) | [Annual execution](annual_execution.md) | [Study run integrity](../run_integrity.md)
 
-The framework guards native output directories and selected-backend result
-paths. These safeguards protect run identity; they do not validate scientific
-assumptions.
+The native annual runner protects its output directory and records completed
+scientific files. The primary study workflow has its own streaming checkpoint
+and provenance rules. Neither mechanism establishes scientific validity.
 
-## Checkpoint identity and verification
+## Native output ownership
 
-Version-3 backend selections use **checkpoint envelope schema 3**. `run.json` contains the
-existing model configuration and scientific input hashes plus a software
-manifest. The latter records SHA-256 hashes of framework `.py`, `.json` and
-`.csv` files, Python implementation/version, OS/machine, and versions (or
-explicit absence) of selected runtime distributions. When discoverable, the
-external factory's module file is also hashed. Hashing the actual framework
-files detects uncommitted scientific source edits without requiring Git.
+`basin-bmp-sim` requires a new or empty output directory. It checks the path
+before opening its log, and `AnnualEnsembleRunner` reserves the directory with
+`run_manifest.json` before writing realizations. Programmatic callers may have
+created `log.txt` first; other preexisting entries are rejected. The manifest
+remains `incomplete` if execution fails and becomes `complete` after all
+realizations and trajectory outputs have been collected. Its scientific file
+inventory excludes the manifest itself and subsequent CLI plots.
 
-Resume requires the same identity and validated per-realization records.
-Changing
-`n_jobs` or `resume` alone still does not change the run identity.
+Native annual runs have no checkpoint resume or automatic overwrite mode.
+Use a fresh output directory for a rerun or replay. Avoid concurrent jobs
+writing the same directory. Replays require the original scientific inputs,
+configuration and matching realization seed schedule; the replay is not a
+complete scientific-state snapshot.
 
-A `.unverified-run.json` marker is written before workers start. The runner
-rechecks identity after workers stop, including on ordinary exceptions, and
-again immediately before atomic final publication. If verification succeeds,
-the marker is removed and existing validated checkpoints may be reused.
-If verification detects changed input/software or cannot read the required
-files, the marker remains. Restoring the original inputs does **not** make
-these checkpoints eligible for reuse. An old published result is retained.
+Resolved output paths must not overlap declared scientific inputs. SQLite and
+GeoPackage companion names are protected along with their main databases.
+Before reading an input database, checkpoint and close its writers: a nonempty
+`-wal` or `-journal` can contain committed data absent from the main file.
+Attribute readers use read-only connections and close them explicitly. Do not
+delete a journal to bypass an integrity error.
 
-A hard-killed process may leave both `.runner.lock` and the verification
-marker. After confirming no writer is active, preserve the directory for
-inspection and start a new checkpoint directory. **Do not delete the
-verification marker or edit run metadata to force resume.** This deliberately
-trades some recovery after hard crashes for scientific integrity. Ordinary
-worker exceptions with successful identity verification remain resumable.
+## Primary study fingerprints and resume
 
-For checkpoint and verification fingerprints, SQLite/GeoPackage inputs must
-not have a nonempty `-wal` or `-journal` file: committed changes may be stored
-there rather than in the main database. Checkpoint and close database writers
-before running; do not delete the journal to bypass validation. The SQLite
-attribute-table readers open databases read-only and close connections
-explicitly.
+For new resumable ensembles, use `basin-bmp-run` with the streaming workflow.
+Its manifests record the configuration, declared and discovered assets,
+selected evaluator source when discoverable, installed framework source/data,
+selected runtime versions and completed artifact identities. Resume verifies
+that identity and the committed batches. An input change detected during a run
+invalidates its checkpoint even if the original file is later restored. See
+[streaming execution](../streaming_execution.md) for retention, locks and resume.
 
-The verification is not a filesystem snapshot: mutations restored between
-checks are not detectable. Keep data and code immutable, and run from a fresh
-Python process using the intended installed environment. Declaring external
-backend assets and other plugin files through `additional_input_files` is
-still required. In-memory factories without source files are recorded as
-unavailable; native binaries, transitive plugin dependencies, dependency
-build contents, remote state and all OS settings are not comprehensively
-fingerprinted. Retain environment lock files and external code/data for
-scientific reproducibility. Additional hashing adds I/O overhead.
+The old selected-backend checkpoint runner has been removed. Its checkpoint
+directories cannot be resumed by a study. Saved complete annual result-v2 files
+remain available for [offline analysis](ensemble_analysis.md).
 
-## Output safety
+Fingerprints are content checks, not filesystem snapshots. They cannot detect
+changes restored between checks, and they do not comprehensively identify
+undeclared third-party files, native library contents, remote state or operating
+system settings. Declare external scientific assets in `input_files`, retain
+an environment specification, and keep inputs and source immutable during a
+run. Source discovery does not execute a selected factory or its parent
+packages; dynamically imported source may need an explicit declaration.
 
-The selected-backend CLI checks all destinations together: coupled result,
-analysis result, trace and ledger. It protects the selection and startup
-manifests, model YAML, replay input, analysis configuration, recognized
-scientific input roots, shapefile and SQLite companions, declared additional inputs,
-framework source, the discoverable external factory file, and the entire
-checkpoint directory. The programmatic selected-backend
-entry points protect the inputs known to those entry points. Resolved paths
-are compared, including existing aliases of the same filesystem file. A
-result may replace an earlier result at a distinct destination, but cannot
-replace an input or overlap the checkpoint namespace. Single and ensemble
-JSON publication use unique same-directory temporary files.
+## Configuration and publication
 
-Native runs require new or empty output directories. The CLI checks before
-opening its log, and both the direct driver and the full-driver BMI reserve
-the directory with `run_manifest.json` before scenario writes. Programmatic
-callers may have created `log.txt` first; the driver logger does not create
-worker log directories until needed. Other preexisting entries are
-rejected. The manifest remains `incomplete` after a failed run, becomes
-`complete` after all scenarios and trajectory output are collected, or
-`partial` if the full-driver BMI is finalized before completing all scenarios.
-The scientific file inventory excludes the manifest itself and subsequent
-CLI plots. No automatic deletion or overwrite mode is provided. Use a fresh
-`outputs` directory for a rerun or replay. Do not run concurrent native
-CLI jobs against the same output directory.
+The safe YAML loader rejects duplicate keys, including duplicates introduced
+by YAML merges. Native case-insensitive normalization also rejects equivalent
+spellings in its own namespaces. Generic scientific identifiers remain
+case-sensitive according to their contracts.
 
-## Configuration
+Evaluation configuration is parsed once by `config.evaluation.parse_evaluation`
+for standalone, streaming and study execution. Invalid evaluation schemas,
+metrics, seeds and experiment definitions fail during preparation, before a
+study output directory is reserved.
 
-The safe YAML loader rejects exact duplicate keys at any mapping level, including duplicates introduced by YAML merges. Case-insensitive native configuration normalization and lookups reject equivalent spellings in their own namespaces, without imposing this convention on arbitrary generic scientific identifiers. Correct the duplicate rather than relying on last-key-wins.
+Shared JSON publication uses unique temporary files in the destination
+directory and bounded retries for transient Windows replacement failures.
+Errors after the retry limit are reported; the old file is preserved when
+replacement has not succeeded. This mechanism does not make several separate
+output files an atomic transaction.
 
-## Verification
-
-Regression tests cover changes during successful and failed worker execution,
-restoration of invalidated inputs, software version changes, destination
-collisions, preservation of old outputs, native directory ownership, and
-ambiguous YAML/programmatic configuration. Existing seeded golden cases,
-serial/parallel and resumed parity, Windows replacement and BMI lifecycle
-tests remain applicable.
+## Relevant software checks
 
 ```bash
-python -m pytest tests/test_phase36_run_integrity.py tests/test_phase13_checkpointed_ensembles.py tests/test_phase23_scientific_provenance.py tests/test_windows_checkpoint_publication.py
-python -m pytest tests
+python -m pytest tests/test_phase60_annual_execution.py tests/test_annual_input_provenance.py tests/test_phase36_run_integrity.py tests/test_phase38_release_audit.py tests/test_atomic_publication.py tests/test_evaluation_preparation.py
 ```
+
+These cover scientific execution order and replay, direct-state validation,
+input changes and output collisions, SQLite/WAL handling, and bounded Windows
+publication behavior. Simulated Windows exceptions do not substitute for an
+actual Windows execution. See [developer verification](../release_verification.md)
+for real study portability evidence.

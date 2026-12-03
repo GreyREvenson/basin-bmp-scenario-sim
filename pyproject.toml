@@ -28,8 +28,6 @@ reporting = ["matplotlib>=3.6"]
 dev = ["pytest"]
 # For the WhiteboxTools D8 parcel-connectivity builder.
 hydrology = ["whitebox>=2.3"]
-# Optional BMI specification introspection; no runtime dependency on bmipy.
-bmi = ["bmipy>=2.0"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -45,7 +43,7 @@ where = ["src"]
 include = ["basin_bmp_sim*", "reference_backend*"]
 
 [tool.setuptools.package-data]
-basin_bmp_sim = ["data/afo/manure_excretion_reference.csv", "interfaces/bmi/public_contract_v1.json"]
+basin_bmp_sim = ["data/afo/manure_excretion_reference.csv"]
 
 [project.scripts]
 basin-bmp-sim = "basin_bmp_sim.execution.cli:main"

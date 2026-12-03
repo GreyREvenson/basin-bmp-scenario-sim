@@ -60,7 +60,7 @@ def _simulate_grassed(
         self.logger.verbose("calling simulate_grassed")
 
         if design is None:
-            from basin_bmp_sim.implementation.bmp_designs import sample_bmp_design
+            from basin_bmp_sim.bmp_generation.designs import sample_bmp_design
             design = sample_bmp_design(self, parcel_idx, 412)
         if design.family != "grassed":
             raise ValueError(f"Expected grassed-waterway design, got {design.family!r}")

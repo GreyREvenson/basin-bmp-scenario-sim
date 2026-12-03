@@ -1,6 +1,6 @@
 # Streaming independent experiments
 
-Uncertainty-informed water-quality planning often requires the distribution of predicted outcomes and the likelihood of meeting targets, not every simulated BMP inventory. The streaming runner shares the existing generation and scientific evaluation algorithms and seed policies. The original decoupled commands remain available for reuse and comparison of retained physical inventories; the coupled annual workflow remains available for strategies requiring scientific feedback during placement.
+Uncertainty-informed water-quality planning often requires the distribution of predicted outcomes and the likelihood of meeting targets, not every simulated BMP inventory. The streaming runner shares the existing generation and scientific evaluation algorithms and seed policies. The original decoupled commands remain available for reuse and comparison of retained physical inventories; the native annual workflow retains sequential placement, scientific responses and its original stopping rules.
 
 ## Run an experiment
 

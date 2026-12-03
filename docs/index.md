@@ -26,6 +26,6 @@ The framework was developed to help stakeholders assess the likelihood of meetin
 
 ## Optional scientific implementations
 
-The [bundled annual model reference](bundled_models/index.md) documents the water-quality formulations, their scientific equations, inputs and outputs, and [fixed-inventory evaluation](bundled_models/independent_inventory.md). It also documents the older BMI execution path while that path is being replaced. The primary evaluator contract requires neither a bundled annual model nor BMI; the migration scope is explained in [model integration](model_integration.md#migration-scope).
+The [bundled annual model reference](bundled_models/index.md) documents the water-quality formulations, their scientific equations, inputs and outputs, and [fixed-inventory evaluation](bundled_models/independent_inventory.md). It also documents the direct native annual execution path. New models use the callable evaluator contract; the migration from the former annual coupling API is explained in [model integration](model_integration.md#migration-scope).
 
 For the two-command interface to run all strategies and report their results, see [study execution](study_execution.md).

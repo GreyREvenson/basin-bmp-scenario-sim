@@ -122,10 +122,10 @@ order or generator/cost streams. Existing configurations without `experiment`
 retain their original single-evaluation seed policy and output filenames.
 
 Models can implement more fine-grained sampling using the public helper
-`basin_bmp_sim.interfaces.uncertainty.scoped_rng`. For instance, in the evaluator:
+`basin_bmp_sim.common.random_streams.scoped_rng`. For instance, in the evaluator:
 
 ```python
-from basin_bmp_sim.interfaces.uncertainty import scoped_rng
+from basin_bmp_sim.common.random_streams import scoped_rng
 
 # Draw one root at a documented, stable point in this evaluation.
 root = int(rng.bit_generator.random_raw())
