@@ -1,8 +1,9 @@
 """Versioned, testable public annual-BMI compatibility surface.
 
-This is the project's *BMI 2.0 plus annual coupling extension* contract, not
-CSDMS Standard Names or external BMI certification. No scientific or driver
-implementation classes are imported. A frozen snapshot is distributed with
+This is the project's *BMI 2.0 plus annual coupling extension* contract.
+Its variable names follow project conventions; this check does not establish
+compatibility with other frameworks. No scientific or driver implementation
+classes are imported. A frozen snapshot is distributed with
 this package; intentional incompatible changes require an explicit version
 and snapshot migration instead of silently changing the live exchange surface.
 """

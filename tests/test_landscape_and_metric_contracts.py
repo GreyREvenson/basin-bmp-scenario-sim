@@ -9,8 +9,9 @@ from basin_bmp_sim.common.io import read_config, _UniqueConfigLoader
 from basin_bmp_sim.config.settings import normalize_config
 from basin_bmp_sim.domain.inventory import validate_inventory
 from basin_bmp_sim.domain.landscape import landscape_fingerprint
-from basin_bmp_sim.interfaces.inventory_evaluation import evaluate_inventory, parse_metrics
-from basin_bmp_sim.interfaces.annual_inventory_evaluator import evaluate_annual_inventory
+from basin_bmp_sim.contracts.evaluation import parse_metrics
+from basin_bmp_sim.execution.evaluation import evaluate_inventory
+from basin_bmp_sim.science.annual.evaluator import evaluate_annual_inventory
 from basin_bmp_sim.implementation.strategy import ImplementationStrategy
 from test_phase2_scenario_generation import _case
 from test_annual_inventory_evaluator import _inventory

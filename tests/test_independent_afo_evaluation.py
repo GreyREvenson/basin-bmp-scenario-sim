@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from shapely.geometry import box
 
-from basin_bmp_sim.interfaces.annual_inventory_evaluator import evaluate_annual_inventory
+from basin_bmp_sim.science.annual.evaluator import evaluate_annual_inventory
 from basin_bmp_sim.execution.monte_carlo_driver import _run_one_scenario
 from basin_bmp_sim.implementation.strategy import ImplementationStrategy
 from test_plet_end_to_end_regression import _config, _single_mass_afo_payload

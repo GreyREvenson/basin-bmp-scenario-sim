@@ -20,7 +20,7 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
     """
     source = Path(report_path).resolve(strict=True)
     out = Path(output_dir).resolve()
-    validate_output_paths([out], [source, Path(__file__).resolve().parents[1]])
+    validate_output_paths([out], [source, Path(__file__).resolve().parents[2]])
     if out.exists():
         raise ValueError('Plot output directory must be new')
     raw = source.read_bytes()

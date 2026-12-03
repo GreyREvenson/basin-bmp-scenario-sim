@@ -269,7 +269,7 @@ def write_input_sensitivity(ensemble_file: str | Path, trace_file: str | Path,
     )
     graphic = None
     if chart is not None:
-        from basin_bmp_sim.reporting.uncertainty_figures import render_sensitivity_svg
+        from basin_bmp_sim.analysis.reporting.annual_uncertainty_figures import render_sensitivity_svg
         graphic = render_sensitivity_svg(report)
     _atomic_json(dest, report)
     if chart is not None and graphic is not None:

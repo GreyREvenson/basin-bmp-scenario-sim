@@ -1,4 +1,4 @@
-"""Phase 22: official BMI gate, portable process certification, atomic reports.
+"""Phase 22: official BMI gate, portable process verification, atomic reports.
 
 The optional full scientific spawn run is activated with
 BASIN_BMP_BMI_SPAWN_SELECTION, not by the ordinary unit-test suite.
@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from basin_bmp_sim.certification import portability
+from basin_bmp_sim.verification import portability
 
 
 def _selection(tmp_path: Path) -> Path:
@@ -51,7 +51,7 @@ def test_serial_parallel_resume_gate_and_report_provenance(monkeypatch, tmp_path
     calls = []
     monkeypatch.setattr(portability, "run_backend_ensemble", _fake_run(calls))
     monkeypatch.setattr(portability, "check_official_bmipy", lambda: {"verified": True})
-    report = portability.certify_portability(selection)
+    report = portability.verify_portability(selection)
     assert calls == [(1, False), (2, False), (2, True)]
     assert report["serial_parallel_byte_identical"]
     assert report["resume_byte_identical"]
@@ -60,7 +60,8 @@ def test_serial_parallel_resume_gate_and_report_provenance(monkeypatch, tmp_path
     assert len(report["public_contract_sha256"]) == 64
     assert report["operating_system"] in ("Linux", "Windows", "Darwin")
     assert report["process_start_method"] == "spawn"
-    assert report["scope"].endswith("not_csdms_certification")
+    assert report["portability_schema_version"] == 4
+    assert report["scope"] == "project_annual_bmi_serial_parallel_spawn_and_resume_verification"
 
 
 def test_no_official_package_never_misrepresented_as_checked(monkeypatch, tmp_path):
@@ -68,7 +69,7 @@ def test_no_official_package_never_misrepresented_as_checked(monkeypatch, tmp_pa
     monkeypatch.setattr(portability, "run_backend_ensemble", _fake_run([]))
     monkeypatch.setattr(portability, "check_official_bmipy",
                         lambda: pytest.fail("bmipy should not be checked"))
-    report = portability.certify_portability(selection, require_bmipy=False)
+    report = portability.verify_portability(selection, require_bmipy=False)
     assert report["official_bmipy"] == "not_checked"
 
 
@@ -89,7 +90,7 @@ def test_parallel_difference_rejected_before_report_published(monkeypatch, tmp_p
     monkeypatch.setattr(portability, "run_backend_ensemble", unequal_run)
     monkeypatch.setattr(portability, "check_official_bmipy", lambda: {})
     with pytest.raises(ValueError, match="differs from serial"):
-        portability.certify_portability(selection)
+        portability.verify_portability(selection)
     assert report.read_bytes() == b"old report"
 
 
@@ -103,17 +104,17 @@ def test_broken_resume_detected(monkeypatch, tmp_path):
         return Path(target)
     monkeypatch.setattr(portability, "run_backend_ensemble", corrupt_resume)
     with pytest.raises(ValueError, match="Resumed"):
-        portability.certify_portability(selection, require_bmipy=False)
+        portability.verify_portability(selection, require_bmipy=False)
 
 
 @pytest.mark.parametrize("count,jobs", [(1, 2), (2, 1), (True, 2), (2, True), (2, 65)])
-def test_invalid_parallel_certification_settings(count, jobs, tmp_path):
+def test_invalid_parallel_verification_settings(count, jobs, tmp_path):
     with pytest.raises(ValueError, match="requires"):
-        portability.certify_portability(_selection(tmp_path), n_scenarios=count, n_jobs=jobs)
+        portability.verify_portability(_selection(tmp_path), n_scenarios=count, n_jobs=jobs)
 
 
 def test_atomic_report_does_not_replace_on_serialization_failure(tmp_path):
-    target = tmp_path / "certification.json"
+    target = tmp_path / "verification.json"
     target.write_bytes(b"original report")
     with pytest.raises(TypeError):
         portability._atomic_report(target, {"invalid": object()})

@@ -73,7 +73,7 @@ In the decoupled workflow, the generator exports a JSON file per physical invent
 
 For large uncertainty experiments, the [streaming workflow](docs/streaming_execution.md) generates and evaluates inventories in bounded batches, updates ensemble statistics and decision targets, and optionally retains only selected results. It supports parallel evaluation and checkpoint recovery.
 
-To connect your own model, supply a Python factory returning a callable `evaluate(inventory, rng)`. A deterministic evaluator may ignore the RNG. A stochastic evaluator can sample uncertain parameters or environmental conditions, run an external executable, and report the required numerical responses. See the [model integration guide](docs/inventory_evaluation.md).
+To connect your own model, supply a Python factory returning a callable `evaluate(inventory, rng)` with a required `metric_specs` declaration. A deterministic evaluator may ignore the RNG. An evaluator can run Python calculations or an external program and return the declared numerical responses. The framework owns its prepared lifetime and calls an optional `close()` method for resource cleanup. See the [model integration guide](docs/model_integration.md) and [evaluation configuration reference](docs/inventory_evaluation.md).
 
 ## Documentation
 
@@ -82,7 +82,8 @@ To connect your own model, supply a Python factory returning a callable `evaluat
 | Scientific concepts, workflows and scope | [Concepts](docs/concepts.md) |
 | Terms, configuration roles and source organization | [Terminology reference](docs/terminology.md) |
 | Generate inventories, strategy schema and cost assumptions | [BMP inventory generation](docs/standalone_generation.md) |
-| Connect scientific models, metrics and paired baselines | [Independent evaluation](docs/inventory_evaluation.md) |
+| Connect a model formulation and manage execution resources | [Model integration](docs/model_integration.md) |
+| Configure metrics, paired baselines and evaluation outputs | [Independent evaluation](docs/inventory_evaluation.md) |
 | Aleatory, epistemic and structural uncertainty | [Controlled uncertainty experiments](docs/uncertainty_experiments.md) |
 | Run and report a complete multi-strategy study | [Study execution](docs/study_execution.md) |
 | Run individual execution and reporting stages | [Advanced commands](docs/advanced_commands.md) |
@@ -94,9 +95,18 @@ To connect your own model, supply a Python factory returning a callable `evaluat
 
 See the [complete documentation index](docs/index.md).
 
-## Coupled scientific evaluation (optional)
+For developers, all figure renderers are under `analysis/reporting`, numerical
+annual BMP summaries are under `analysis/annual`, persisted annual trajectory
+I/O is under `outputs`, and software checks are under `verification`. The
+[terminology and import guide](docs/terminology.md#python-import-changes-and-compatibility)
+lists the renamed Python modules and commands. The two primary study commands
+and completed scientific output formats remain unchanged.
 
-Some strategies require scientific feedback before selecting the next BMP. The framework also provides an annual, sequential BMI coupling path with bundled statistical and PLET/RUSLE pollutant models and an external annual backend interface. Install the optional dependencies with `python -m pip install -e ".[native]"`. The bundled annual models also evaluate fixed standalone inventories through an optional [water-quality evaluator](docs/bundled_models/independent_inventory.md) (including compatible animal feeding operation configurations). The coupled path remains appropriate for feedback-dependent implementation; neither path defines the core framework. See [bundled scientific implementations](docs/bundled_models/index.md) for scientific assumptions, configurations and examples.
+## Annual execution during migration
+
+The primary study workflow evaluates physical inventories through the model-neutral callable contract. BMI is not required for these integrations. The older annual, sequential BMI path is still present while its direct-call replacement and retirement are developed. The common evaluator boundary is in place; the current annual verification checks still cover that older BMI route. Use the [model integration guide](docs/model_integration.md) for new integrations.
+
+The bundled annual formulations evaluate fixed inventories through the optional [water-quality evaluator](docs/bundled_models/independent_inventory.md), including compatible animal feeding operation configurations. Install the native dependencies with `python -m pip install -e ".[native]"`. See [bundled scientific implementations](docs/bundled_models/index.md) for scientific assumptions, configurations and examples.
 
 A saved record of a coupled run includes placement-specific scientific draws as well as physical choices, so the original run can be replayed with its original inputs and seeds. This is the meaning of the internal name `CoupledReplayRecord`; it is a different artifact from the physical inventory used to compare formulations. See [the replay explanation](docs/terminology.md#what-is-a-coupled-replay-record).
 

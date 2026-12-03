@@ -14,9 +14,8 @@ import yaml
 from basin_bmp_sim.analysis.inventory_summary import summarize_evaluations
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
-from basin_bmp_sim.interfaces.inventory_evaluation import (
-    evaluate_inventory, evaluation_seed, parse_metrics,
-)
+from basin_bmp_sim.contracts.evaluation import parse_metrics
+from basin_bmp_sim.execution.evaluation import evaluate_inventory, evaluation_seed
 from basin_bmp_sim.implementation.strategy import ImplementationStrategy
 from basin_bmp_sim.domain.inventory import validate_inventory
 from reference_backend.inventory_demo import create_evaluator
@@ -68,6 +67,7 @@ def test_deterministic_and_stochastic_evaluators_preserve_inventory():
         values = deterministic(copy, rng)
         copy["placements"].clear()
         return values
+    mutating.metric_specs = deterministic.metric_specs
     evaluate_inventory(inventory, mutating, metrics, 42)
     assert inventory == original
 
@@ -76,7 +76,10 @@ def test_general_signed_metric_and_paired_change():
     inventory = ImplementationStrategy(strategy()).generate(1, 7)
     metrics = parse_metrics([{"name": "carbon_flux", "unit": "kg C/day", "spatial_support": "custom region",
                               "location_ids": ["region-1"], "temporal_support": "daily mean", "paired_baseline": True}])
-    result = evaluate_inventory(inventory, lambda inv, rng: {"carbon_flux": {"region-1": {"scenario": -2, "baseline": 3}}}, metrics, 7)
+    def evaluate(inv, rng):
+        return {"carbon_flux": {"region-1": {"scenario": -2, "baseline": 3}}}
+    evaluate.metric_specs = metrics
+    result = evaluate_inventory(inventory, evaluate, metrics, 7)
     assert result["values"]["carbon_flux"]["region-1"] == {"scenario": -2., "baseline": 3., "change": -5.}
     summary = summarize_evaluations([result], metrics)
     assert summary["metrics"]["carbon_flux"]["region-1"]["change"]["sample_sd"] is None
@@ -99,6 +102,7 @@ def test_invalid_model_responses(mutate, match):
         r = evaluator(inv, rng)
         mutate(r)
         return r
+    bad.metric_specs = evaluator.metric_specs
     with pytest.raises(ValueError, match=match):
         evaluate_inventory(inventory, bad, parse_metrics(cfg["metrics"]), 42)
 
@@ -174,6 +178,8 @@ def factory(parameters, input_files):
     def evaluate(inv, rng):
         input_files['asset'].write_text('changed')
         return {'metric': {'loc': {'scenario': 1}}}
+    evaluate.metric_specs = [{'name': 'metric', 'unit': '1', 'spatial_support': 'site',
+                              'location_ids': ['loc'], 'temporal_support': 'snapshot'}]
     return evaluate
 """, encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))

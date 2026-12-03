@@ -35,7 +35,7 @@ verification marker or edit run metadata to force resume.** This deliberately
 trades some recovery after hard crashes for scientific integrity. Ordinary
 worker exceptions with successful identity verification remain resumable.
 
-For checkpoint and certification fingerprints, SQLite/GeoPackage inputs must
+For checkpoint and verification fingerprints, SQLite/GeoPackage inputs must
 not have a nonempty `-wal` or `-journal` file: committed changes may be stored
 there rather than in the main database. Checkpoint and close database writers
 before running; do not delete the journal to bypass validation. The SQLite

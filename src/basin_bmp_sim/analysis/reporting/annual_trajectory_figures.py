@@ -30,7 +30,7 @@ from basin_bmp_sim.domain.constants import (
     YAXIS_TOTAL,
 )
 from basin_bmp_sim.common.logging import log_scope
-from basin_bmp_sim.reporting.trajectory_loading import load_trajectory_records
+from basin_bmp_sim.outputs.annual_trajectories import load_trajectory_records
 from basin_bmp_sim.domain.constants import DIR_OUTLET_TRAJECTORIES, FILE_ALL_SCENARIOS_PARQUET
 
 

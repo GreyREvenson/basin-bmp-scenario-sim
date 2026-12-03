@@ -173,10 +173,10 @@ arbitrary baseline scientific state. Cross-model replay is not guaranteed.
 
 ```bash
 python -m basin_bmp_sim.interfaces.bmi.public_contract --show
-python -m basin_bmp_sim.certification.acceptance selection_v1.json acceptance.json
+python -m basin_bmp_sim.verification.acceptance selection_v1.json acceptance.json
 ```
 
-See [release verification](release_verification.md) for tests and platform
-evidence. Conformance is not official CSDMS certification or evidence of
-scientific validity. For analysis of completed ensembles, see
+See [release verification](release_verification.md) for the version-4 evidence
+contract, tests and platform runs. Software conformance checks do not establish
+scientific validity or external standards endorsement. For analysis of completed ensembles, see
 [decision support](ensemble_analysis.md).

@@ -10,7 +10,7 @@ import yaml
 from basin_bmp_sim.common.utils import concat_input_rows
 from basin_bmp_sim.config.loading import load_and_validate_all
 from basin_bmp_sim.config.settings import scientific_config
-from basin_bmp_sim.interfaces.annual_inventory_evaluator import create_evaluator
+from basin_bmp_sim.science.annual.evaluator import create_evaluator
 from basin_bmp_sim.implementation.strategy import ImplementationStrategy
 from basin_bmp_sim.science.prepared_inputs import PreparedModelInputs
 from test_input_scopes import inputs, write_tables, plet_domain_tables, Logger

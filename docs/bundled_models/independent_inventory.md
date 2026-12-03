@@ -17,7 +17,7 @@ This illustrative configuration assumes that `formulation.yaml` is a validated a
 ```yaml
 schema_version: 1
 evaluation_base_seed: 901
-factory: basin_bmp_sim.interfaces.annual_inventory_evaluator:create_evaluator
+factory: basin_bmp_sim.science.annual.evaluator:create_evaluator
 input_files:
   model_config: formulation.yaml
 metrics:

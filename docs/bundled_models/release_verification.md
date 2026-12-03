@@ -47,10 +47,15 @@ installed. A passing unit suite does not
 establish empirical accuracy or platform portability. Optional tests skipped
 for missing dependencies are not evidence of conformance.
 
-The local certification workflow requires a file-backed independent external
+The local verification workflow requires a file-backed independent external
 backend and real Windows and Linux spawned-process runs. The bundled linear
 reference backend demonstrates interoperability only. The release gate checks
-technical evidence, not scientific calibration or official BMI certification.
+software behavior and report identity. Scientific calibration, empirical
+accuracy and external standards endorsement require separate evidence.
+
+These commands currently verify the existing annual BMI execution path. The
+package reorganization preserves those checks; evidence for the planned
+direct-call replacement will require its own revised checks.
 
 ## Collect evidence without hosted CI
 
@@ -66,7 +71,7 @@ without a replay file. Pass each backend-specific scientific data file with
 `--input-file` (paths relative to the selection JSON). Run on **Windows**:
 
 ```bash
-python -m basin_bmp_sim.certification.local_certification selection.json evidence --input-file backend_domain.json --n-scenarios 2 --n-jobs 2
+python -m basin_bmp_sim.verification.local_verification selection.json evidence --input-file backend_domain.json --n-scenarios 2 --n-jobs 2
 ```
 
 It writes `evidence/acceptance.json` and `evidence/windows.json` only after
@@ -77,7 +82,7 @@ Copy the same project configuration and scientific inputs to **Linux**, copy
 `windows.json` into the Linux `evidence` directory, then run the **same** command.
 That creates `evidence/linux.json` and checks that all evidence refers to the
 same configuration, backend, framework source and bundled data. Acceptance,
-portability and release-gate evidence require schema 3. Framework text
+portability and release-gate reports use schema version 4. Framework text
 source hashes normalize CRLF to LF; scientific input and external factory
 file hashes still require identical bytes. SHA-256 identity hashes exclude
 machine-specific absolute scientific input paths. Alternatively,
@@ -86,12 +91,43 @@ collect the reports separately and combine them afterward.
 Run the existing release gate using all three files:
 
 ```bash
-python -m basin_bmp_sim.certification.release_gate --acceptance evidence/acceptance.json --windows evidence/windows.json --linux evidence/linux.json --report evidence/readiness.json --require-ready
+python -m basin_bmp_sim.verification.release_gate --acceptance evidence/acceptance.json --windows evidence/windows.json --linux evidence/linux.json --report evidence/readiness.json --require-ready
 ```
 
-A complete result is `ready_for_architecture_release_review`, **not** CSDMS
-certification or scientific validation of the external model. Reviewers must
-corroborate the unsigned JSON reports and platform runs independently.
+A complete result is `ready_for_architecture_release_review`. Reviewers must
+corroborate the unsigned JSON reports and platform runs independently, and
+assess the external formulation's scientific validity separately.
+
+## Verification report migration
+
+The current report contract is explicit:
+
+| Report | Version field and required value | Scope |
+|---|---|---|
+| Acceptance | `acceptance_schema_version: 4` | `project_annual_bmi_black_box_verification` |
+| Portability | `portability_schema_version: 4` | `project_annual_bmi_serial_parallel_spawn_and_resume_verification` |
+| Release gate | `release_gate_schema_version: 4` | Readiness review of the acceptance and Windows/Linux portability reports |
+
+The filenames `acceptance.json`, `windows.json` and `linux.json` are unchanged.
+The gate rejects older report versions with a regeneration instruction. It
+also continues to require matching source, public-contract and input
+identities, real process evidence, and the official BMI checks. The new schema
+labels the existing checks accurately; it does not broaden their scope or
+remove any readiness requirement.
+
+Preserve older reports as historical records. Collect fresh version-4 evidence
+on each required host for the updated source and use a new evidence directory;
+do not edit old version fields or hashes to make them appear current. In
+particular, a stale opposite-platform report must not be mixed into the new
+bundle. A local diagnostic run still cannot stand in for a missing platform
+or official BMI check.
+
+This release-evidence migration is separate from completed scientific outputs.
+Their schemas and filenames are unchanged, so compatible completed studies can
+still be analyzed and plotted with the normal manifest checks. Partial run
+checkpoints remain bound to their recorded source identity. See
+[run integrity](run_integrity.md) and the
+[Python import migration table](../terminology.md#python-import-changes-and-compatibility).
 
 ## Diagnostic runs and safeguards
 
@@ -112,7 +148,8 @@ partial bundle, which the release gate must validate again.
 For a small scientific case, the two-worker execution can still be expensive;
 this command intentionally does **not** substitute mocked workers for release
 evidence. The ordinary unit tests mock the collection orchestration, while the
-actual certificate must be generated by running the selected model on each host.
+actual verification reports must be generated by running the selected model on
+each host.
 
 ## Package verification
 

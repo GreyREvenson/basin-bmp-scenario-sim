@@ -15,15 +15,10 @@ from pathlib import Path
 from typing import Any
 
 from basin_bmp_sim.interfaces.bmi.public_contract import verify_public_contract
-from basin_bmp_sim.certification.release_evidence import public_contract_sha256, framework_source_sha256
-from basin_bmp_sim.certification.portability import _atomic_report
+from basin_bmp_sim.verification.release_evidence import public_contract_sha256, framework_source_sha256
+from basin_bmp_sim.verification.portability import _atomic_report
+from basin_bmp_sim.verification.report_contract import GATE_SCHEMA_VERSION, IDENTITY_FIELDS, validate_report_contract
 
-GATE_SCHEMA_VERSION = 3
-_IDENTITY_FIELDS = (
-    "selection_sha256", "startup_sha256", "model_config_sha256",
-    "public_contract_sha256", "framework_source_sha256", "scientific_inputs_sha256",
-    "external_backend_source_sha256", "additional_scientific_input_count",
-)
 _PUBLIC_REFERENCE_IMPORTS = frozenset({
     "basin_bmp_sim.interfaces.annual_model_contract",
     "basin_bmp_sim.interfaces.backend_capabilities",
@@ -75,7 +70,7 @@ def _sha(value: Any) -> bool:
 
 
 def _validate_identity(data: dict[str, Any], label: str) -> tuple[str, ...]:
-    identity = tuple(data.get(field) for field in _IDENTITY_FIELDS)
+    identity = tuple(data.get(field) for field in IDENTITY_FIELDS)
     if not all(_sha(value) for value in identity[:-1]) or (
             type(identity[-1]) is not int or identity[-1] < 1):
         raise ValueError(f"{label} lacks valid versioned source and contract hashes")
@@ -87,9 +82,8 @@ def _validate_identity(data: dict[str, Any], label: str) -> tuple[str, ...]:
 
 
 def _validate_acceptance(data: dict[str, Any]) -> tuple[str, ...]:
-    if (data.get("acceptance_schema_version") != 3 or
-            data.get("scope") != "project_annual_bmi_black_box_not_csdms_certification" or
-            data.get("backend") != "external" or
+    validate_report_contract(data, "acceptance")
+    if (data.get("backend") != "external" or
             not isinstance(data.get("external_factory"), str) or
             ":" not in data["external_factory"] or
             data.get("deterministic_repeat") is not True or
@@ -104,14 +98,13 @@ def _validate_acceptance(data: dict[str, Any]) -> tuple[str, ...]:
 
 
 def _validate_portability(data: dict[str, Any], operating_system: str) -> tuple[str, ...]:
+    validate_report_contract(data, "portability")
     official = data.get("official_bmipy")
     required_adapters = {
         "ExternalWatershedModelBmi", "LiveScenarioGeneratorBmi",
         "WatershedModelBmi", "MonteCarloDriverBmi", "StochasticScenarioBmi",
     }
-    if (data.get("portability_schema_version") != 3 or
-            data.get("scope") != "project_annual_bmi_serial_parallel_spawn_and_resume_not_csdms_certification" or
-            data.get("backend") != "external" or
+    if (data.get("backend") != "external" or
             not isinstance(data.get("external_factory"), str) or
             ":" not in data["external_factory"] or
             data.get("operating_system") != operating_system or
@@ -179,7 +172,7 @@ def evaluate_release_gate(*, acceptance: str | Path | None = None,
         "backend_factory": factory,
         "limitations": [
             "Evidence reports are local unsigned JSON; confirm CI provenance independently.",
-            "This does not certify CSDMS compliance or scientific correctness of any backend.",
+            "Scientific validity and external standards endorsement are outside these software verification checks.",
             "Undeclared scientific inputs, transitive backend source files, dependency versions and native-only diagnostics remain outside this gate.",
         ],
     }

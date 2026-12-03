@@ -57,8 +57,14 @@ def test_low_level_science_has_no_loader_or_driver_dependency() -> None:
                 else:
                     continue
                 for name in imports:
+                    assert not name.startswith("basin_bmp_sim.execution."), (source, node.lineno, name)
+                    # The annual evaluator is the high-level integration that
+                    # prepares file-backed inputs. Scientific kernels still
+                    # cannot reach back into loading or execution machinery.
+                    if (source.relative_to(PACKAGE).as_posix() == "science/annual/evaluator.py"
+                            and name == "basin_bmp_sim.config.loading"):
+                        continue
                     assert not name.startswith((
-                        "basin_bmp_sim.execution.",
                         "basin_bmp_sim.config.loading",
                         "basin_bmp_sim.config.table_sources",
                     )), (source, node.lineno, name)

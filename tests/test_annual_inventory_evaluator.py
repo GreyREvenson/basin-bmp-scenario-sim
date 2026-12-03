@@ -6,8 +6,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from basin_bmp_sim.interfaces import annual_inventory_evaluator as adapter
-from basin_bmp_sim.interfaces.inventory_evaluation import MetricSpec, evaluate_inventory
+from basin_bmp_sim.science.annual import evaluator as adapter
+from basin_bmp_sim.contracts.evaluation import MetricSpec
+from basin_bmp_sim.execution.evaluation import evaluate_inventory
 from basin_bmp_sim.implementation.strategy import ImplementationStrategy
 from test_phase2_scenario_generation import _case
 from test_input_scopes import inputs, write_tables, plet_domain_tables
@@ -40,6 +41,7 @@ def test_fixed_inventory_repeated_evaluation(case, tmp_path, monkeypatch):
                     for p in shared['pollutants'])
     def evaluate(value, rng):
         return adapter.evaluate_annual_inventory(cfg, shared, value, rng, logger)
+    evaluate.metric_specs = metrics
     result = evaluate_inventory(inventory, evaluate, metrics, 99)
     assert result == evaluate_inventory(inventory, evaluate, metrics, 99)
     assert result['total_cost_usd'] is None
@@ -122,7 +124,7 @@ def test_both_annual_factories_through_ensemble_runner(inputs, tmp_path):
         evaluation = tmp_path / f'evaluation_{mode}.yaml'
         evaluation.write_text(yaml.safe_dump({
             'schema_version': 1, 'evaluation_base_seed': 123,
-            'factory': 'basin_bmp_sim.interfaces.annual_inventory_evaluator:create_evaluator',
+            'factory': 'basin_bmp_sim.science.annual.evaluator:create_evaluator',
             'input_files': {'model_config': str(model_path)},
             'metrics': [{'name': 'TN_export', 'unit': 'kg/yr', 'spatial_support': 'outlet',
                          'location_ids': ['A'], 'temporal_support': 'annual', 'paired_baseline': True}],
@@ -216,7 +218,7 @@ def test_afo_factory_through_ensemble_runner(inputs, tmp_path):
     evaluation = tmp_path / 'evaluation.yaml'
     evaluation.write_text(yaml.safe_dump({
         'schema_version': 1, 'evaluation_base_seed': 123,
-        'factory': 'basin_bmp_sim.interfaces.annual_inventory_evaluator:create_evaluator',
+        'factory': 'basin_bmp_sim.science.annual.evaluator:create_evaluator',
         'input_files': {'model_config': str(model)}, 'parameters': {'feedlot_practice_codes': [340]},
         'metrics': [{'name': f'{p}_export', 'unit': 'kg/yr', 'spatial_support': 'outlet',
                      'location_ids': ['A'], 'temporal_support': 'annual', 'paired_baseline': True}

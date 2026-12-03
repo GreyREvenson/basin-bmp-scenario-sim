@@ -30,7 +30,13 @@ The documentation checks intentionally depend on the example files and must not 
 python -m pytest scripts/test_water_quality_integration.py
 ```
 
-It checks finite paired outlet predictions for fixed inventories in statistical, PLET/RUSLE, and all three supported AFO configurations. It also executes the complete [East Fork water-quality planning tutorial](../examples/east_fork/readme.md), including matching retained scalar records and aggregate outcomes across the decoupled/streaming paths and comparing two streamed strategies. This is a small smoke experiment, not a full-size ensemble or scientific validation. For annual BMI contract, real data, portability, certification and full-package checks, see [annual release verification](bundled_models/release_verification.md). Preserve numerical regression fixtures when modifying code without intending scientific changes.
+It checks finite paired outlet predictions for fixed inventories in statistical, PLET/RUSLE, and all three supported AFO configurations. It also executes the complete [East Fork water-quality planning tutorial](../examples/east_fork/readme.md), including matching retained scalar records and aggregate outcomes across the decoupled/streaming paths and comparing two streamed strategies. This is a small smoke experiment, not a full-size ensemble or scientific validation. For annual BMI contract, real-data, portability, release-evidence and full-package checks, see [annual release verification](bundled_models/release_verification.md). Preserve numerical regression fixtures when modifying code without intending scientific changes.
+
+The software-check package is `basin_bmp_sim.verification`. Its annual
+acceptance, portability and release-gate reports use schema version 4. Older
+release evidence must be regenerated for the current source; completed
+scientific study outputs retain their existing schemas and remain reportable.
+See the [report migration instructions](bundled_models/release_verification.md#verification-report-migration).
 
 ## Scientific validation and release considerations
 

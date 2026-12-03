@@ -1,8 +1,9 @@
 """Explicit scientific capability declarations for optional annual BMI backends.
 
-This is a *preflight declaration*, not a scientific certification. A backend
-owns its equations, mass balance, units and BMP response validity. Declaring
-support does not make two watershed formulations scientifically equivalent.
+This preflight declaration describes supported software capabilities. A
+backend owns its equations, mass balance, units and BMP response validity.
+Declaring support does not establish scientific validity or make two watershed
+formulations scientifically equivalent.
 """
 from __future__ import annotations
 

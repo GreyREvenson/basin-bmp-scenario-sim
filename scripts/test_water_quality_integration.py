@@ -17,7 +17,7 @@ from basin_bmp_sim.config.loading import load_and_validate_all
 from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
 from basin_bmp_sim.config.spatial_loading import _load_domain, _load_parcels
 from basin_bmp_sim.config.validation.configuration import validate_config
-from basin_bmp_sim.interfaces.annual_inventory_evaluator import evaluate_annual_inventory
+from basin_bmp_sim.science.annual.evaluator import evaluate_annual_inventory
 from basin_bmp_sim.implementation.strategy import ImplementationStrategy
 from basin_bmp_sim.science.prepared_inputs import PreparedModelInputs
 

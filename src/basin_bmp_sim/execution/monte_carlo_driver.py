@@ -19,9 +19,9 @@ from numpy.random import SeedSequence
 from basin_bmp_sim.implementation.coupled_replay import CoupledReplayRecord
 from basin_bmp_sim.common.io import _write_parquet_atomic
 from basin_bmp_sim.common.logging import make_worker_logger, log_scope
-from basin_bmp_sim.reporting.bmp_summary import BMPSummaryCollector
+from basin_bmp_sim.analysis.annual.bmp_summaries import BMPSummaryCollector
 from basin_bmp_sim.execution.bmi_coupling import AnnualBmiScenarioCoupler, get_bmi_value
-from basin_bmp_sim.reporting.trajectory_output_manager import collect_and_write_trajectories
+from basin_bmp_sim.outputs.annual_trajectories import collect_and_write_trajectories
 from basin_bmp_sim.science.model_context import ScenarioModelContext
 from basin_bmp_sim.science.prepared_inputs import PreparedModelInputs
 from basin_bmp_sim.science.accounting.afo_accounting import (

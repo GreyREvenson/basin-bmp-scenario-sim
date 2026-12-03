@@ -1,4 +1,4 @@
-"""Content-addressed scientific-input inventory for BMI ensemble checkpoints.
+"""Content-addressed scientific inputs and software for evaluation provenance.
 
 The native loader defines explicit filesystem-valued YAML keys; do not try
 heuristically to interpret arbitrary configuration strings as filenames. The
@@ -13,28 +13,12 @@ from importlib import metadata, util
 import platform
 import sys
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
-from basin_bmp_sim.domain.constants import CONFIG_PATH_KEYS, LOAD_GENERATION_PATH_KEYS
 from basin_bmp_sim.common.io import read_config
-from basin_bmp_sim.common.utils import ci_get
 
 _MANIFEST_VERSION = 1
-_INPUT_PATH_KEYS = tuple(key for key in CONFIG_PATH_KEYS if key != "outputs")
 _SHAPEFILE_SIDECARS = (".dbf", ".shx", ".prj", ".cpg", ".qpj")
-
-
-def _path_values(value: Any, label: str) -> Iterable[tuple[str, str]]:
-    """Yield scalar/list native path references; inline mappings are not files."""
-    if isinstance(value, (str, Path)):
-        if not str(value).strip():
-            raise ValueError(f"Scientific input {label} has a blank path")
-        yield label, str(value)
-    elif isinstance(value, (tuple, list)):
-        for index, item in enumerate(value):
-            yield from _path_values(item, f"{label}[{index}]")
-    elif value is not None and not isinstance(value, dict):
-        raise ValueError(f"Scientific input {label} has an unsupported path value")
 
 
 def _file_content_sha256(path: Path) -> str:
@@ -88,32 +72,9 @@ def _files_for_path(path: Path) -> tuple[Path, ...]:
 
 def scientific_input_references(cfg: dict, base: Path,
                                 additional_files: tuple[Path, ...] = ()) -> list[tuple[str, Path]]:
-    """Identify file and directory roots without reading or hashing their contents."""
-    references: list[tuple[str, Path]] = []
-    for key in _INPUT_PATH_KEYS:
-        for label, raw in _path_values(ci_get(cfg, key), key):
-            references.append((label, (base / Path(raw).expanduser()).resolve()))
-    generation = ci_get(cfg, "load_generation")
-    if isinstance(generation, dict):
-        for key in LOAD_GENERATION_PATH_KEYS:
-            for label, raw in _path_values(ci_get(generation, key), f"load_generation.{key}"):
-                references.append((label, (base / Path(raw).expanduser()).resolve()))
-    manure = ci_get(cfg, "manure_loading")
-    if isinstance(manure, dict):
-        for label, raw in _path_values(ci_get(manure, "excretion_factors"),
-                                       "manure_loading.excretion_factors"):
-            references.append((label, (base / Path(raw).expanduser()).resolve()))
-        if (ci_get(cfg, "animal_operations") is not None and
-                str(ci_get(manure, "method") or "concentration_increment").lower() == "mass_based" and
-                ci_get(manure, "excretion_factors") is None):
-            from basin_bmp_sim.science.afo import excretion
-            references.append(("bundled_afo_excretion_factors",
-                               Path(excretion.__file__).resolve().parents[2] / "data" / "afo" /
-                               "manure_excretion_reference.csv"))
-    for index, path in enumerate(additional_files):
-        references.append((f"additional_files[{index}]", path.resolve()))
-
-    return references
+    """Compatibility entry point for bundled annual input discovery."""
+    from basin_bmp_sim.config.annual.assets import scientific_input_references as discover
+    return discover(cfg, base, additional_files)
 
 
 def scientific_input_manifest(model_config: Path,
@@ -199,14 +160,21 @@ def scientific_software_manifest(external_factory: str | None = None) -> dict[st
             "external_factory_source": external}
 
 
-ANNUAL_EVALUATOR = "basin_bmp_sim.interfaces.annual_inventory_evaluator:create_evaluator"
+# One bundled integration, with a temporary non-BMI factory alias. Keeping
+# these names together avoids importing executable plugins during discovery.
+ANNUAL_EVALUATOR = "basin_bmp_sim.science.annual.evaluator:create_evaluator"
+ANNUAL_EVALUATOR_ALIASES = frozenset({
+    ANNUAL_EVALUATOR,
+    "basin_bmp_sim.interfaces.annual_inventory_evaluator:create_evaluator",
+})
+
 
 def evaluation_input_paths(config, base):
-    """Resolve explicit assets and discover the bundled formulation's dependencies.
+    """Resolve explicit assets and discover bundled annual dependencies.
 
-    External evaluators still declare their assets explicitly. Do not import a
-    user factory merely to discover files. The formulation YAML itself is always
-    fingerprinted along with the discovered files.
+    External evaluators declare their assets explicitly. Discovery never imports
+    an arbitrary factory. Both canonical and compatibility annual factory paths
+    use the same native input preparation function before scientific execution.
     """
     from basin_bmp_sim.common.validation import text
     inputs = config.get('input_files', {})
@@ -214,21 +182,7 @@ def evaluation_input_paths(config, base):
         raise ValueError('input_files must be a mapping')
     assets = {text(k, 'asset label'): (base / text(v, 'asset path')).resolve(strict=True)
               for k, v in inputs.items()}
-    if config['factory'] == ANNUAL_EVALUATOR:
-        from basin_bmp_sim.config.settings import scientific_config
-        if 'model_config' not in assets:
-            raise ValueError('Annual evaluator requires input_files.model_config (formulation YAML)')
-        source = assets['model_config']
-        cfg = scientific_config(read_config(source))
-        for label, path in scientific_input_references(cfg, source.parent):
-            if label == 'bundled_afo_excretion_factors':
-                continue  # covered by the software fingerprint
-            path = path.resolve(strict=True)
-            if any(path == a or (a.is_dir() and path.is_relative_to(a)) for a in assets.values()):
-                continue
-            # Avoid overwriting an explicitly declared asset with the same label.
-            key = label if label not in assets else 'discovered:' + label
-            if key in assets:
-                raise ValueError(f'Conflicting scientific input label {key}')
-            assets[key] = path
+    if config['factory'] in ANNUAL_EVALUATOR_ALIASES:
+        from basin_bmp_sim.config.annual.assets import discover_evaluation_assets
+        return discover_evaluation_assets(assets)
     return assets

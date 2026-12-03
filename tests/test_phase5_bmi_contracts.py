@@ -178,7 +178,7 @@ def test_driver_bmi_reproduces_native_worker_trajectory(tmp_path, monkeypatch):
     replay1 = CoupledReplayRecord.load(tmp_path / "driver" / "scenario_definitions" / "s1.json")
     replay2 = CoupledReplayRecord.load(tmp_path / "direct" / "scenario_definitions" / "s1.json")
     assert replay1 == replay2
-    monkeypatch.setattr("basin_bmp_sim.reporting.trajectory_output_manager.collect_and_write_trajectories", lambda *a, **kw: {})
+    monkeypatch.setattr("basin_bmp_sim.outputs.annual_trajectories.collect_and_write_trajectories", lambda *a, **kw: {})
     bmi.finalize()
 
 

@@ -11,7 +11,7 @@ from basin_bmp_sim.analysis.uncertainty_experiment import (
 )
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
-from basin_bmp_sim.interfaces.inventory_evaluation import parse_metrics
+from basin_bmp_sim.contracts.evaluation import parse_metrics
 from basin_bmp_sim.interfaces.uncertainty import (
     draw_parameter_set, experiment_evaluation_seed, parse_experiment, scoped_rng, scoped_seed,
 )

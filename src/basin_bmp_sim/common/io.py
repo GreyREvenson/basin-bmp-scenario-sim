@@ -2,17 +2,16 @@
 
 This module deliberately avoids model-specific defaults, aliases, and domain
 validation. Defaults and normalization live in :mod:`basin_bmp_sim.config.settings`;
-validation policy lives in :mod:`basin_bmp_sim.config.validation`.
+validation belongs to the input-configuration and output-contract owners.
 """
 
 from __future__ import annotations
 
-from collections import defaultdict
 from contextlib import closing
 import logging
 import sqlite3
 from pathlib import Path
-from typing import Any, Dict, List, Sequence, Tuple, Union, TYPE_CHECKING
+from typing import Any, Dict, List, Sequence, Union, TYPE_CHECKING
 
 if TYPE_CHECKING:
     import geopandas as gpd
@@ -301,49 +300,3 @@ def _write_parquet_atomic(
             "Parquet output is required but no parquet engine is installed. "
             "Install pyarrow or fastparquet in the active environment."
         ) from ex
-
-
-def _flatten_plot_records(
-    merged: Dict[Tuple[str, str, str, str], List[Tuple[int, float, float]]]
-) -> pd.DataFrame:
-    """Convert plot records into the normalized serialized trajectory table.
-
-        Parameters
-        ----------
-        merged : Dict[Tuple[str, str, str, str], List[Tuple[int, float, float]]]
-            Merged trajectory records keyed by pollutant, outlet, and axis definitions.
-
-        Returns
-        -------
-        pd.DataFrame
-            Normalized trajectory table suitable for serialization.
-        
-    """
-    rows: List[Dict[str, Any]] = []
-    step_counters: Dict[Tuple[int, str, str, str, str], int] = defaultdict(int)
-    for (pol, oid, xax, yax), points in merged.items():
-        for sid, xval, yval in points:
-            counter_key = (int(sid), str(pol), str(oid), str(xax), str(yax))
-            step_counters[counter_key] += 1
-            rows.append(
-                {
-                    "scenario": int(sid),
-                    "pollutant": str(pol),
-                    "oid": str(oid),
-                    "x_axis": str(xax),
-                    "y_axis": str(yax),
-                    "step": int(step_counters[counter_key]),
-                    "x_value": float(xval),
-                    "y_value": float(yval),
-                }
-            )
-    columns = [
-        "scenario", "pollutant", "oid", "x_axis", "y_axis",
-        "step", "x_value", "y_value",
-    ]
-    if not rows:
-        return pd.DataFrame(columns=columns)
-    df = pd.DataFrame(rows)
-    return df.sort_values(
-        ["scenario", "pollutant", "oid", "x_axis", "y_axis", "step"]
-    ).reset_index(drop=True)

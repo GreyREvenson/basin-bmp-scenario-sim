@@ -80,7 +80,7 @@ A metric declaration has the following fields:
 | `temporal_support` | Explicit description of the time support, e.g. `annual total`, `event peak`, `30-year mean`. |
 | `paired_baseline` | Optional boolean (default false); require a matched baseline as well as scenario value. |
 
-A factory may attach its own `metric_specs` list of metric dictionaries to the returned callable, using the same fields as the requested metric declarations. The runner checks the declared metric names, exact units, spatial and temporal supports, locations and paired baseline flag before evaluating inventories; it does not perform implicit conversions. Location and metric order need not match. Both bundled annual evaluators and the demonstration evaluator declare this contract. User-defined callables without `metric_specs` are still accepted, but the framework cannot independently verify their semantic labels: the model developer must ensure the declared quantities match the calculations. Generic YAML keys (including parcel IDs and arbitrary parameter names) are case-sensitive; exact duplicate keys are rejected.
+A factory must attach `metric_specs` declarations to the returned callable, using the same fields as the requested metrics. This is a nonempty list/tuple of metric dictionaries or `contracts.evaluation.MetricSpec` objects. The runner checks the declared metric names, exact units, spatial and temporal supports, locations and paired baseline flag before evaluating inventories; it does not perform implicit conversions. Location and metric order need not match. The bundled annual and demonstration evaluators already declare this contract. Custom callables without `metric_specs` must add truthful declarations before using the new contract. Generic YAML keys (including parcel IDs and arbitrary parameter names) are case-sensitive; exact duplicate keys are rejected.
 
 There is no required annual timestep. Each location of each metric returns one
 finite real number, potentially negative. All declared metrics and locations
@@ -94,7 +94,7 @@ scientific dimensional consistency.
 
 ## Implement an independent evaluator
 
-The factory is called once in the ordinary evaluation workflow (once per outer
+The factory is called once in the ordinary decoupled disk workflow (once per outer
 parameter set in an [uncertainty experiment](uncertainty_experiments.md)), then
 the returned callable is invoked for inventories in realization-ID order. An evaluator must reset mutable scientific
 state between calls and avoid order-dependent side effects. It receives a fresh
@@ -102,6 +102,15 @@ copy of the physical inventory and a NumPy `Generator`. A deterministic model
 can ignore the RNG; a stochastic model or a deterministic model with sampled
 parameters can use it. The model may also call an external executable itself.
 The framework does not automatically adapt third-party models.
+
+The runner owns the prepared evaluator's lifetime through the shared
+`execution.evaluation.open_evaluator` context helper. If an evaluator provides
+`close()`, the runner calls it after success or failure, including a validation
+failure after the factory returns. A factory that fails before returning must
+release its own partial allocations. Streaming prepares once per parameter set
+per worker session and closes normally exiting sessions before publishing
+completion. See the [model integration guide](model_integration.md) for
+resource ownership, external programs, scientific compatibility and migration.
 
 For example, the following is an intentionally trivial independent evaluator
 whose declared metric is `project_count` with support `study_area`, location
@@ -111,6 +120,10 @@ whose declared metric is `project_count` with support `study_area`, location
 def create_evaluator(parameters, input_files):
     def evaluate(inventory, rng):
         return {"project_count": {"basin": {"scenario": len(inventory["placements"])}}}
+    evaluate.metric_specs = [
+        {"name": "project_count", "unit": "projects", "spatial_support": "study_area",
+         "location_ids": ["basin"], "temporal_support": "implementation snapshot"}
+    ]
     return evaluate
 ```
 
@@ -125,22 +138,27 @@ No percent change is inferred (the baseline might be zero or negative).
 A Python caller can use the same contract without file-based orchestration:
 
 ```python
-from basin_bmp_sim.interfaces.inventory_evaluation import parse_metrics, evaluate_inventory
+from basin_bmp_sim.contracts.evaluation import parse_metrics
+from basin_bmp_sim.execution.evaluation import evaluate_inventory, open_evaluator
 
 # inventory: a physical inventory dict from ImplementationStrategy.generate or JSON
-# evaluator: callable with the signature described above
+# create_evaluator: factory with the signature described above
 # declarations: list of metric dictionaries
 metrics = parse_metrics(declarations)
-result = evaluate_inventory(inventory, evaluator, metrics, evaluation_base_seed=901)
+with open_evaluator(create_evaluator, parameters, input_files, metrics) as evaluator:
+    result = evaluate_inventory(inventory, evaluator, metrics, evaluation_base_seed=901)
 ```
 
 The API validates the physical inventory schema, placement IDs, treatment
 fractions, cost consistency, and JSON data before evaluation. It does not infer
 missing geometry, validate a model's spatial domain, or enforce a scientific
 model's engineering/eligibility assumptions. The evaluator must verify these.
-The existing annual BMI coupling and bundled pollutant models remain available
-for sequential, feedback-dependent BMP generation; they do not automatically
-consume standalone inventories via this interface.
+The older annual BMI path remains available during migration, but it is not
+required by this evaluator contract. The bundled annual formulations evaluate
+fixed inventories through `science.annual.evaluator:create_evaluator`; the
+old `interfaces.annual_inventory_evaluator` factory path temporarily forwards
+to the same implementation. Removal of the separate BMI path is subsequent
+work, not a requirement for new integrations.
 
 ## Uncertainty and reproducibility
 
@@ -188,9 +206,10 @@ The ordinary summary is descriptive, not a prediction interval or a formal
 uncertainty decomposition. Experiment-specific filenames and summaries are
 explained in the [uncertainty guide](uncertainty_experiments.md). The existing pollutant-specific target, strategy-comparison,
 sensitivity and bootstrap utilities use the coupled result schema; they do not
-consume these outputs yet. The independent evaluator runs serially and retains
-scalar evaluation results for exact percentile calculation. No resume or overwrite
-is supported.
+consume these outputs yet. The decoupled disk evaluator runs serially and retains
+scalar evaluation results for exact percentile calculation. That runner does not
+support resume or overwrite. The separate [streaming workflow](streaming_execution.md)
+supports worker processes, checkpoint resume and configurable retention.
 
 The generator records SHA-256 hashes of all exported inventories. The evaluator
 requires a complete manifest with these hashes, checks the strategy and inventories

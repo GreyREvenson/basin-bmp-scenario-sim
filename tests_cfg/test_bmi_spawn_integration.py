@@ -11,15 +11,15 @@ import os
 
 import pytest
 
-from basin_bmp_sim.certification.portability import certify_portability
+from basin_bmp_sim.verification.portability import verify_portability
 
 
 @pytest.mark.skipif(
     not os.environ.get("BASIN_BMP_BMI_SPAWN_SELECTION"),
-    reason="BASIN_BMP_BMI_SPAWN_SELECTION is required for process certification",
+    reason="BASIN_BMP_BMI_SPAWN_SELECTION is required for process verification",
 )
 def test_real_scientific_parallel_ensemble_and_resume():
-    report = certify_portability(
+    report = verify_portability(
         os.environ["BASIN_BMP_BMI_SPAWN_SELECTION"],
         n_scenarios=2, n_jobs=2, require_bmipy=True,
     )

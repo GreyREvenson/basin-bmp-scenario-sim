@@ -1,0 +1,88 @@
+"""Declared file dependencies of the bundled annual formulations.
+
+Discovery reads configuration and resolves known input fields. It does not
+instantiate a model or sample scientific or physical inputs. Generic execution
+imports this module only when a bundled annual evaluator is selected.
+"""
+from __future__ import annotations
+
+from importlib.resources import files
+from pathlib import Path
+from typing import Any, Iterable
+
+from basin_bmp_sim.common.io import read_config
+from basin_bmp_sim.common.utils import ci_get
+from basin_bmp_sim.domain.constants import CONFIG_PATH_KEYS, LOAD_GENERATION_PATH_KEYS
+
+_INPUT_PATH_KEYS = tuple(key for key in CONFIG_PATH_KEYS if key != "outputs")
+
+
+def _path_values(value: Any, label: str) -> Iterable[tuple[str, str]]:
+    """Yield scalar/list native path references; inline mappings are not files."""
+    if isinstance(value, (str, Path)):
+        if not str(value).strip():
+            raise ValueError(f"Scientific input {label} has a blank path")
+        yield label, str(value)
+    elif isinstance(value, (tuple, list)):
+        for index, item in enumerate(value):
+            yield from _path_values(item, f"{label}[{index}]")
+    elif value is not None and not isinstance(value, dict):
+        raise ValueError(f"Scientific input {label} has an unsupported path value")
+
+
+
+def scientific_input_references(cfg: dict, base: Path,
+                                additional_files: tuple[Path, ...] = ()) -> list[tuple[str, Path]]:
+    """Identify file and directory roots without reading or hashing their contents."""
+    references: list[tuple[str, Path]] = []
+    for key in _INPUT_PATH_KEYS:
+        for label, raw in _path_values(ci_get(cfg, key), key):
+            references.append((label, (base / Path(raw).expanduser()).resolve()))
+    generation = ci_get(cfg, "load_generation")
+    if isinstance(generation, dict):
+        for key in LOAD_GENERATION_PATH_KEYS:
+            for label, raw in _path_values(ci_get(generation, key), f"load_generation.{key}"):
+                references.append((label, (base / Path(raw).expanduser()).resolve()))
+    manure = ci_get(cfg, "manure_loading")
+    if isinstance(manure, dict):
+        for label, raw in _path_values(ci_get(manure, "excretion_factors"),
+                                       "manure_loading.excretion_factors"):
+            references.append((label, (base / Path(raw).expanduser()).resolve()))
+        if (ci_get(cfg, "animal_operations") is not None and
+                str(ci_get(manure, "method") or "concentration_increment").lower() == "mass_based" and
+                ci_get(manure, "excretion_factors") is None):
+            reference = files("basin_bmp_sim").joinpath("data", "afo", "manure_excretion_reference.csv")
+            references.append(("bundled_afo_excretion_factors", Path(str(reference))))
+    for index, path in enumerate(additional_files):
+        references.append((f"additional_files[{index}]", path.resolve()))
+
+    return references
+
+
+
+def discover_evaluation_assets(assets: dict[str, Path]) -> dict[str, Path]:
+    """Expand resolved explicit assets with the annual formulation's references.
+
+    Physical selection and costing inputs are intentionally excluded from
+    fixed-inventory evaluation. Existing explicit paths and labels are kept.
+    The caller fingerprints the resulting complete scientific asset inventory.
+    """
+    from basin_bmp_sim.config.settings import scientific_config
+
+    assets = assets.copy()
+    if 'model_config' not in assets:
+        raise ValueError('Annual evaluator requires input_files.model_config (formulation YAML)')
+    source = assets['model_config']
+    cfg = scientific_config(read_config(source))
+    for label, path in scientific_input_references(cfg, source.parent):
+        if label == 'bundled_afo_excretion_factors':
+            continue  # covered by the framework software/data fingerprint
+        path = path.resolve(strict=True)
+        if any(path == a or (a.is_dir() and path.is_relative_to(a)) for a in assets.values()):
+            continue
+        # Avoid overwriting an explicitly declared asset with the same label.
+        key = label if label not in assets else 'discovered:' + label
+        if key in assets:
+            raise ValueError(f'Conflicting scientific input label {key}')
+        assets[key] = path
+    return assets

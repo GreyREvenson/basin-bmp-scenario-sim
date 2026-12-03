@@ -276,7 +276,7 @@ def write_strategy_uncertainty(
         selection, DecisionSupportConfig.read(configs[1]), UncertaintyConfig.read(configs[2]))
     svg = None
     if chart is not None:
-        from basin_bmp_sim.reporting.uncertainty_figures import render_primary_target_intervals_svg
+        from basin_bmp_sim.analysis.reporting.annual_uncertainty_figures import render_primary_target_intervals_svg
         svg = render_primary_target_intervals_svg(report)
     _atomic_json(dest, report)
     if chart is not None:

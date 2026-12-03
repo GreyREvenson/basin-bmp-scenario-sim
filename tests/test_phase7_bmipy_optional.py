@@ -1,6 +1,6 @@
 """Opt-in comparison to the official Python BMI abstract method catalog.
 
-Run after installing the ``bmi`` optional extra. This check does not certify
+Run after installing the ``bmi`` optional extra. This check does not establish
 interoperability with third-party frameworks, grids or physical time models.
 """
 from __future__ import annotations

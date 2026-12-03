@@ -7,7 +7,7 @@ from importlib import resources
 from pathlib import Path
 
 import basin_bmp_sim
-from basin_bmp_sim.certification.release_gate import audit_public_reference_backend
+from basin_bmp_sim.verification.release_gate import audit_public_reference_backend
 from basin_bmp_sim.interfaces.bmi.public_contract import verify_public_contract
 
 
@@ -28,7 +28,7 @@ def test_source_tree_has_single_package_and_no_legacy_alias_files():
     assert not (package / "summaries.py").exists()
     # Internal package migrations must not leave competing Python owners.
     # Bytecode remnants from an editable installation are harmless.
-    for relative in ("scenarios", "results", "science/assemblies"):
+    for relative in ("scenarios", "results", "science/assemblies", "reporting", "certification"):
         assert not any((package / relative).rglob("*.py")), relative
 
 
@@ -39,6 +39,7 @@ def test_internal_python_imports_use_canonical_package_name():
         "basin_bmp_sim.science.assemblies",
         "basin_bmp_sim.science.formulations.formulation_registry",
         "basin_bmp_sim.science.formulations.formulation_builder",
+        "basin_bmp_sim.reporting", "basin_bmp_sim.certification",
     )
     for file in package.rglob("*.py"):
         tree = ast.parse(file.read_text(encoding="utf-8"), filename=str(file))
@@ -53,10 +54,12 @@ def test_internal_python_imports_use_canonical_package_name():
                            for module in modules for prefix in retired), file
 
 
-def test_analysis_does_not_own_figure_renderers():
+def test_numerical_analysis_is_separate_from_figure_rendering():
     """Keep numerical analysis usable independently of graphical presentation."""
     analysis = Path(basin_bmp_sim.__file__).parent / "analysis"
-    for file in analysis.glob("*.py"):
+    for file in analysis.rglob("*.py"):
+        if file.is_relative_to(analysis / "reporting"):
+            continue
         tree = ast.parse(file.read_text(encoding="utf-8"), filename=str(file))
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):

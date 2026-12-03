@@ -1,8 +1,7 @@
 """Run release-evidence checks locally, without a hosted CI service.
 
-This is an orchestration tool, not a new BMI interface or a scientific model.
-A completed report is evidence for architecture review, not certification of
-scientific validity or third-party BMI endorsement.
+This orchestration tool records software behavior for architecture review.
+Scientific validity and third-party BMI endorsement remain outside its scope.
 """
 from __future__ import annotations
 
@@ -14,25 +13,19 @@ from tempfile import TemporaryDirectory
 from typing import Any, Sequence
 
 from basin_bmp_sim.execution.backend_selection import BackendSelection
-from basin_bmp_sim.certification.acceptance import accept_backend
-from basin_bmp_sim.certification.portability import _atomic_report, certify_portability
-from basin_bmp_sim.certification.release_evidence import source_identity
-from basin_bmp_sim.certification.release_gate import evaluate_release_gate
+from basin_bmp_sim.verification.acceptance import accept_backend
+from basin_bmp_sim.verification.portability import _atomic_report, verify_portability
+from basin_bmp_sim.verification.release_evidence import source_identity
+from basin_bmp_sim.verification.release_gate import evaluate_release_gate
+from basin_bmp_sim.verification.report_contract import IDENTITY_FIELDS, validate_report_contract
 from basin_bmp_sim.interfaces.component_bootstrap import ComponentStartup
 
 
-IDENTITY_KEYS = (
-    "selection_sha256", "startup_sha256", "model_config_sha256",
-    "public_contract_sha256", "framework_source_sha256", "scientific_inputs_sha256",
-    "external_backend_source_sha256", "additional_scientific_input_count",
-)
-
-
 def _identity(report: dict[str, Any]) -> tuple[Any, ...]:
-    return tuple(report.get(key) for key in IDENTITY_KEYS)
+    return tuple(report.get(key) for key in IDENTITY_FIELDS)
 
 
-def run_local_certification(
+def run_local_verification(
     selection_file: str | Path,
     evidence_dir: str | Path,
     *,
@@ -54,16 +47,16 @@ def run_local_certification(
     selection = BackendSelection.read(selection_file)
     startup = ComponentStartup.read(selection.component_manifest)
     if selection.backend != "external" or selection.ensemble is not None:
-        raise ValueError("Local certification requires a single-scenario external backend selection")
+        raise ValueError("Local verification requires a single-scenario external backend selection")
     if startup.replay_file is not None:
-        raise ValueError("Local certification requires a fresh startup without replay_file")
+        raise ValueError("Local verification requires a fresh startup without replay_file")
     system = platform.system()
     if operating_system is not None and operating_system != system:
-        raise ValueError("Cannot certify an operating system other than the current host")
+        raise ValueError("Cannot verify an operating system other than the current host")
     if system not in {"Windows", "Linux"}:
-        raise ValueError("Local release portability certification is supported on Windows and Linux")
+        raise ValueError("Local release portability verification is supported on Windows and Linux")
     if type(n_scenarios) is not int or n_scenarios < 2 or type(n_jobs) is not int or not 2 <= n_jobs <= 64:
-        raise ValueError("Local certification requires at least two scenarios and 2–64 workers")
+        raise ValueError("Local verification requires at least two scenarios and 2–64 workers")
 
     evidence_dir = Path(evidence_dir).expanduser().resolve()
     output_names = {"acceptance.json", f"{system.lower()}.json"}
@@ -80,13 +73,15 @@ def run_local_certification(
     expected = source_identity(selection_file, selection.component_manifest,
                                additional_files=additional_files)
     if expected["additional_scientific_input_count"] < 1:
-        raise ValueError("External backend certification requires at least one declared scientific asset")
+        raise ValueError("External backend verification requires at least one declared scientific asset")
 
     acceptance = accept_backend(selection_file, additional_files=tuple(additional_files))
-    portability = certify_portability(
+    portability = verify_portability(
         selection_file, n_scenarios=n_scenarios, n_jobs=n_jobs,
         require_bmipy=require_bmipy, additional_files=tuple(additional_files),
     )
+    validate_report_contract(acceptance, "acceptance")
+    validate_report_contract(portability, "portability")
     if (portability.get("operating_system") != system or
             acceptance.get("backend") != "external" or
             portability.get("backend") != "external" or
@@ -124,6 +119,7 @@ def run_local_certification(
             other = linux if system == "Windows" else windows
             if other is not None:
                 data = json.loads(other.read_text(encoding="utf-8"))
+                validate_report_contract(data, "portability")
                 if (_identity(data) != _identity(expected) or
                         data.get("external_factory") != selection.external_factory):
                     raise ValueError("Existing cross-platform evidence refers to different scientific inputs or backend")
@@ -152,7 +148,7 @@ def main() -> None:
     parser.add_argument("--without-bmipy", action="store_true",
                         help="Diagnostic run only; cannot satisfy release gate")
     args = parser.parse_args()
-    result = run_local_certification(
+    result = run_local_verification(
         args.selection_json, args.evidence_dir,
         n_scenarios=args.n_scenarios, n_jobs=args.n_jobs,
         additional_files=tuple(args.input_file),

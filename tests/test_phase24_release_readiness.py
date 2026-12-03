@@ -10,9 +10,9 @@ import sys
 
 import pytest
 
-from basin_bmp_sim.certification import release_gate
-from basin_bmp_sim.certification.release_evidence import public_contract_sha256, framework_source_sha256, sha256_file
-from basin_bmp_sim.certification.acceptance import accept_backend
+from basin_bmp_sim.verification import release_gate
+from basin_bmp_sim.verification.release_evidence import public_contract_sha256, framework_source_sha256, sha256_file
+from basin_bmp_sim.verification.acceptance import accept_backend
 from test_phase19_public_interoperability import _fixture
 
 
@@ -31,8 +31,8 @@ def _identity():
 
 def _acceptance():
     return {
-        "acceptance_schema_version": 3,
-        "scope": "project_annual_bmi_black_box_not_csdms_certification",
+        "acceptance_schema_version": 4,
+        "scope": "project_annual_bmi_black_box_verification",
         "backend": "external",
         "external_factory": "independent_backend.model:factory",
         "deterministic_repeat": True,
@@ -46,8 +46,8 @@ def _acceptance():
 
 def _portability(system):
     return {
-        "portability_schema_version": 3,
-        "scope": "project_annual_bmi_serial_parallel_spawn_and_resume_not_csdms_certification",
+        "portability_schema_version": 4,
+        "scope": "project_annual_bmi_serial_parallel_spawn_and_resume_verification",
         "backend": "external",
         "external_factory": "independent_backend.model:factory",
         "operating_system": system,
@@ -82,7 +82,7 @@ def _evidence(tmp_path):
     }
 
 
-def test_missing_real_world_evidence_never_claims_architecture_certification():
+def test_missing_real_world_evidence_never_claims_architecture_verification():
     result = release_gate.evaluate_release_gate()
     assert not result["ready"]
     assert result["status"] == "pending_evidence"
@@ -91,11 +91,12 @@ def test_missing_real_world_evidence_never_claims_architecture_certification():
     assert result["checks"]["external_backend_acceptance"] == "missing"
 
 
-def test_complete_evidence_yields_review_ready_but_not_scientific_certification(tmp_path):
+def test_complete_evidence_yields_review_ready_but_not_scientific_verification(tmp_path):
     paths = _evidence(tmp_path)
     first = release_gate.evaluate_release_gate(**paths)
     second = release_gate.evaluate_release_gate(**paths)
     assert first == second
+    assert first["release_gate_schema_version"] == 4
     assert first["ready"]
     assert first["status"] == "ready_for_architecture_release_review"
     assert all(value == "passed" for value in first["checks"].values())
@@ -103,7 +104,7 @@ def test_complete_evidence_yields_review_ready_but_not_scientific_certification(
         slot = {"acceptance": "external_backend_acceptance",
                 "windows": "windows_spawn_and_bmipy", "linux": "linux_spawn_and_bmipy"}[key]
         assert first["evidence"][slot]["sha256"] == sha256_file(value)
-    assert any("not certify" in s for s in first["limitations"])
+    assert any("outside these software verification checks" in s for s in first["limitations"])
 
 
 def test_one_missing_platform_cannot_be_declared_ready(tmp_path):
@@ -197,6 +198,8 @@ def test_import_audit_only_accepts_documented_reference_surface():
 def test_real_external_acceptance_is_bound_to_source_file_hashes(tmp_path, monkeypatch):
     _, selection, _, _ = _fixture(monkeypatch, tmp_path)
     report = accept_backend(selection)
+    assert report["acceptance_schema_version"] == 4
+    assert report["scope"] == "project_annual_bmi_black_box_verification"
     assert report["selection_sha256"] == sha256_file(selection)
     assert report["public_contract_sha256"] == public_contract_sha256()
     assert report["external_factory"] == "reference_backend.annual_linear:make_backend"
@@ -205,7 +208,7 @@ def test_real_external_acceptance_is_bound_to_source_file_hashes(tmp_path, monke
 def test_legacy_evidence_cannot_pass_new_release_gate(tmp_path):
     report = _acceptance()
     report["acceptance_schema_version"] = 1
-    with pytest.raises(ValueError, match="incomplete or incompatible"):
+    with pytest.raises(ValueError, match="Regenerate verification evidence"):
         release_gate.evaluate_release_gate(acceptance=_write(tmp_path, "legacy.json", report))
 
 
@@ -227,14 +230,14 @@ def test_prior_version_evidence_is_rejected_even_with_current_contract(tmp_path)
     report = _acceptance()
     report["acceptance_schema_version"] = 2
     del report["framework_source_sha256"]
-    with pytest.raises(ValueError, match="incomplete or incompatible"):
+    with pytest.raises(ValueError, match="Regenerate verification evidence"):
         release_gate.evaluate_release_gate(acceptance=_write(tmp_path, "old.json", report))
 
 
 def test_framework_identity_ignores_checkout_line_endings_but_not_code_edits(tmp_path, monkeypatch):
-    from basin_bmp_sim.certification import release_evidence
+    from basin_bmp_sim.verification import release_evidence
     package = tmp_path / 'package'
-    module = package / 'certification' / 'release_evidence.py'
+    module = package / 'verification' / 'release_evidence.py'
     module.parent.mkdir(parents=True)
     module.write_bytes(b'x = 1\n')
     monkeypatch.setattr(release_evidence, '__file__', str(module))

@@ -15,7 +15,7 @@ import pytest
 from reference_backend.annual_linear import LinearAnnualBackend, make_backend
 from basin_bmp_sim.execution.backend_selection import run_backend_selection
 from basin_bmp_sim.interfaces.annual_model_contract import AnnualBMPPlacement
-from basin_bmp_sim.certification.acceptance import accept_backend
+from basin_bmp_sim.verification.acceptance import accept_backend
 from basin_bmp_sim.science.model_context import ScenarioModelContext
 from test_phase10_model_neutral_exchange import _domain
 from test_phase9_independent_bmi_initialization import _mocked_config_inputs
@@ -165,7 +165,7 @@ def test_signed_reference_annual_response_is_not_clipped(monkeypatch, tmp_path):
 
 def test_acceptance_cli_writes_an_atomic_machine_readable_report(monkeypatch, tmp_path):
     import sys
-    from basin_bmp_sim.certification.acceptance import main
+    from basin_bmp_sim.verification.acceptance import main
     _, selection, _, _ = _fixture(monkeypatch, tmp_path)
     dest = tmp_path / "reports" / "acceptance.json"
     monkeypatch.setattr(sys, "argv", ["annual_bmi_acceptance", str(selection), str(dest)])

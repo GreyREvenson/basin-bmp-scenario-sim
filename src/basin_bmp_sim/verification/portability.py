@@ -1,8 +1,8 @@
 """Opt-in, process-level portability gate for the *published* annual BMI path.
 
-This is a reproducibility / public-interface acceptance check, not proof of
-scientific validity or third-party CSDMS certification. It uses the normal
-backend-selection APIs and a real ``spawn`` process pool (never threads).
+This checks reproducibility and public-interface behavior using the normal
+backend-selection APIs and a real ``spawn`` process pool. Scientific validity
+and external standards endorsement require separate evidence.
 The user's configuration and output files are not modified.
 """
 from __future__ import annotations
@@ -25,11 +25,9 @@ from basin_bmp_sim.common.paths import replace_with_windows_retry
 from basin_bmp_sim.execution.backend_selection import BackendSelection, EnsemblePlan
 from basin_bmp_sim.execution.ensemble_runner import run_backend_ensemble
 from basin_bmp_sim.interfaces.bmi.public_contract import verify_public_contract
-from basin_bmp_sim.certification.release_evidence import source_identity
+from basin_bmp_sim.verification.release_evidence import source_identity
+from basin_bmp_sim.verification.report_contract import PORTABILITY_REPORT_SCHEMA_VERSION, PORTABILITY_SCOPE
 from basin_bmp_sim.interfaces.component_bootstrap import ComponentStartup
-
-
-PORTABILITY_REPORT_SCHEMA_VERSION = 3
 
 
 def check_official_bmipy() -> dict[str, Any]:
@@ -95,7 +93,7 @@ def _atomic_report(path: Path, report: dict[str, Any]) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def certify_portability(selection_file: str | Path, *, n_scenarios: int = 2,
+def verify_portability(selection_file: str | Path, *, n_scenarios: int = 2,
                         n_jobs: int = 2, require_bmipy: bool = True,
                         additional_files: tuple[str | Path, ...] = ()) -> dict[str, Any]:
     """Compare real serial and spawned-process ensembles and resume by bytes.
@@ -107,14 +105,14 @@ def certify_portability(selection_file: str | Path, *, n_scenarios: int = 2,
     representative configuration first.
     """
     if type(n_scenarios) is not int or n_scenarios < 2:
-        raise ValueError("Portability certification requires at least two scenarios")
+        raise ValueError("Portability verification requires at least two scenarios")
     if type(n_jobs) is not int or not 2 <= n_jobs <= 64:
-        raise ValueError("Portability certification requires 2–64 process workers")
+        raise ValueError("Portability verification requires 2–64 process workers")
     selection_path = Path(selection_file).expanduser().resolve(strict=True)
     selection = BackendSelection.read(selection_path)
     root = ComponentStartup.read(selection.component_manifest)
     if root.replay_file is not None:
-        raise ValueError("Portability certification cannot use a replay startup")
+        raise ValueError("Portability verification cannot use a replay startup")
     verify_public_contract()
     official = check_official_bmipy() if require_bmipy else None
     identity = source_identity(selection_path, selection.component_manifest,
@@ -161,7 +159,7 @@ def certify_portability(selection_file: str | Path, *, n_scenarios: int = 2,
         raise ValueError("Release evidence scientific inputs changed during portability run")
     return {
         "portability_schema_version": PORTABILITY_REPORT_SCHEMA_VERSION,
-        "scope": "project_annual_bmi_serial_parallel_spawn_and_resume_not_csdms_certification",
+        "scope": PORTABILITY_SCOPE,
         "backend": selection.backend,
         "external_factory": selection.external_factory,
         "platform": platform.platform(),
@@ -181,7 +179,7 @@ def certify_portability(selection_file: str | Path, *, n_scenarios: int = 2,
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Certify annual BMI serial/spawn/resume repeatability for a backend selection"
+        description="Verify annual BMI serial/spawn/resume repeatability for a backend selection"
     )
     parser.add_argument("selection_json", type=Path)
     parser.add_argument("report_json", type=Path)
@@ -192,7 +190,7 @@ def main() -> None:
     parser.add_argument("--input-file", action="append", default=[],
                         help="Additional scientific asset (repeatable; selection-relative)")
     args = parser.parse_args()
-    report = certify_portability(
+    report = verify_portability(
         args.selection_json, n_scenarios=args.n_scenarios,
         n_jobs=args.n_jobs, require_bmipy=not args.without_bmipy,
         additional_files=tuple(args.input_file),

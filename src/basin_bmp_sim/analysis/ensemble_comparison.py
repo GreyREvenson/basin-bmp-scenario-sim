@@ -237,7 +237,7 @@ def write_strategy_comparison(comparison_config: str | Path, target_config: str 
     report, records = _load_and_compare(config, targets)
     graphics = []
     if figures:
-        from basin_bmp_sim.reporting.comparison_figures import (
+        from basin_bmp_sim.analysis.reporting.annual_comparison_figures import (
             render_cost_removal_svg, render_attainment_curve_svg,
         )
         graphics = [render_cost_removal_svg(report), render_attainment_curve_svg(report, records)]

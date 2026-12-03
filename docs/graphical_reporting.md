@@ -10,7 +10,17 @@ basin-bmp-report outputs/study
 
 SVGs under `report/figures/` are indexed in `plot_index.json`, which records their meaning, applicable metric/target and source report hash. Set `plots.kinds`, `plots.metric`, and `plots.location` in the study YAML to restrict output. For replotting an existing decision report without reanalysis, see the [advanced plotting command](advanced_commands.md#analysis-and-figures).
 
-For developers, figure rendering is centralized in `src/basin_bmp_sim/reporting/`: `inventory_figures.py` produces the independent study plots, `annual_figures.py` produces native annual plots, and `comparison_figures.py` and `uncertainty_figures.py` render coupled-ensemble comparison and uncertainty graphics. Numerical analysis remains in `analysis/`; the plotting CLI and two primary study commands retain their existing entry points.
+For developers, figure rendering is centralized in
+`src/basin_bmp_sim/analysis/reporting/`: `inventory_figures.py` produces the
+independent study plots; `annual_trajectory_figures.py`,
+`annual_comparison_figures.py` and `annual_uncertainty_figures.py` render native
+annual and coupled-ensemble results. Numerical BMP summaries are in
+`analysis/annual/bmp_summaries.py`; persisted annual trajectory validation and
+I/O are in `outputs/annual_trajectories.py`. The plotting CLI and two primary
+study commands retain their existing entry points. These source moves preserve
+the generated plot names, plot indexes and scientific output formats. See the
+[import migration table](terminology.md#python-import-changes-and-compatibility)
+for custom Python scripts.
 
 | Plot family | Information and requirements |
 |---|---|
@@ -51,7 +61,7 @@ At each budget, the last affordable prefix is selected; this does not skip an un
 
 ## Optional model attribution contract
 
-An evaluator remains a callable `(inventory, rng) -> metric values`. A factory may additionally expose an `evaluate_with_impacts(inventory, rng)` callable attribute. It returns `(metric_values, impacts)`, where `impacts` is an ordered list with one entry per placement:
+An evaluator remains a callable `(inventory, rng) -> metric values` with required `metric_specs` declarations. The returned evaluator may additionally expose an `evaluate_with_impacts(inventory, rng)` callable attribute. It returns `(metric_values, impacts)`, where `impacts` is an ordered list with one entry per placement:
 
 ```python
 {

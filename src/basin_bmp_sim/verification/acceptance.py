@@ -1,8 +1,8 @@
 """Black-box acceptance probes for the project's annual BMI exchange surface.
 
-Only *public BMI methods* are consulted. This is an executable project
-interoperability check, not third-party CSDMS BMI certification, nor a test of
-scientific validity. Never invoke a component's private model context.
+Only *public BMI methods* are consulted. This verifies executable project
+interoperability. Scientific validity and endorsement by an external standards
+body require separate evidence. Never invoke a component's private model context.
 """
 from __future__ import annotations
 
@@ -18,7 +18,8 @@ from basin_bmp_sim.common.paths import replace_with_windows_retry
 from basin_bmp_sim.execution.backend_selection import BackendSelection, build_selected_coupler
 from basin_bmp_sim.execution.bmi_coupling import get_bmi_value, validate_annual_model_bmi
 from basin_bmp_sim.interfaces.bmi.public_contract import verify_component, verify_public_contract
-from basin_bmp_sim.certification.release_evidence import source_identity
+from basin_bmp_sim.verification.release_evidence import source_identity
+from basin_bmp_sim.verification.report_contract import ACCEPTANCE_REPORT_SCHEMA_VERSION, ACCEPTANCE_SCOPE
 
 
 def probe_component(component) -> dict[str, Any]:
@@ -125,8 +126,8 @@ def accept_backend(selection_file: str | Path, *,
                        additional_files=additional_files) != identity:
         raise ValueError("Release evidence scientific inputs changed during acceptance")
     return {
-        "acceptance_schema_version": 3,
-        "scope": "project_annual_bmi_black_box_not_csdms_certification",
+        "acceptance_schema_version": ACCEPTANCE_REPORT_SCHEMA_VERSION,
+        "scope": ACCEPTANCE_SCOPE,
         "backend": selection.backend,
         "external_factory": selection.external_factory,
         "deterministic_repeat": True,

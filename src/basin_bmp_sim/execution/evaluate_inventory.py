@@ -2,10 +2,8 @@
 from __future__ import annotations
 
 import argparse
-from copy import deepcopy
 from dataclasses import asdict
 from hashlib import sha256
-from importlib import import_module
 from pathlib import Path
 import re
 import sys
@@ -27,9 +25,11 @@ from basin_bmp_sim.execution.input_provenance import (
 )
 from basin_bmp_sim.common.validation import fields, integer, text
 from basin_bmp_sim.execution.inventory_artifacts import inventory_source
-from basin_bmp_sim.interfaces.inventory_evaluation import (
-    EVALUATION_SCHEMA_VERSION, EVALUATION_SEED_POLICY, evaluate_inventory,
-    parse_metrics, validate_evaluator_metrics,
+from basin_bmp_sim.contracts.evaluation import (
+    EVALUATION_SCHEMA_VERSION, evaluator_rng_policy, parse_metrics,
+)
+from basin_bmp_sim.execution.evaluation import (
+    EVALUATION_SEED_POLICY, evaluate_inventory, load_evaluator_factory, open_evaluator,
 )
 
 
@@ -96,7 +96,6 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
     asset_snapshot = _snapshot_assets(assets)
     if evaluation_input_paths(config, source.parent) != assets:
         raise ValueError("Scientific input references changed during preparation")
-    module, name = factory_name.split(":")
     factory_source = external_factory_source(factory_name)
     validate_output_paths([out], [factory_source, *(Path(f["path"]) for rows in asset_snapshot.values() for f in rows)])
     software = scientific_software_manifest(factory_name)
@@ -118,47 +117,40 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
     write_json(manifest_path, manifest)
     with (out / "evaluation.yaml").open("xb") as stream:
         stream.write(raw)
-    factory = getattr(import_module(module), name, None)
-    if not callable(factory):
-        raise ValueError(f"Evaluator factory is not callable: {factory_name}")
+    factory = load_evaluator_factory(factory_name)
     results, result_hashes = [], {}
     for o in range(1, parameter_sets + 1):
-        evaluator = factory(deepcopy({**parameters, **draws[o]}), assets.copy())
-        if not callable(evaluator):
-            raise ValueError("Evaluator factory must return a callable")
-        validate_evaluator_metrics(evaluator, metrics)
-        policy = getattr(evaluator, "rng_policy", None)
-        if policy is not None:
-            if not isinstance(policy, str) or not policy:
-                raise ValueError("Evaluator rng_policy must be a nonempty string")
-            if o == 1:
+        with open_evaluator(factory, {**parameters, **draws[o]}, assets, metrics,
+                            attributed_impacts=trajectory_config is not None) as evaluator:
+            policy = evaluator_rng_policy(evaluator)
+            if policy is not None and o == 1:
                 manifest["evaluator_rng_policy"] = policy
-        if manifest.get("evaluator_rng_policy") != policy:
-            raise ValueError("Evaluator RNG policy changed across parameter sets")
-        for i in ids:
-            filename = f"inventory_{i}.json"
-            data = (root / filename).read_bytes()
-            if _digest(data) != hashes[filename]:
-                raise ValueError(f"Inventory changed during evaluation: {filename}")
-            inventory = decode_json(data)
-            if not isinstance(inventory, dict) or inventory.get("realization_id") != i:
-                raise ValueError(f"Inventory realization ID mismatch: {filename}")
-            for r in range(1, replicates + 1):
-                if experiment:
-                    result = evaluate_inventory(inventory, evaluator, metrics, seed,
-                                                seed_override=experiment_evaluation_seed(seed, o, i, r),
-                                                attributed_impacts=trajectory_config is not None)
-                    result.update(parameter_set_id=o, replicate_id=r)
-                    path = out / f"evaluation_{i}_{o}_{r}.json"
-                else:
-                    result = evaluate_inventory(inventory, evaluator, metrics, seed,
-                                                attributed_impacts=trajectory_config is not None)
-                    path = out / f"evaluation_{i}.json"
-                trajectories.update(trajectory_state, trajectory_config, inventory, result, targets)
-                result["inventory_sha256"] = hashes[filename]
-                write_json(path, result)
-                result_hashes[path.name] = _file_content_sha256(path)
-                results.append(result)
+            if manifest.get("evaluator_rng_policy") != policy:
+                raise ValueError("Evaluator RNG policy changed across parameter sets")
+            for i in ids:
+                filename = f"inventory_{i}.json"
+                data = (root / filename).read_bytes()
+                if _digest(data) != hashes[filename]:
+                    raise ValueError(f"Inventory changed during evaluation: {filename}")
+                inventory = decode_json(data)
+                if not isinstance(inventory, dict) or inventory.get("realization_id") != i:
+                    raise ValueError(f"Inventory realization ID mismatch: {filename}")
+                for r in range(1, replicates + 1):
+                    if experiment:
+                        result = evaluate_inventory(inventory, evaluator, metrics, seed,
+                                                    seed_override=experiment_evaluation_seed(seed, o, i, r),
+                                                    attributed_impacts=trajectory_config is not None)
+                        result.update(parameter_set_id=o, replicate_id=r)
+                        path = out / f"evaluation_{i}_{o}_{r}.json"
+                    else:
+                        result = evaluate_inventory(inventory, evaluator, metrics, seed,
+                                                    attributed_impacts=trajectory_config is not None)
+                        path = out / f"evaluation_{i}.json"
+                    trajectories.update(trajectory_state, trajectory_config, inventory, result, targets)
+                    result["inventory_sha256"] = hashes[filename]
+                    write_json(path, result)
+                    result_hashes[path.name] = _file_content_sha256(path)
+                    results.append(result)
     if experiment:
         summary = summarize_experiment(results, metrics, ids, parameter_sets, replicates, targets)
     else:

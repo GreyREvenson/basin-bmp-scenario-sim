@@ -20,7 +20,7 @@ from basin_bmp_sim.domain.constants import (
     YAXIS_TOTAL,
 )
 from basin_bmp_sim.implementation.costs import _get_bmp_cost, _select_cost_rate_median
-from basin_bmp_sim.reporting.annual_figures import _build_line_segments, make_summary_plots
+from basin_bmp_sim.analysis.reporting.annual_trajectory_figures import _build_line_segments, make_summary_plots
 
 
 class DummyLogger:

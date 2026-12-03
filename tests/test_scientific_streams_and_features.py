@@ -7,7 +7,7 @@ import pytest
 
 from basin_bmp_sim.analysis.inventory_decisions import implementation_summary
 from basin_bmp_sim.domain.inventory import validate_inventory
-from basin_bmp_sim.interfaces import annual_inventory_evaluator as adapter
+from basin_bmp_sim.science.annual import evaluator as adapter
 from basin_bmp_sim.implementation.strategy import ImplementationStrategy
 from basin_bmp_sim.science.random_streams import scientific_stream, animal_rows
 from test_annual_inventory_evaluator import _inventory

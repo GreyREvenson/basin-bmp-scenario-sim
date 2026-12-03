@@ -12,9 +12,10 @@ from basin_bmp_sim.execution import stream_inventory as runner
 from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
-from basin_bmp_sim.reporting.inventory_figures import plot_report
-from basin_bmp_sim.interfaces.inventory_evaluation import evaluate_inventory, parse_metrics, validate_impacts, MetricSpec
-from basin_bmp_sim.interfaces.annual_inventory_evaluator import evaluate_annual_inventory
+from basin_bmp_sim.analysis.reporting.inventory_figures import plot_report
+from basin_bmp_sim.contracts.evaluation import parse_metrics, validate_impacts, MetricSpec
+from basin_bmp_sim.execution.evaluation import evaluate_inventory
+from basin_bmp_sim.science.annual.evaluator import evaluate_annual_inventory
 from basin_bmp_sim.implementation.strategy import ImplementationStrategy
 from reference_backend.inventory_demo import create_evaluator
 from test_inventory_evaluation import config, strategy
@@ -41,8 +42,11 @@ def test_optional_attribution_and_reconciliation():
     bad[0]['placement_id'] += 1
     with pytest.raises(ValueError, match='order'):
         validate_impacts(bad, inventory, metrics, row['values'])
+    def without_impacts(i, rng):
+        return model(i, rng)
+    without_impacts.metric_specs = model.metric_specs
     with pytest.raises(ValueError, match='does not support'):
-        evaluate_inventory(inventory, lambda i,r: model(i,r), metrics, 42, attributed_impacts=True)
+        evaluate_inventory(inventory, without_impacts, metrics, 42, attributed_impacts=True)
 
 
 @pytest.mark.parametrize('case', ['mixed_budget', 'statistical_multi'])
@@ -56,6 +60,7 @@ def test_native_annual_attribution(case, tmp_path):
         return evaluate_annual_inventory(cfg, shared, i, rng, logging.getLogger(__name__), attributed_impacts=True)
     evaluate.evaluate_with_impacts = attributed
     metrics = tuple(MetricSpec(f'{p}_export', 'kg/yr', 'outlet', ('O1',), 'annual', True) for p in shared['pollutants'])
+    evaluate.metric_specs = metrics
     row = evaluate_inventory(inv, evaluate, metrics, 7, attributed_impacts=True)
     assert len(row['bmp_impacts']) == inv['bmp_count']
     assert row['values'] == evaluate_inventory(inv, evaluate, metrics, 7)['values']
@@ -74,6 +79,7 @@ def test_native_afo_attribution(mode, tmp_path):
     def attributed(i,rng):
         return evaluate_annual_inventory(cfg, shared, i, rng, logging.getLogger(__name__), feedlot_practice_codes=[340], attributed_impacts=True)
     model.evaluate_with_impacts = attributed
+    model.metric_specs = metrics
     row = evaluate_inventory(inv, model, metrics, 42, attributed_impacts=True)
     assert row['values'] == evaluate_inventory(inv, model, metrics, 42)['values']
     if mode == 'statistical':

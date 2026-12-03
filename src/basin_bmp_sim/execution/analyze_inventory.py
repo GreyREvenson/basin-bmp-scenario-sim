@@ -21,7 +21,8 @@ from basin_bmp_sim.common.paths import validate_output_paths
 from basin_bmp_sim.common.validation import fields, finite, integer, list_value, text
 from basin_bmp_sim.domain.inventory import validate_inventory
 from basin_bmp_sim.execution.inventory_artifacts import inventory_source
-from basin_bmp_sim.interfaces.inventory_evaluation import validate_impacts, parse_metrics, evaluation_seed, EVALUATION_SEED_POLICY
+from basin_bmp_sim.contracts.evaluation import validate_impacts, parse_metrics
+from basin_bmp_sim.execution.evaluation import evaluation_seed, EVALUATION_SEED_POLICY
 from basin_bmp_sim.interfaces.uncertainty import parse_experiment, experiment_evaluation_seed, EXPERIMENT_SEED_POLICY
 
 

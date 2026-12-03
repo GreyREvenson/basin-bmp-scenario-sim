@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from basin_bmp_sim.reporting.inventory_figures import KINDS, plot_report
+from basin_bmp_sim.analysis.reporting.inventory_figures import KINDS, plot_report
 
 
 def main(argv=None):

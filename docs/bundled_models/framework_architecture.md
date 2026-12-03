@@ -37,9 +37,11 @@ routes represent annual scenarios rather than a continuous time series.
 | `science/` | Deterministic input preparation, annual scientific state, model formulations, AFOs, routing and accounting |
 | `interfaces/` | BMI adapters, numerical exchange, startup manifests, lifecycle, model-neutral backend contracts |
 | `execution/` | CLI, Monte Carlo and BMI orchestration, ensemble execution, checkpointing, output safety and provenance |
-| `reporting/` | Native output collection and all figure rendering; numerical analysis remains in `analysis/` |
+| `analysis/reporting/` | All figure renderers, including annual trajectory, comparison and uncertainty graphics |
 | `analysis/` | Decision support and post-processing of completed model-neutral ensembles |
-| `certification/` | Contract acceptance, portability and release evidence checks |
+| `analysis/annual/bmp_summaries.py` | Numerical per-practice and pollutant summaries of native annual results |
+| `outputs/annual_trajectories.py` | Validation, collection, reading and writing of persisted annual trajectories |
+| `verification/` | Contract acceptance, portability and release-evidence checks |
 
 `src/reference_backend/` is an independent reference backend for exercising
 interoperability; it is not a replacement scientific formulation or evidence
@@ -50,6 +52,14 @@ share `science/formulations/`. Statistical and PLET/RUSLE baseline construction
 live in `statistical.py` and `plet_rusle.py`; `annual_realization.py` coordinates
 the selected methods. Reusable process calculations remain in the other
 scientific packages.
+
+The reporting and verification source moves preserve scientific calculations
+and completed-run output formats. Verification reports now use schema version
+4 with scope names identifying their annual BMI checks. Older release evidence
+must be regenerated for the current source; it is not evidence that the
+planned direct-call replacement has been verified. See
+[release verification](release_verification.md) and the
+[import migration table](../terminology.md#python-import-changes-and-compatibility).
 
 ## Saved records and replay
 

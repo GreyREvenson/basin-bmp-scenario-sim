@@ -11,7 +11,22 @@ The same approach may apply to other environmental management problems when indi
 
 ## Model formulations and parameterizations
 
-A model formulation is a particular mathematical representation of the environmental processes (e.g., the statistical and PLET/RUSLE water-quality formulations). A parameterization supplies that formulation with scientific coefficients, distributions and input datasets. A scientific realization is one execution of the selected formulation and parameterization under specified or sampled conditions. Comparing compatible formulations investigates structural uncertainty; perturbing coefficients within one formulation investigates parameter uncertainty. Neither is the same as variability in physical BMP implementation. See [study configuration](study_execution.md#configuration-roles-and-terminology) for the input files that express these distinctions.
+A model formulation specifies the scientific equations, process representations
+and assumptions used to calculate environmental predictions, such as the
+statistical and PLET/RUSLE water-quality formulations. Its model structure
+describes the represented processes, states, pathways and connections; structure
+and formulation overlap in common scientific usage. A parameterization assigns
+parameter values, distributions, dependencies and spatial variation. Forcing,
+domain attributes, initial conditions and physical inventories are separate
+input roles.
+
+A parameter realization is one sampled parameter set. A scientific evaluation
+executes the selected formulation for an inventory under that parameter set and
+specified or sampled environmental conditions. Comparing compatible
+formulations investigates structural uncertainty; perturbing coefficients
+within one formulation investigates parameter uncertainty. Neither is the same
+as variability in physical BMP implementation. See the [terminology reference](terminology.md#structure-formulation-and-parameterization)
+and [study configuration](study_execution.md#configuration-roles-and-terminology).
 
 ## The experimental unit
 

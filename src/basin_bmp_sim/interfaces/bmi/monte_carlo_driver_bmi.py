@@ -116,7 +116,7 @@ class MonteCarloDriverBmi(BmiArrayComponent):
 
     def finalize(self) -> None:
         if self._initialized and self._results:
-            from basin_bmp_sim.reporting.trajectory_output_manager import collect_and_write_trajectories
+            from basin_bmp_sim.outputs.annual_trajectories import collect_and_write_trajectories
             from basin_bmp_sim.common.io import _write_parquet_atomic
             collect_and_write_trajectories(
                 self._results, self._outputs_dir, self._model.logger,
