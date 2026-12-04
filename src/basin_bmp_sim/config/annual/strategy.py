@@ -1,14 +1,15 @@
-"""Load physical practice selection probabilities and costs for native annual runs."""
+"""Load parcel and practice selection weights and costs for native annual runs."""
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
 
 import numpy as np
 import pandas as pd
 
-from basin_bmp_sim.common.columns import COL_CPS, COL_PROBABILITY
+from basin_bmp_sim.common.columns import COL_CPS, COL_PID, COL_PROBABILITY
 from basin_bmp_sim.common.io import read_csv_table
+from basin_bmp_sim.common.parameter_bounds import NONNEGATIVE_DOMAIN
 from basin_bmp_sim.common.utils import ci_get, normalize_columns
 from basin_bmp_sim.config.keys import CFG_BMP_COST
 from basin_bmp_sim.config.validation.selection import validate_bmp_selection_table
@@ -91,3 +92,69 @@ def _load_bmp_cost(cfg: Dict[str, Any], cps: List[int], logger: Any) -> Optional
     if path is None:
         return None
     return load_cost_table(path, cps, logger)
+
+
+def _load_parcel_selection(
+    cfg: Dict[str, Any], parcels: pd.DataFrame, logger: Any,
+    *, input_tables: Optional[Mapping[str, pd.DataFrame]] = None,
+) -> pd.DataFrame:
+    """Load optional parcel selection weights from ``input_selection_weight``.
+
+    A row with ``pid IS NULL`` supplies the default weight; exact integer PID
+    rows override it.
+    """
+    from basin_bmp_sim.config.annual.geopackage_schema import GPKG_INPUT_SELECTION_WEIGHT
+    from basin_bmp_sim.config.annual.tables import _load_fixed_numeric_variable_table
+
+    if parcels.empty:
+        raise ValueError("No parcels available for selection")
+    table = _load_fixed_numeric_variable_table(
+        cfg, GPKG_INPUT_SELECTION_WEIGHT, [COL_PID], logger,
+        required=False, domain=NONNEGATIVE_DOMAIN,
+        input_tables=input_tables,
+    )
+    parcel_ids = [int(pid) for pid in parcels[COL_PID].tolist()]
+    if table is None or table.empty:
+        return pd.DataFrame({
+            COL_PID: parcel_ids,
+            COL_PROBABILITY: np.full(len(parcels), 1.0 / len(parcels)),
+        })
+    table = table.copy()
+    default_rows = table[table[COL_PID].isna()]
+    if len(default_rows) > 1:
+        raise ValueError(
+            f"{GPKG_INPUT_SELECTION_WEIGHT} may contain at most one NULL-pid default row"
+        )
+    default_value = None if default_rows.empty else float(default_rows.iloc[0]["value"])
+    exact = {
+        int(row[COL_PID]): float(row["value"])
+        for _, row in table[table[COL_PID].notna()].iterrows()
+    }
+    unknown = sorted(set(exact) - set(parcel_ids))
+    if unknown:
+        raise ValueError(
+            f"{GPKG_INPUT_SELECTION_WEIGHT} references parcel IDs not found after clipping: {unknown[:10]}"
+        )
+    weights = []
+    for pid in parcel_ids:
+        if pid in exact:
+            weights.append(exact[pid])
+        elif default_value is not None:
+            weights.append(default_value)
+        else:
+            raise ValueError(
+                f"{GPKG_INPUT_SELECTION_WEIGHT} has no value for pid={pid}; "
+                "supply the parcel explicitly or add one row with pid=NULL"
+            )
+    weights_arr = np.asarray(weights, dtype=float)
+    if ((~np.isfinite(weights_arr)) | (weights_arr < 0.0)).any():
+        raise ValueError(
+            f"{GPKG_INPUT_SELECTION_WEIGHT} values must be finite and >= 0"
+        )
+    total = float(weights_arr.sum())
+    if total <= 0.0:
+        raise ValueError(f"{GPKG_INPUT_SELECTION_WEIGHT} values sum to zero or negative")
+    return pd.DataFrame({
+        COL_PID: parcel_ids,
+        COL_PROBABILITY: weights_arr / total,
+    })

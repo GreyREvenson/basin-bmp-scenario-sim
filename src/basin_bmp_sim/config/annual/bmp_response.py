@@ -8,13 +8,12 @@ import pandas as pd
 from basin_bmp_sim.common.columns import COL_CPS, COL_PATHWAY, COL_POLLUTANT, COL_UNIT
 from basin_bmp_sim.common.utils import ci_get, concat_input_rows
 from basin_bmp_sim.config.keys import CFG_BMP_EFFICIENCY
-from basin_bmp_sim.config.table_sources import (
+from basin_bmp_sim.config.annual.tables import (
     _merge_csvs,
-    _normalize_cps_column,
     _normalize_pathway_column,
     _normalize_pollutant_column,
 )
-from basin_bmp_sim.domain.statistics_validation import validate_stats_rows, validate_unique_rows
+from basin_bmp_sim.domain.statistics_validation import normalize_cps_column, validate_stats_rows, validate_unique_rows
 from basin_bmp_sim.science.formulations.plet_rusle.parameters import PLET_PATHWAY_VALUES
 
 
@@ -193,7 +192,7 @@ def _load_bmp_efficiency(
         If no BMP-efficiency records remain for the configured CPS codes and pollutants.
     """
     df = _merge_csvs(ci_get(cfg, CFG_BMP_EFFICIENCY), [COL_CPS, COL_POLLUTANT], CFG_BMP_EFFICIENCY, logger)
-    df = _normalize_cps_column(df, CFG_BMP_EFFICIENCY)
+    df = normalize_cps_column(df, CFG_BMP_EFFICIENCY)
     df = _normalize_pollutant_column(df, COL_POLLUTANT, CFG_BMP_EFFICIENCY, logger)
     df = _normalize_pathway_column(df, CFG_BMP_EFFICIENCY, logger)
     df = df[df[COL_CPS].isin(cps) & df[COL_POLLUTANT].isin(pollutants)].copy()

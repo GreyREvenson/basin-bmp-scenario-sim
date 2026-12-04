@@ -195,7 +195,7 @@ def test_rusle_rejects_negative_factor_instead_of_clipping():
 
 
 def test_delivery_ratio_nan_is_rejected():
-    from basin_bmp_sim.config.spatial_loading import _complete_delivery_ratio_defaults
+    from basin_bmp_sim.config.annual.delivery import _complete_delivery_ratio_defaults
 
     table = pd.DataFrame(
         [{

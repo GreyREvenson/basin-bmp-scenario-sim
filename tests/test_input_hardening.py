@@ -1,7 +1,6 @@
 from __future__ import annotations
+from basin_bmp_sim.config.annual import spatial
 from basin_bmp_sim.config.settings import normalize_config
-from basin_bmp_sim.config import spatial_loading
-from basin_bmp_sim.config import table_sources
 
 import sqlite3
 from pathlib import Path
@@ -11,9 +10,10 @@ import pandas as pd
 import pytest
 from shapely.geometry import Point, box
 
-import basin_bmp_sim.config.table_sources as input_tables
+import basin_bmp_sim.config.annual.tables as input_tables
 from basin_bmp_sim.common.landscape_geometry import ensure_metric_crs, reproject_geometry
-from basin_bmp_sim.config.table_sources import _merge_csvs, _normalize_integer_identifier_value, _validate_input_package_schema
+from basin_bmp_sim.config.annual.tables import _merge_csvs, _normalize_integer_identifier_value
+from basin_bmp_sim.config.annual.geopackage_schema import _validate_input_package_schema
 from basin_bmp_sim.config.annual.inputs import _load_cps
 from basin_bmp_sim.config.annual.plet_rusle import _load_plet_hydrology_lookup
 from basin_bmp_sim.science.formulations.plet_rusle.parameters import _plet_parameter_defaults
@@ -108,6 +108,30 @@ def test_unknown_input_table_is_rejected_with_suggestion(tmp_path: Path) -> None
         )
 
 
+@pytest.mark.parametrize("version", [3.5, float("inf"), "3.0000000000000001"])
+def test_input_schema_rejects_nonintegral_or_infinite_version(tmp_path, version):
+    path = tmp_path / "parcels.gpkg"
+    _write_synthetic_schema_v3_package(path)
+    _write_table(path, "model_input_schema", pd.DataFrame({"schema_version": [version]}))
+
+    with pytest.raises(ValueError, match="schema_version=3"):
+        _validate_input_package_schema(
+            {"parcels": str(path)}, "statistical", Logger(),
+            input_tables={"input_pollutant_load_rate": pd.DataFrame()},
+        )
+
+
+def test_input_schema_accepts_exact_numeric_text_version(tmp_path):
+    path = tmp_path / "parcels.gpkg"
+    _write_synthetic_schema_v3_package(path)
+    _write_table(path, "model_input_schema", pd.DataFrame({"schema_version": ["3.0"]}))
+
+    _validate_input_package_schema(
+        {"parcels": str(path)}, "statistical", Logger(),
+        input_tables={"input_pollutant_load_rate": pd.DataFrame()},
+    )
+
+
 def test_missing_geopackage_table_has_specific_exception(tmp_path: Path) -> None:
     package = tmp_path / "parcels.gpkg"
     _write_table(package, "present", pd.DataFrame([{"x": 1}]))
@@ -152,7 +176,7 @@ def test_clipped_structural_relationships_are_filtered_but_true_unknown_ids_erro
             {"pid": "P3", "pid_down": "P2"},  # P3 exists in source but is outside domain.
         ]
     )
-    result = spatial_loading._build_parcel_down_map(
+    result = spatial._build_parcel_down_map(
         rows,
         ["P1", "P2"],
         source_parcel_ids=["P1", "P2", "P3"],
@@ -162,7 +186,7 @@ def test_clipped_structural_relationships_are_filtered_but_true_unknown_ids_erro
 
     bad = pd.DataFrame([{"pid": "P2", "pid_down": "TYPO"}])
     with pytest.raises(ValueError, match="source parcels"):
-        spatial_loading._build_parcel_down_map(
+        spatial._build_parcel_down_map(
             bad,
             ["P1", "P2"],
             source_parcel_ids=["P1", "P2", "P3"],
@@ -237,8 +261,8 @@ def test_load_parcels_recovers_pid_when_reader_hides_feature_id(
         # when the GeoPackage INTEGER PRIMARY KEY is used as the feature ID.
         return gpd.read_file(path, layer=layer)
 
-    monkeypatch.setattr(spatial_loading, "read_geodataframe", read_without_feature_id)
-    parcels = spatial_loading._load_parcels({"parcels": str(package)}, domain, Logger())
+    monkeypatch.setattr(spatial, "read_geodataframe", read_without_feature_id)
+    parcels = spatial._load_parcels({"parcels": str(package)}, domain, Logger())
 
     assert parcels["pid"].dtype.kind in "iu"
     assert parcels["pid"].is_unique
@@ -250,7 +274,7 @@ def test_gpkg_reader_accepts_declared_null_defaults(monkeypatch, tmp_path) -> No
     from types import SimpleNamespace
 
     fake_spec = SimpleNamespace(default_row_allowed=True, key_columns=("pid",))
-    monkeypatch.setitem(table_sources.INPUT_VARIABLE_SPECS, "input_fake", fake_spec)
+    monkeypatch.setitem(input_tables.INPUT_VARIABLE_SPECS, "input_fake", fake_spec)
     monkeypatch.setattr(
         input_tables,
         "read_geopackage_table",
@@ -259,7 +283,7 @@ def test_gpkg_reader_accepts_declared_null_defaults(monkeypatch, tmp_path) -> No
     package = tmp_path / "inputs.gpkg"
     package.touch()
 
-    result = table_sources._read_gpkg_input_table(
+    result = input_tables._read_gpkg_input_table(
         package, "input_fake", ["pid"], "input_fake", Logger()
     )
     assert pd.isna(result.loc[0, "pid"])

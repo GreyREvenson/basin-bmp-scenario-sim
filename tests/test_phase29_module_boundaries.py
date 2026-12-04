@@ -15,7 +15,7 @@ _PACKAGE = Path(__file__).resolve().parents[1] / "src" / "basin_bmp_sim"
 def test_removed_monoliths_have_no_compatibility_stubs() -> None:
     for filename in (
         "validation.py", "loading.py", "plet_loading.py", "plet_tables.py",
-        "bmp_loading.py", "statistical_loading.py",
+        "bmp_loading.py", "statistical_loading.py", "spatial_loading.py", "table_sources.py", "scopes.py",
     ):
         assert not (_PACKAGE / "config" / filename).exists(), filename
     assert not (_PACKAGE / "science" / "plet_rusle.py").exists()
@@ -46,7 +46,7 @@ def test_removed_monoliths_have_no_compatibility_stubs() -> None:
         "config.validation.plet",
         "config.validation.selection",
         "config.validation.statistical",
-        "config.table_sources",
+        "config.annual.tables", "config.annual.scopes",
         "config.annual.plet_rusle",
         "config.strategy",
         "config.parcel_source",

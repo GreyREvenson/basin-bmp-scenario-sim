@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from functools import cache
 from pathlib import Path
 from typing import Any, Dict, List
 import numpy as np
 from basin_bmp_sim.science.formulations.plet_rusle.parameters import PLET_PATHWAY_VALUES
-from basin_bmp_sim.common.columns import COL_MEAN, COL_OID, COL_PID, COL_TARGET, COL_PATHWAY
+from basin_bmp_sim.common.columns import COL_OID, COL_PID, COL_PATHWAY
 from basin_bmp_sim.config.keys import (
     CFG_BMP_EFFICIENCY,
     CFG_BMP_SEL,
@@ -24,24 +25,22 @@ from basin_bmp_sim.config.keys import (
     LOAD_GROUNDWATER_LOADS,
     LOAD_TREAT_GROUNDWATER_WITH_BMPS,
 )
-from basin_bmp_sim.config.annual.geopackage_schema import GPKG_PARCEL_OUTLETS_TABLE
+from basin_bmp_sim.config.annual.geopackage_schema import _validate_input_package_schema
 from basin_bmp_sim.common.utils import ci_get
 from basin_bmp_sim.science.pollutants import normalize_pollutant_label
 from basin_bmp_sim.common.logging import log_scope
-from basin_bmp_sim.domain.statistics_validation import validate_unique_rows
 from basin_bmp_sim.config.validation.configuration import validate_config
 from basin_bmp_sim.config.validation.statistical import (
     validate_statistical_efficiency_coverage,
     validate_statistical_load_rates,
 )
 from basin_bmp_sim.config.settings import normalize_config, scientific_config
-from basin_bmp_sim.config.table_sources import (
+from basin_bmp_sim.config.annual.tables import (
     _validate_explicit_references,
-    _validate_input_package_schema,
     _read_gpkg_input_table,
 )
-from basin_bmp_sim.config import spatial_loading
-from basin_bmp_sim.config.annual import bmp_response, plet_rusle, statistical, strategy
+from basin_bmp_sim.config.annual import bmp_response, delivery, plet_rusle, spatial, statistical, strategy
+from basin_bmp_sim.config.annual.scopes import load_scoped_input_tables
 
 
 def _load_pollutants(cfg: Dict[str, Any]) -> List[str]:
@@ -121,49 +120,36 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any, *, include_strategy:
     validate_config(cfg)
     logger.info("Loading and validating input datasets")
     with log_scope(logger=logger):
-        domain = spatial_loading._load_domain(cfg, logger)
-        parcels = spatial_loading._load_parcels(cfg, domain, logger)
-        from basin_bmp_sim.config.scopes import load_scoped_input_tables
-        input_tables = load_scoped_input_tables(cfg, parcels, logger, _read_gpkg_input_table,
-                                                include_strategy=include_strategy)
+        domain = spatial._load_domain(cfg, logger)
+        parcels = spatial._load_parcels(cfg, domain, logger)
+
+        # Wildcard delivery inputs and network validation use the same source edges.
+        @cache
+        def read_parcel_outlets():
+            return spatial._load_parcel_outlets(cfg, logger)
+
+        input_tables = load_scoped_input_tables(
+            cfg, parcels, logger, _read_gpkg_input_table,
+            include_strategy=include_strategy, read_parcel_outlets=read_parcel_outlets,
+        )
         input_kwargs = {"input_tables": input_tables} if input_tables is not None else {}
 
-        up = spatial_loading._load_parcel_graph(cfg, logger)
-        out = spatial_loading._load_parcel_outlets(cfg, logger)
-        sel = (spatial_loading._load_parcel_selection(cfg, parcels, logger, **input_kwargs)
+        up = spatial._load_parcel_graph(cfg, logger)
+        parcel_outlets = read_parcel_outlets()
+        sel = (strategy._load_parcel_selection(cfg, parcels, logger, **input_kwargs)
                if include_strategy else None)
 
         parcel_ids = [int(pid) for pid in parcels[COL_PID].tolist()]
         source_parcel_ids = [
             int(pid) for pid in parcels.attrs.get("source_pid_universe", parcel_ids)
         ]
-        parcel_down_map = spatial_loading._build_parcel_down_map(
+        parcel_down_map = spatial._build_parcel_down_map(
             up, parcel_ids, source_parcel_ids=source_parcel_ids, logger=logger
         )
 
-        out = out.copy()
-        out[COL_PID] = out[COL_PID].astype("int64")
-        out[COL_OID] = out[COL_OID].astype(str).str.strip()
-        validate_unique_rows(out, [COL_PID, COL_OID], GPKG_PARCEL_OUTLETS_TABLE)
-        unknown_out_pids = sorted(set(out[COL_PID]) - set(source_parcel_ids))
-        if unknown_out_pids:
-            raise ValueError(
-                "parcel_outlets references parcel IDs not found in the source parcels layer: "
-                f"{unknown_out_pids[:10]}"
-            )
-        clipped_out_rows = ~out[COL_PID].isin(parcel_ids)
-        if clipped_out_rows.any():
-            logger.verbose(
-                f"Filtered {int(clipped_out_rows.sum())} parcel_outlets relationship(s) for parcels outside the modeled domain"
-            )
-            out = out.loc[~clipped_out_rows].copy()
-        parcel_out_map: Dict[str, List[str]] = {str(pid): [] for pid in parcel_ids}
-        for row in out.itertuples(index=False):
-            pid = str(int(getattr(row, COL_PID)))
-            oid = str(getattr(row, COL_OID))
-            parcel_out_map[pid].append(oid)
-
-        spatial_loading._validate_parcel_outlet_topology(parcel_down_map, parcel_out_map)
+        parcel_out_map = spatial.build_parcel_outlet_map(
+            parcel_outlets, parcel_ids, source_parcel_ids, parcel_down_map, logger,
+        )
 
         pollutants = _load_pollutants(cfg)
         cps = _load_cps(cfg)
@@ -188,8 +174,7 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any, *, include_strategy:
             )
         _validate_input_package_schema(cfg, load_mode, logger, include_strategy=include_strategy, **input_kwargs)
 
-
-        outlet_loc = spatial_loading._load_outlet_loc(cfg, domain, logger)
+        outlet_loc = spatial._load_outlet_loc(cfg, domain, logger)
         valid_oids = set(outlet_loc[COL_OID].astype(str))
         referenced_oids = {oid for values in parcel_out_map.values() for oid in values}
         unknown_oids = sorted(referenced_oids - valid_oids)
@@ -198,10 +183,7 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any, *, include_strategy:
                 "parcel_outlets references outlet IDs not found in outlets layer: "
                 f"{unknown_oids[:10]}"
             )
-        outlet_target = (spatial_loading._load_optional_outlet_stats(cfg, COL_TARGET, logger)
-                         if include_strategy else None)
-        outlet_mean = (spatial_loading._load_optional_outlet_stats(cfg, COL_MEAN, logger)
-                       if include_strategy else None)
+        outlet_target, outlet_mean = delivery.load_outlet_statistics(cfg, logger) if include_strategy else (None, None)
         for label, table in (("outlet_stats.target", outlet_target), ("outlet_stats.mean", outlet_mean)):
             if table is not None:
                 _validate_explicit_references(
@@ -329,8 +311,10 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any, *, include_strategy:
         elif ci_get(cfg, "feedlot_bmp_cps") or ci_get(cfg, "manure_loading"):
             raise ValueError("feedlot_bmp_cps and manure_loading require animal_operations")
 
-        delivery_ratios = spatial_loading._load_delivery_ratios(cfg, logger, **input_kwargs)
-        delivery_ratios = spatial_loading._complete_delivery_ratio_defaults(delivery_ratios, parcel_out_map)
+        delivery_ratios = delivery._load_delivery_ratios(
+            cfg, logger, parcel_outlets=parcel_outlets, **input_kwargs,
+        )
+        delivery_ratios = delivery._complete_delivery_ratio_defaults(delivery_ratios, parcel_out_map)
 
         avg_area_ha = float(parcels["area_ha"].mean())
         avg_perim_m = float(parcels["perim_m"].mean())

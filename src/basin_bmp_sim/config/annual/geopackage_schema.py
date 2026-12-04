@@ -1,4 +1,4 @@
-"""Declarative schema for consolidated model input GeoPackages.
+"""Schema declarations and structural validation for annual input GeoPackages.
 
 The registry in this module is the single source of truth for user-facing
 ``input_*`` tables. Its keys describe parcel inputs; HUC tables substitute
@@ -14,6 +14,14 @@ spread across several modules.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+import difflib
+from numbers import Real
+from pathlib import Path
+from typing import Any, Dict, Mapping, Optional
+
+from basin_bmp_sim.common.columns import COL_PID, COL_PID_DOWN
+from basin_bmp_sim.config.keys import CFG_PARCELS
 
 from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
     PLET_CLASSIFICATION_PARAMETERS,
@@ -187,3 +195,102 @@ def required_input_tables(mode: str) -> frozenset[str]:
         for spec in INPUT_VARIABLE_SPECS.values()
         if normalized in spec.required_modes
     )
+
+
+def _matches_schema_version(value: Any) -> bool:
+    """Compare SQLite number or numeric text metadata to the declared version."""
+    if isinstance(value, str):
+        text = value.strip()
+        if not text.isascii() or "_" in text:
+            return False
+        try:
+            version = Decimal(text)
+        except InvalidOperation:
+            return False
+        return version.is_finite() and version == INPUT_SCHEMA_VERSION
+    return isinstance(value, Real) and value == INPUT_SCHEMA_VERSION
+
+
+def _validate_input_package_schema(
+    cfg: Dict[str, Any], load_mode: str, logger: Any,
+    *, input_tables: Optional[Mapping[str, Any]] = None,
+    include_strategy: bool = True,
+) -> None:
+    """Reject unknown input tables and require mode-specific tables."""
+    # Keep the declarative table registry usable without importing its I/O stack.
+    from basin_bmp_sim.common.io import (
+        list_geopackage_tables, read_geopackage_table, read_geopackage_table_info,
+    )
+    from basin_bmp_sim.common.utils import ci_get, normalize_columns
+    from basin_bmp_sim.domain.statistics_validation import require_columns
+
+    raw_package = ci_get(cfg, CFG_PARCELS)
+    # The spatial parcel loader owns path existence/requiredness. Keeping this
+    # helper focused on schema discovery also makes it easy to unit-test loader
+    # stages independently with mocked spatial inputs.
+    if raw_package is None:
+        return
+    package = Path(raw_package)
+    if not package.exists():
+        return
+    table_names = set(list_geopackage_tables(package))
+    supplied_input_tables = {name for name in table_names if name.startswith("input_")}
+    unknown = sorted(supplied_input_tables - set(KNOWN_INPUT_TABLES))
+    if unknown:
+        details = []
+        known = sorted(KNOWN_INPUT_TABLES)
+        for name in unknown:
+            match = difflib.get_close_matches(name, known, n=1, cutoff=0.65)
+            details.append(f"{name!r}" + (f" (did you mean {match[0]!r}?)" if match else ""))
+        raise ValueError("Unknown input_* table(s) in parcels GeoPackage: " + ", ".join(details))
+
+    available = table_names | set(input_tables or {})
+    missing = sorted(set(required_input_tables(load_mode)) - available)
+    if missing:
+        raise ValueError(
+            f"load_generation.mode={load_mode!r} requires input table(s) missing from parcels/HUC/domain GeoPackages: {missing}"
+        )
+
+    if INPUT_SCHEMA_TABLE in table_names:
+        schema = read_geopackage_table(package, INPUT_SCHEMA_TABLE)
+        schema = normalize_columns(schema)
+        require_columns(schema, ["schema_version"], INPUT_SCHEMA_TABLE, logger)
+        if len(schema) != 1 or not _matches_schema_version(schema["schema_version"].iloc[0]):
+            raise ValueError(
+                f"{INPUT_SCHEMA_TABLE} must contain exactly one row with schema_version={INPUT_SCHEMA_VERSION}"
+            )
+
+        parcel_info = read_geopackage_table_info(package, GPKG_PARCELS_LAYER)
+        parcel_columns = {row["name"].lower(): row for row in parcel_info}
+        pid_meta = parcel_columns.get(COL_PID)
+        if (
+            pid_meta is None
+            or "INT" not in pid_meta["type"].upper()
+            or int(pid_meta["pk"]) != 1
+            or "fid" in parcel_columns
+        ):
+            raise ValueError(
+                "GeoPackage schema v3 requires parcels.pid to be the INTEGER PRIMARY KEY "
+                "and does not use a separate fid column"
+            )
+
+        editable_tables = (set(KNOWN_INPUT_TABLES) | {GPKG_PARCEL_DOWN_TABLE, GPKG_PARCEL_OUTLETS_TABLE, GPKG_PARCEL_HUC12_TABLE, "parcel_huc"}) & table_names
+        if not include_strategy:
+            editable_tables.discard("input_selection_weight")
+        for table_name in sorted(editable_tables):
+            info = read_geopackage_table_info(package, table_name)
+            metadata = {row["name"].lower(): row for row in info}
+            if not any(int(row["pk"]) > 0 for row in info):
+                raise ValueError(
+                    f"GeoPackage schema v3 requires {table_name!r} to have an integer primary-key row ID so it is editable in QGIS"
+                )
+            for pid_column in (COL_PID, COL_PID_DOWN):
+                if pid_column in metadata and "INT" not in metadata[pid_column]["type"].upper():
+                    raise ValueError(
+                        f"GeoPackage schema v3 requires {table_name}.{pid_column} to use INTEGER storage"
+                    )
+    else:
+        logger.warning(
+            f"{INPUT_SCHEMA_TABLE} is not present in {package.name}; accepting the current table layout, "
+            f"but future input packages should declare schema_version={INPUT_SCHEMA_VERSION}"
+        )

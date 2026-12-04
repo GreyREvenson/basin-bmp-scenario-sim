@@ -312,6 +312,19 @@ Other direct loader imports moved as follows. Paths are relative to
 | `statistical_loading` | `annual.statistical` | Statistical pollutant loads and aggregate pathway fractions. |
 | `bmp_loading` | `annual.bmp_response` | Scientific efficiency tables and pathway coverage. |
 | `bmp_loading` | `annual.strategy` | `load_bmp_selection_probabilities` and `_load_bmp_cost` for native placement. |
+| `spatial_loading` | `annual.spatial` | Domain, parcel and outlet geometry, parcel routing and outlet membership. |
+| `spatial_loading` | `annual.delivery` | Delivery ratios and optional outlet statistics. `load_outlet_statistics(cfg, logger)` returns the target and mean tables in that order. Either may be `None`. |
+| `spatial_loading` | `annual.strategy` | Parcel selection weights for native placement. |
+| `scopes` | `annual.scopes` | Spatial input overrides and HUC assignment, including `assign_parcels_to_hucs`. |
+| `table_sources` | `annual.tables`, `annual.geopackage_schema` | Table I/O and normalization live in `annual.tables`. GeoPackage schema checks live with the schema declaration. |
+
+Each annual load reads the source parcel–outlet relationships once and uses
+them for scoped delivery defaults, the modeled network and delivery validation.
+A parcel outside the modeled boundary can still appear in the source
+relationships. The loader checks the source IDs before filtering the network
+to modeled parcels. If the optional `model_input_schema` table is present,
+its single `schema_version` value must equal 3. Fractional values such as
+`3.5` were previously truncated and now raise a validation error.
 
 The annual evaluator factory and study commands keep their existing call
 signatures. Scripts constructing annual inputs directly can use

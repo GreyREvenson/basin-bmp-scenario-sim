@@ -1,13 +1,13 @@
 from __future__ import annotations
+from basin_bmp_sim.config.annual import strategy, tables
 
-from basin_bmp_sim.config import spatial_loading
 
 import pandas as pd
 import pytest
 
 from basin_bmp_sim.config.annual.strategy import load_bmp_selection_probabilities
 from basin_bmp_sim.domain.annual_input_keys import DATA_PARCELS
-from basin_bmp_sim.config.spatial_loading import _build_parcel_down_map
+from basin_bmp_sim.config.annual.spatial import _build_parcel_down_map
 from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
 
 
@@ -26,14 +26,14 @@ class DummyLogger:
 
 def test_load_parcel_selection_rejects_empty_parcels() -> None:
     with pytest.raises(ValueError, match="No parcels available"):
-        spatial_loading._load_parcel_selection({}, pd.DataFrame(columns=["pid"]), DummyLogger())
+        strategy._load_parcel_selection({}, pd.DataFrame(columns=["pid"]), DummyLogger())
 
 
 def test_load_parcel_selection_normalizes_selection_weights(monkeypatch) -> None:
     parcels = pd.DataFrame({"pid": [1, 2, 3]})
     weights = pd.DataFrame({"pid": [1, 2, 3], "value": [1.0, 3.0, 1.0]})
-    monkeypatch.setattr(spatial_loading, "_load_fixed_numeric_variable_table", lambda *args, **kwargs: weights)
-    loaded = spatial_loading._load_parcel_selection({}, parcels, DummyLogger())
+    monkeypatch.setattr(tables, "_load_fixed_numeric_variable_table", lambda *args, **kwargs: weights)
+    loaded = strategy._load_parcel_selection({}, parcels, DummyLogger())
     probs = dict(zip(loaded["pid"].astype(str), loaded["probability"]))
     assert probs == pytest.approx({"1": 0.2, "2": 0.6, "3": 0.2})
 
@@ -41,9 +41,9 @@ def test_load_parcel_selection_normalizes_selection_weights(monkeypatch) -> None
 def test_load_parcel_selection_rejects_negative_weight(monkeypatch) -> None:
     parcels = pd.DataFrame({"pid": [1, 2]})
     weights = pd.DataFrame({"pid": [1, 2], "value": [1.0, -1.0]})
-    monkeypatch.setattr(spatial_loading, "_load_fixed_numeric_variable_table", lambda *args, **kwargs: weights)
+    monkeypatch.setattr(tables, "_load_fixed_numeric_variable_table", lambda *args, **kwargs: weights)
     with pytest.raises(ValueError, match="finite and >= 0"):
-        spatial_loading._load_parcel_selection({}, parcels, DummyLogger())
+        strategy._load_parcel_selection({}, parcels, DummyLogger())
 
 def test_downstream_single_destination_and_reverse_in_memory():
     edges = pd.DataFrame({'pid':['4','5','9'], 'pid_down':['9','9','10']})

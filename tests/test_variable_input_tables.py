@@ -1,6 +1,6 @@
 from __future__ import annotations
+from basin_bmp_sim.config.annual import delivery
 from basin_bmp_sim.config.settings import normalize_config
-from basin_bmp_sim.config import spatial_loading
 from basin_bmp_sim.config.annual import plet_rusle
 
 import sqlite3
@@ -104,7 +104,7 @@ def test_delivery_ratio_tables_support_global_default_and_exact_override(tmp_pat
             ),
         },
     )
-    out = spatial_loading._load_delivery_ratios({"parcels": str(gpkg)}, Logger())
+    out = delivery._load_delivery_ratios({"parcels": str(gpkg)}, Logger())
     rows = {(r.pid, r.oid): r for r in out.itertuples()}
     assert rows[(1, "A")].sdr_f_to_s == pytest.approx(0.9)
     assert rows[(2, "A")].sdr_f_to_s == pytest.approx(0.5)

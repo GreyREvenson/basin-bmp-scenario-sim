@@ -59,7 +59,7 @@ from basin_bmp_sim.domain.statistics_validation import (
 )
 from basin_bmp_sim.domain.parameter_validation import validate_numeric_columns_in_domain
 from basin_bmp_sim.config.validation.plet import validate_plet_input_table, validate_plet_runtime_inputs
-from basin_bmp_sim.config.table_sources import (
+from basin_bmp_sim.config.annual.tables import (
     _load_table_source,
     _normalize_huc12,
     _normalize_identifier_columns,

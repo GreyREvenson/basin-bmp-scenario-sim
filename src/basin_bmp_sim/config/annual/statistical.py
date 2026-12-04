@@ -18,7 +18,7 @@ from basin_bmp_sim.domain.statistics_validation import (
     validate_stats_rows,
     validate_unique_rows,
 )
-from basin_bmp_sim.config.table_sources import (
+from basin_bmp_sim.config.annual.tables import (
     _normalize_identifier_columns,
     _validate_explicit_references,
     _read_model_input_table,

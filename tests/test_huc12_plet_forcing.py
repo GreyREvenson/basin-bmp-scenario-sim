@@ -1,7 +1,7 @@
 from __future__ import annotations
 from basin_bmp_sim.config.settings import resolve_config_paths
 from basin_bmp_sim.config.annual import plet_rusle
-from basin_bmp_sim.config import table_sources
+from basin_bmp_sim.common.io import MissingInputTableError
 
 import sqlite3
 from pathlib import Path
@@ -261,7 +261,7 @@ def test_plet_huc12_loader_requires_spatial_huc12_layer(tmp_path: Path) -> None:
         pd.DataFrame([{"huc12": "050902021001", "value": 0.598}]).to_sql(
             "input_avg_rain_in", con, index=False
         )
-    with pytest.raises(table_sources.MissingInputTableError, match="spatial layer 'huc12'"):
+    with pytest.raises(MissingInputTableError, match="spatial layer 'huc12'"):
         plet_rusle._load_plet_huc12_layer({"huc_parameters": str(path)}, Logger())
 
 

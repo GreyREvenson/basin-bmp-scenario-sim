@@ -67,7 +67,7 @@ def test_low_level_science_has_no_loader_or_driver_dependency() -> None:
                         continue
                     assert not name.startswith((
                         "basin_bmp_sim.config.annual.inputs",
-                        "basin_bmp_sim.config.table_sources",
+                        "basin_bmp_sim.config.annual.tables",
                     )), (source, node.lineno, name)
 
 

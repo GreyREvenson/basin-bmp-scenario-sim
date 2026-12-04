@@ -30,8 +30,12 @@ def test_loader_is_orchestrator_not_a_legacy_export_surface() -> None:
 
 def test_new_input_modules_own_their_implementations() -> None:
     modules = {
-        "config.spatial_loading": ("_load_domain", "_load_parcels", "_load_delivery_ratios"),
-        "config.annual.strategy": ("_load_bmp_cost", "load_bmp_selection_probabilities"),
+        "config.annual.spatial": ("_load_domain", "_load_parcels", "_build_parcel_down_map", "build_parcel_outlet_map"),
+        "config.annual.delivery": ("load_outlet_statistics", "_load_delivery_ratios", "_complete_delivery_ratio_defaults"),
+        "config.annual.tables": ("_read_gpkg_input_table", "_load_fixed_numeric_variable_table"),
+        "config.annual.scopes": ("assign_parcels_to_hucs", "load_scoped_input_tables"),
+        "config.annual.geopackage_schema": ("_validate_input_package_schema",),
+        "config.annual.strategy": ("_load_parcel_selection", "_load_bmp_cost", "load_bmp_selection_probabilities"),
         "config.annual.bmp_response": ("_load_bmp_efficiency", "_complete_plet_bmp_efficiency_coverage"),
         "config.annual.plet_rusle": (
             "_load_plet_parameter_table", "_append_parameter_defaults",
@@ -69,7 +73,10 @@ assert 'basin_bmp_sim.config.annual.inputs' not in sys.modules
 
 def test_lower_level_modules_do_not_import_input_orchestrator() -> None:
     paths = (
-        PACKAGE / "config" / "spatial_loading.py",
+        PACKAGE / "config" / "annual" / "spatial.py",
+        PACKAGE / "config" / "annual" / "delivery.py",
+        PACKAGE / "config" / "annual" / "tables.py",
+        PACKAGE / "config" / "annual" / "scopes.py",
         PACKAGE / "config" / "annual" / "bmp_response.py",
         PACKAGE / "config" / "annual" / "strategy.py",
         PACKAGE / "config" / "annual" / "plet_rusle.py",

@@ -7,7 +7,6 @@ from typing import Any, Callable, Mapping
 
 import geopandas as gpd
 import pandas as pd
-from basin_bmp_sim.common.utils import concat_input_rows
 
 from basin_bmp_sim.common.distributions import statistic_columns
 from basin_bmp_sim.config.annual.geopackage_schema import INPUT_VARIABLE_SPECS, KNOWN_INPUT_TABLES
@@ -15,7 +14,8 @@ from basin_bmp_sim.common.parameter_bounds import FRACTION_DOMAIN, NONNEGATIVE_D
 from basin_bmp_sim.domain.statistics_validation import require_columns, validate_stats_rows, validate_unique_rows
 from basin_bmp_sim.domain.parameter_validation import validate_numeric_columns_in_domain
 from basin_bmp_sim.common.io import list_geopackage_tables, read_geodataframe
-from basin_bmp_sim.common.utils import ci_get, normalize_columns
+from basin_bmp_sim.common.utils import ci_get, concat_input_rows, normalize_columns
+from basin_bmp_sim.config.annual.tables import _normalize_pathway_column
 from basin_bmp_sim.science.pollutants import normalize_pollutant_label
 
 
@@ -196,7 +196,9 @@ def load_scoped_input_tables(
     parcels: gpd.GeoDataFrame,
     logger: Any,
     reader: Callable[..., pd.DataFrame],
-    *, include_strategy: bool = True,
+    *,
+    include_strategy: bool = True,
+    read_parcel_outlets: Callable[[], pd.DataFrame] | None = None,
 ) -> dict[str, pd.DataFrame] | None:
     """Resolve model input rows across parcel, domain, and HUC scopes.
 
@@ -221,6 +223,9 @@ def load_scoped_input_tables(
     reader : Callable[..., pandas.DataFrame]
         Input-table reader accepting ``(package, table, required_columns,
         label, logger)``.
+    read_parcel_outlets : Callable[[], pandas.DataFrame], optional
+        Supply the parcel-to-outlet edges used by this load. Rows with a
+        default outlet request them on first use.
 
     Returns
     -------
@@ -311,6 +316,7 @@ def load_scoped_input_tables(
 
     tables: dict[str, pd.DataFrame] = {}
     classifications: dict[str, pd.Series] = {}
+    parcel_outlets: pd.DataFrame | None = None
     order = ["input_land_cover", "input_hsg"] + sorted(
         KNOWN_INPUT_TABLES - {"input_land_cover", "input_hsg"}
     )
@@ -356,7 +362,6 @@ def load_scoped_input_tables(
                     raise ValueError(f"{scope} {name} requires nonblank pollutant keys")
                 table["pollutant"] = table.pollutant.map(normalize_pollutant_label)
             if "pathway" in table:
-                from basin_bmp_sim.config.table_sources import _normalize_pathway_column
                 table = _normalize_pathway_column(table, name, logger)
             from basin_bmp_sim.science.formulations.plet_rusle.parameters import normalize_plet_hsg, normalize_plet_land_cover
             for column, normalize in (("land_cover", normalize_plet_land_cover), ("hsg", normalize_plet_hsg)):
@@ -424,8 +429,12 @@ def load_scoped_input_tables(
                         raise ValueError(f"{name} uses {column} keys but no effective {column} inputs were supplied")
                     table = table[table[column].eq(table.pid.map(effective))].drop(columns=column)
             if "oid" in table and table.oid.isna().any():
-                edges = reader(parcel_path, "parcel_outlets", ["pid", "oid"], "parcel_outlets", logger)
-                defaults = table[table.oid.isna()].drop(columns="oid").merge(edges, on="pid")
+                if parcel_outlets is None:
+                    if read_parcel_outlets is None:
+                        parcel_outlets = reader(parcel_path, "parcel_outlets", ["pid", "oid"], "parcel_outlets", logger)
+                    else:
+                        parcel_outlets = read_parcel_outlets()
+                defaults = table[table.oid.isna()].drop(columns="oid").merge(parcel_outlets, on="pid")
                 table = pd.concat([table[table.oid.notna()], defaults], ignore_index=True)
             frames.append(table)
         if scoped and frames:

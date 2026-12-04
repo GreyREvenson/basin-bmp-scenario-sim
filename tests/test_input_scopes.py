@@ -1,8 +1,8 @@
 from __future__ import annotations
+from basin_bmp_sim.config.annual import delivery, tables as annual_tables
 from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
 from basin_bmp_sim.config.annual import plet_rusle
-from basin_bmp_sim.config import spatial_loading
-from basin_bmp_sim.config import table_sources
+from basin_bmp_sim.config.annual.tables import _read_gpkg_input_table
 
 import logging
 import sqlite3
@@ -17,7 +17,7 @@ from shapely.geometry import Point, box
 from basin_bmp_sim.config.annual import inputs as input_config
 
 import basin_bmp_sim.common.sampling as sampling
-from basin_bmp_sim.config.scopes import (
+from basin_bmp_sim.config.annual.scopes import (
     assign_parcels_to_hucs,
     load_scoped_input_tables,
     normalize_huc_id,
@@ -94,7 +94,7 @@ def inputs(tmp_path):
 
 
 def resolve(cfg, parcels):
-    return load_scoped_input_tables(cfg, parcels, Logger(), table_sources._read_gpkg_input_table)
+    return load_scoped_input_tables(cfg, parcels, Logger(), _read_gpkg_input_table)
 
 
 def test_precedence_is_per_parameter_and_preserves_distributions(inputs):
@@ -311,8 +311,44 @@ def test_selection_and_delivery_tables_obey_scope_precedence(inputs):
     )
     tables = resolve(cfg, parcels)
     assert tables["input_selection_weight"].set_index("pid").value.to_dict() == {1: 4, 2: 3, 3: 2, 4: 2, 5: 2}
-    delivery = spatial_loading._load_delivery_ratios(cfg, Logger(), input_tables=tables)
-    assert delivery.set_index("pid").sdr_f_to_s.to_dict() == {1: 0.4, 2: 0.3, 3: 0.2, 4: 0.2, 5: 0.2}
+    ratios = delivery._load_delivery_ratios(cfg, Logger(), input_tables=tables)
+    assert ratios.set_index("pid").sdr_f_to_s.to_dict() == {1: 0.4, 2: 0.3, 3: 0.2, 4: 0.2, 5: 0.2}
+
+
+@pytest.mark.parametrize("include_strategy", [True, False])
+def test_outlet_tables_read_once_for_scoped_delivery_and_clipped_topology(inputs, monkeypatch, include_strategy):
+    cfg, paths, parcels, _ = inputs
+    # Only parcels 1 and 2 intersect the domain. Outlet relationships for
+    # parcels 3–5 still occur in the source package and its delivery table.
+    gpd.GeoDataFrame(
+        geometry=[box(499990, 4299990, 500195, 4300100)], crs=parcels.crs,
+    ).to_file(paths["domain"], layer="domain", engine="pyogrio")
+    write_tables(paths["domain"],
+                 input_pollutant_load_rate=[{"pollutant": "TN", "value": 1.0}],
+                 input_sdr_f_to_s=[{"oid": None, "value": 0.4}],
+                 input_ndr_f_to_s=[{"oid": None, "value": 0.6}])
+    write_tables(paths["outlets"], outlet_stats=[{"oid": "A", "pollutant": "tn", "target": 2.0, "mean": 3.0}])
+    reads = []
+    read = annual_tables.read_geopackage_table
+
+    def count_read(path, name):
+        reads.append(name)
+        return read(path, name)
+
+    monkeypatch.setattr(annual_tables, "read_geopackage_table", count_read)
+    data = input_config.load_and_validate_all(cfg, Logger(), include_strategy=include_strategy)
+
+    assert reads.count("parcel_outlets") == 1
+    assert reads.count("outlet_stats") == int(include_strategy)
+    assert data["parcel_out_map"] == {"1": ["A"], "2": ["A"]}
+    ratios = data["delivery_ratios"].set_index("pid")
+    assert ratios.sdr_f_to_s.to_dict() == {1: 0.4, 2: 0.4, 3: 1.0, 4: 1.0, 5: 1.0}
+    assert ratios.ndr_f_to_s.to_dict() == {1: 0.6, 2: 0.6, 3: 1.0, 4: 1.0, 5: 1.0}
+    if include_strategy:
+        assert data["outlet_target"].to_dict("records") == [{"oid": "A", "pollutant": "TN", "target": 2.0}]
+        assert data["outlet_mean"].to_dict("records") == [{"oid": "A", "pollutant": "TN", "mean": 3.0}]
+    else:
+        assert data["outlet_target"] is None and data["outlet_mean"] is None
 
 
 def test_statistical_huc_draws_are_shared_only_within_each_huc(inputs):
@@ -415,7 +451,7 @@ def test_low_overlap_warning_is_file_only(inputs):
         def warning(self, message, **kwargs):
             warnings.append((message, kwargs))
 
-    load_scoped_input_tables(cfg, parcels, RecordingLogger(), table_sources._read_gpkg_input_table)
+    load_scoped_input_tables(cfg, parcels, RecordingLogger(), _read_gpkg_input_table)
     assert len(warnings) == 1
     assert "less than 75%" in warnings[0][0]
     assert warnings[0][1] == {"extra": {"file_only": True}}

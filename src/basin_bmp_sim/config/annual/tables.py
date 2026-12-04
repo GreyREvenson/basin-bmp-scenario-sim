@@ -1,49 +1,26 @@
-"""GeoPackage/CSV input-table preparation and normalization."""
+"""Read and normalize GeoPackage and CSV tables for the bundled annual models."""
 
 from __future__ import annotations
 
-from basin_bmp_sim.common.utils import is_nonblank
 from pathlib import Path
-import difflib
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
-import geopandas as gpd
+
 import numpy as np
 import pandas as pd
-from basin_bmp_sim.common.columns import (
-    COL_CPS,
-    COL_OID,
-    COL_PID,
-    COL_PID_DOWN,
-    COL_POLLUTANT,
-    COL_PATHWAY,
-)
-from basin_bmp_sim.config.keys import CFG_PARCELS
+
+from basin_bmp_sim.common.columns import COL_OID, COL_PATHWAY, COL_PID, COL_PID_DOWN
+from basin_bmp_sim.common.distributions import statistic_columns
+from basin_bmp_sim.common.io import MissingInputTableError, read_csv_table, read_geopackage_table
+from basin_bmp_sim.common.utils import ci_get, normalize_columns
 from basin_bmp_sim.config.annual.geopackage_schema import (
-    GPKG_PARCELS_LAYER,
-    GPKG_PARCEL_DOWN_TABLE,
-    GPKG_PARCEL_OUTLETS_TABLE,
-    GPKG_PARCEL_HUC12_TABLE,
     GPKG_INPUT_CURVE_NUMBER,
     GPKG_INPUT_INFILTRATION_FRACTION,
-    INPUT_SCHEMA_TABLE,
-    INPUT_SCHEMA_VERSION,
     INPUT_VARIABLE_SPECS,
-    KNOWN_INPUT_TABLES,
-    required_input_tables,
 )
-from basin_bmp_sim.common.io import (
-    MissingInputTableError,
-    list_geopackage_tables,
-    read_csv_table,
-    read_geopackage_table,
-    read_geopackage_table_info,
-)
-from basin_bmp_sim.common.utils import ci_get, normalize_columns
-from basin_bmp_sim.science.pollutants import normalize_pollutant_label
-from basin_bmp_sim.common.distributions import statistic_columns, stats_from_row
-from basin_bmp_sim.domain.statistics_validation import require_columns, validate_unique_rows, normalize_cps_column as _normalize_cps_column
+from basin_bmp_sim.config.keys import CFG_PARCELS
 from basin_bmp_sim.domain.parameter_validation import validate_numeric_columns_in_domain
-
+from basin_bmp_sim.domain.statistics_validation import require_columns, validate_unique_rows
+from basin_bmp_sim.science.pollutants import normalize_pollutant_label
 
 
 def _normalize_integer_identifier_value(
@@ -155,7 +132,6 @@ def _validate_explicit_references(
         raise ValueError(f"{label} references unknown identifiers: {unknown[:10]}")
 
 
-
 def _sort_input_table(df: pd.DataFrame, keys: Sequence[str]) -> pd.DataFrame:
     """Return deterministic row ordering without changing stored key values."""
     if df.empty or not keys:
@@ -171,85 +147,6 @@ def _sort_input_table(df: pd.DataFrame, keys: Sequence[str]) -> pd.DataFrame:
     if temp_cols:
         out = out.sort_values(temp_cols, kind="stable").drop(columns=temp_cols)
     return out.reset_index(drop=True)
-
-
-def _validate_input_package_schema(
-    cfg: Dict[str, Any], load_mode: str, logger: Any,
-    *, input_tables: Optional[Mapping[str, pd.DataFrame]] = None,
-    include_strategy: bool = True,
-) -> None:
-    """Reject unknown input tables and require mode-specific tables."""
-    raw_package = ci_get(cfg, CFG_PARCELS)
-    # The spatial parcel loader owns path existence/requiredness. Keeping this
-    # helper focused on schema discovery also makes it easy to unit-test loader
-    # stages independently with mocked spatial inputs.
-    if raw_package is None:
-        return
-    package = Path(raw_package)
-    if not package.exists():
-        return
-    table_names = set(list_geopackage_tables(package))
-    supplied_input_tables = {name for name in table_names if name.startswith("input_")}
-    unknown = sorted(supplied_input_tables - set(KNOWN_INPUT_TABLES))
-    if unknown:
-        details = []
-        known = sorted(KNOWN_INPUT_TABLES)
-        for name in unknown:
-            match = difflib.get_close_matches(name, known, n=1, cutoff=0.65)
-            details.append(f"{name!r}" + (f" (did you mean {match[0]!r}?)" if match else ""))
-        raise ValueError("Unknown input_* table(s) in parcels GeoPackage: " + ", ".join(details))
-
-    available = table_names | set(input_tables or {})
-    missing = sorted(set(required_input_tables(load_mode)) - available)
-    if missing:
-        raise ValueError(
-            f"load_generation.mode={load_mode!r} requires input table(s) missing from parcels/HUC/domain GeoPackages: {missing}"
-        )
-
-    if INPUT_SCHEMA_TABLE in table_names:
-        schema = read_geopackage_table(package, INPUT_SCHEMA_TABLE)
-        schema = normalize_columns(schema)
-        require_columns(schema, ["schema_version"], INPUT_SCHEMA_TABLE, logger)
-        versions = pd.to_numeric(schema["schema_version"], errors="coerce")
-        if len(schema) != 1 or versions.isna().any() or int(versions.iloc[0]) != INPUT_SCHEMA_VERSION:
-            raise ValueError(
-                f"{INPUT_SCHEMA_TABLE} must contain exactly one row with schema_version={INPUT_SCHEMA_VERSION}"
-            )
-
-        parcel_info = read_geopackage_table_info(package, GPKG_PARCELS_LAYER)
-        parcel_columns = {row["name"].lower(): row for row in parcel_info}
-        pid_meta = parcel_columns.get(COL_PID)
-        if (
-            pid_meta is None
-            or "INT" not in pid_meta["type"].upper()
-            or int(pid_meta["pk"]) != 1
-            or "fid" in parcel_columns
-        ):
-            raise ValueError(
-                "GeoPackage schema v3 requires parcels.pid to be the INTEGER PRIMARY KEY "
-                "and does not use a separate fid column"
-            )
-
-        editable_tables = (set(KNOWN_INPUT_TABLES) | {GPKG_PARCEL_DOWN_TABLE, GPKG_PARCEL_OUTLETS_TABLE, GPKG_PARCEL_HUC12_TABLE, "parcel_huc"}) & table_names
-        if not include_strategy:
-            editable_tables.discard("input_selection_weight")
-        for table_name in sorted(editable_tables):
-            info = read_geopackage_table_info(package, table_name)
-            metadata = {row["name"].lower(): row for row in info}
-            if not any(int(row["pk"]) > 0 for row in info):
-                raise ValueError(
-                    f"GeoPackage schema v3 requires {table_name!r} to have an integer primary-key row ID so it is editable in QGIS"
-                )
-            for pid_column in (COL_PID, COL_PID_DOWN):
-                if pid_column in metadata and "INT" not in metadata[pid_column]["type"].upper():
-                    raise ValueError(
-                        f"GeoPackage schema v3 requires {table_name}.{pid_column} to use INTEGER storage"
-                    )
-    else:
-        logger.warning(
-            f"{INPUT_SCHEMA_TABLE} is not present in {package.name}; accepting the current table layout, "
-            f"but future input packages should declare schema_version={INPUT_SCHEMA_VERSION}"
-        )
 
 
 def _merge_csvs(
@@ -511,11 +408,6 @@ def _normalize_pollutant_column(df: pd.DataFrame, col: str, label: str, logger: 
     except Exception as ex:
         raise ValueError(f"Failed to normalize pollutant labels in {label}: {ex}") from ex
     return df
-
-
-
-
-
 
 
 def _normalize_huc12(value: Any, *, label: str) -> str:

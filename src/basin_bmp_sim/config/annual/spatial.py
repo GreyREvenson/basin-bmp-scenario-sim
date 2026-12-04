@@ -1,55 +1,28 @@
-"""Spatial domain, parcel connectivity, outlets, selection, and delivery inputs."""
-
+"""Load annual model geometry, parcel connectivity and outlet locations."""
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
+
 import geopandas as gpd
 import numpy as np
 import pandas as pd
-from basin_bmp_sim.common.landscape_geometry import read_domain, prepare_parcel_geometry, read_parcel_layer, reproject_geometry
-from basin_bmp_sim.domain.parcel_graph import validate_acyclic_downstream_map
-from basin_bmp_sim.common.columns import (
-    COL_MEAN,
-    COL_OID,
-    COL_PID,
-    COL_PID_DOWN,
-    COL_POLLUTANT,
-    COL_PROBABILITY,
-    COL_TARGET,
-    COL_SDR_F_TO_S,
-    COL_SDR_S_TO_O,
-    COL_NDR_F_TO_S,
-    COL_NDR_S_TO_O,
+
+from basin_bmp_sim.common.columns import COL_OID, COL_PID, COL_PID_DOWN
+from basin_bmp_sim.common.io import MissingInputTableError, read_geodataframe
+from basin_bmp_sim.common.landscape_geometry import (
+    prepare_parcel_geometry, read_domain, read_parcel_layer, reproject_geometry,
 )
-from basin_bmp_sim.config.keys import CFG_DELIVERY_RATIOS, CFG_DOMAIN, CFG_OUTLETS, CFG_PARCELS
-from basin_bmp_sim.config.annual.geopackage_schema import (
-    GPKG_PARCELS_LAYER,
-    GPKG_PARCEL_DOWN_TABLE,
-    GPKG_PARCEL_OUTLETS_TABLE,
-    GPKG_OUTLETS_LAYER,
-    GPKG_OUTLET_STATS_TABLE,
-    GPKG_INPUT_SELECTION_WEIGHT,
-    GPKG_DELIVERY_RATIO_TABLES,
-)
-from basin_bmp_sim.common.io import (
-    MissingInputTableError,
-    read_geodataframe,
-)
+from basin_bmp_sim.common.parameter_bounds import POSITIVE_DOMAIN
 from basin_bmp_sim.common.utils import ci_get
-from basin_bmp_sim.common.parameter_bounds import (
-    FRACTION_DOMAIN,
-    NONNEGATIVE_DOMAIN,
-    POSITIVE_DOMAIN,
+from basin_bmp_sim.config.annual.geopackage_schema import (
+    GPKG_OUTLETS_LAYER, GPKG_PARCELS_LAYER, GPKG_PARCEL_DOWN_TABLE, GPKG_PARCEL_OUTLETS_TABLE,
 )
-from basin_bmp_sim.domain.statistics_validation import require_columns, validate_unique_rows
+from basin_bmp_sim.config.annual.tables import _normalize_identifier_columns, _read_gpkg_input_table
+from basin_bmp_sim.config.keys import CFG_DOMAIN, CFG_OUTLETS, CFG_PARCELS
 from basin_bmp_sim.domain.parameter_validation import validate_numeric_columns_in_domain
-from basin_bmp_sim.config.table_sources import (
-    _normalize_identifier_columns,
-    _read_gpkg_input_table,
-    _load_fixed_numeric_variable_table,
-    _normalize_pollutant_column,
-)
+from basin_bmp_sim.domain.parcel_graph import validate_acyclic_downstream_map
+from basin_bmp_sim.domain.statistics_validation import require_columns, validate_unique_rows
 
 
 def _load_domain(cfg: Dict[str, Any], logger: Any) -> gpd.GeoDataFrame:
@@ -187,12 +160,6 @@ def _build_parcel_down_map(
     if clipped_edges and logger is not None:
         logger.verbose(f"Filtered {clipped_edges} parcel_down link(s) outside modeled domain")
 
-    # Check acyclicity after domain clipping. The reverse graph is used only
-    # for validation and wetland traversal; the stored table is downstream.
-    upstream: Dict[str, List[str]] = {pid: [] for pid in ordered_pids}
-    for pid, to in downstream.items():
-        if to is not None:
-            upstream[to].append(pid)
     validate_acyclic_downstream_map(downstream)
     return downstream
 
@@ -239,67 +206,38 @@ def _load_parcel_outlets(cfg: Dict[str, Any], logger: Any) -> pd.DataFrame:
     )
 
 
-def _load_parcel_selection(
-    cfg: Dict[str, Any], parcels: pd.DataFrame, logger: Any,
-    *, input_tables: Optional[Mapping[str, pd.DataFrame]] = None,
-) -> pd.DataFrame:
-    """Load optional parcel selection weights from ``input_selection_weight``.
+def build_parcel_outlet_map(
+    parcel_outlets: pd.DataFrame,
+    parcel_ids: Sequence[int],
+    source_parcel_ids: Sequence[int],
+    parcel_down_map: Mapping[str, Optional[str]],
+    logger: Any,
+) -> Dict[str, List[str]]:
+    """Validate source relationships and return outlet IDs for each modeled parcel."""
+    out = parcel_outlets.copy()
+    out[COL_PID] = out[COL_PID].astype("int64")
+    out[COL_OID] = out[COL_OID].astype(str).str.strip()
+    validate_unique_rows(out, [COL_PID, COL_OID], GPKG_PARCEL_OUTLETS_TABLE)
+    unknown_out_pids = sorted(set(out[COL_PID]) - set(source_parcel_ids))
+    if unknown_out_pids:
+        raise ValueError(
+            "parcel_outlets references parcel IDs not found in the source parcels layer: "
+            f"{unknown_out_pids[:10]}"
+        )
+    clipped_out_rows = ~out[COL_PID].isin(parcel_ids)
+    if clipped_out_rows.any():
+        logger.verbose(
+            f"Filtered {int(clipped_out_rows.sum())} parcel_outlets relationship(s) for parcels outside the modeled domain"
+        )
+        out = out.loc[~clipped_out_rows].copy()
+    parcel_out_map: Dict[str, List[str]] = {str(pid): [] for pid in parcel_ids}
+    for row in out.itertuples(index=False):
+        pid = str(int(getattr(row, COL_PID)))
+        oid = str(getattr(row, COL_OID))
+        parcel_out_map[pid].append(oid)
 
-    A row with ``pid IS NULL`` supplies the default weight; exact integer PID
-    rows override it.
-    """
-    if parcels.empty:
-        raise ValueError("No parcels available for selection")
-    table = _load_fixed_numeric_variable_table(
-        cfg, GPKG_INPUT_SELECTION_WEIGHT, [COL_PID], logger,
-        required=False, domain=NONNEGATIVE_DOMAIN,
-        input_tables=input_tables,
-    )
-    parcel_ids = [int(pid) for pid in parcels[COL_PID].tolist()]
-    if table is None or table.empty:
-        return pd.DataFrame({
-            COL_PID: parcel_ids,
-            COL_PROBABILITY: np.full(len(parcels), 1.0 / len(parcels)),
-        })
-    table = table.copy()
-    default_rows = table[table[COL_PID].isna()]
-    if len(default_rows) > 1:
-        raise ValueError(
-            f"{GPKG_INPUT_SELECTION_WEIGHT} may contain at most one NULL-pid default row"
-        )
-    default_value = None if default_rows.empty else float(default_rows.iloc[0]["value"])
-    exact = {
-        int(row[COL_PID]): float(row["value"])
-        for _, row in table[table[COL_PID].notna()].iterrows()
-    }
-    unknown = sorted(set(exact) - set(parcel_ids))
-    if unknown:
-        raise ValueError(
-            f"{GPKG_INPUT_SELECTION_WEIGHT} references parcel IDs not found after clipping: {unknown[:10]}"
-        )
-    weights = []
-    for pid in parcel_ids:
-        if pid in exact:
-            weights.append(exact[pid])
-        elif default_value is not None:
-            weights.append(default_value)
-        else:
-            raise ValueError(
-                f"{GPKG_INPUT_SELECTION_WEIGHT} has no value for pid={pid}; "
-                "supply the parcel explicitly or add one row with pid=NULL"
-            )
-    weights_arr = np.asarray(weights, dtype=float)
-    if ((~np.isfinite(weights_arr)) | (weights_arr < 0.0)).any():
-        raise ValueError(
-            f"{GPKG_INPUT_SELECTION_WEIGHT} values must be finite and >= 0"
-        )
-    total = float(weights_arr.sum())
-    if total <= 0.0:
-        raise ValueError(f"{GPKG_INPUT_SELECTION_WEIGHT} values sum to zero or negative")
-    return pd.DataFrame({
-        COL_PID: parcel_ids,
-        COL_PROBABILITY: weights_arr / total,
-    })
+    _validate_parcel_outlet_topology(parcel_down_map, parcel_out_map)
+    return parcel_out_map
 
 
 def _load_outlet_loc(cfg: Dict[str, Any], domain: gpd.GeoDataFrame, logger: Any) -> gpd.GeoDataFrame:
@@ -328,145 +266,3 @@ def _load_outlet_loc(cfg: Dict[str, Any], domain: gpd.GeoDataFrame, logger: Any)
     if non_points.any():
         raise ValueError("Outlets layer must contain point geometry")
     return outlet_loc.reset_index(drop=True)
-
-
-def _load_optional_outlet_stats(
-    cfg: Dict[str, Any],
-    value_col: str,
-    logger: Any,
-) -> Optional[pd.DataFrame]:
-    """Load one optional statistic column from the consolidated ``outlet_stats`` table."""
-    if value_col not in {COL_TARGET, COL_MEAN}:
-        raise ValueError(f"Unsupported outlet statistic column: {value_col}")
-    label = f"{GPKG_OUTLET_STATS_TABLE}.{value_col}"
-    required_cols = [COL_OID, COL_POLLUTANT, value_col]
-    package = ci_get(cfg, CFG_OUTLETS)
-    base_required = [COL_OID, COL_POLLUTANT]
-    try:
-        df = _read_gpkg_input_table(
-            package, GPKG_OUTLET_STATS_TABLE, base_required, "outlet_stats", logger
-        )
-    except MissingInputTableError:
-        logger.verbose("outlet_stats table not present; skipping optional outlet statistics")
-        return None
-    if value_col not in df.columns:
-        logger.verbose(f"outlet_stats does not contain {value_col}; skipping {label}")
-        return None
-    df = df[df[value_col].notna()].copy()
-    if df.empty:
-        return None
-    require_columns(df, required_cols, label, logger)
-    df = _normalize_pollutant_column(df, COL_POLLUTANT, label, logger)
-    validate_numeric_columns_in_domain(df, [value_col], NONNEGATIVE_DOMAIN, label)
-    validate_unique_rows(df, [COL_OID, COL_POLLUTANT], label)
-    return df[list(required_cols)].reset_index(drop=True)
-
-
-def _load_delivery_ratios(
-    cfg: Dict[str, Any], logger: Any,
-    *, input_tables: Optional[Mapping[str, pd.DataFrame]] = None,
-) -> Optional[pd.DataFrame]:
-    """Load the four parcel-to-outlet delivery variables from dedicated tables.
-
-    A global default row is represented by ``pid IS NULL AND oid IS NULL``.
-    Partial-NULL keys are invalid.
-    """
-    base = _load_parcel_outlets(cfg, logger)[[COL_PID, COL_OID]].copy()
-    base[COL_PID] = base[COL_PID].astype("int64")
-    base[COL_OID] = base[COL_OID].astype(str).str.strip()
-    result = base.copy()
-    any_supplied = False
-    valid_pairs = set(zip(base[COL_PID], base[COL_OID]))
-
-    for column, table_name in GPKG_DELIVERY_RATIO_TABLES.items():
-        table = _load_fixed_numeric_variable_table(
-            cfg, table_name, [COL_PID, COL_OID], logger,
-            required=False, domain=FRACTION_DOMAIN,
-            input_tables=input_tables,
-        )
-        if table is None or table.empty:
-            result[column] = 1.0
-            continue
-        any_supplied = True
-        table = table.copy()
-        default_mask = table[COL_PID].isna() & table[COL_OID].isna()
-        defaults = table[default_mask]
-        if len(defaults) > 1:
-            raise ValueError(f"{table_name} may contain at most one NULL/NULL default row")
-        partial_null = table[COL_PID].isna() ^ table[COL_OID].isna()
-        if partial_null.any():
-            raise ValueError(
-                f"{table_name} supports exact pid/oid rows or one row with both pid and oid NULL"
-            )
-        default = 1.0 if defaults.empty else float(defaults.iloc[0]["value"])
-        exact_rows = table[~default_mask]
-        exact = {
-            (int(row[COL_PID]), str(row[COL_OID])): float(row["value"])
-            for _, row in exact_rows.iterrows()
-        }
-        unknown = sorted(set(exact) - valid_pairs, key=lambda pair: (pair[0], pair[1]))
-        if unknown:
-            raise ValueError(
-                f"{table_name} references parcel/outlet relationships not present in parcel_outlets: {unknown[:10]}"
-            )
-        result[column] = [exact.get(pair, default) for pair in zip(result[COL_PID], result[COL_OID])]
-
-    if not any_supplied:
-        logger.verbose("No delivery-ratio input tables present; using neutral defaults")
-    return result.reset_index(drop=True)
-
-
-def _complete_delivery_ratio_defaults(
-    delivery_ratios: Optional[pd.DataFrame],
-    parcel_out_map: Mapping[str, Sequence[str]],
-) -> pd.DataFrame:
-    """Return a complete parcel/outlet delivery table with neutral defaults.
-
-    Parameters
-    ----------
-    delivery_ratios : Optional[pd.DataFrame]
-        Parcel-to-outlet delivery-ratio table, if configured.
-    parcel_out_map : Mapping[str, Sequence[str]]
-        Mapping from parcel IDs to connected outlet IDs.
-
-    Returns
-    -------
-    pd.DataFrame
-        Complete parcel-to-outlet delivery-ratio table.
-
-    Raises
-    ------
-    ValueError
-        If any configured delivery-ratio value lies outside ``[0, 1]``.
-    """
-    columns = [COL_PID, COL_OID, COL_SDR_F_TO_S, COL_SDR_S_TO_O, COL_NDR_F_TO_S, COL_NDR_S_TO_O]
-    if delivery_ratios is None:
-        out = pd.DataFrame(columns=columns)
-    else:
-        out = delivery_ratios.copy()
-    existing = {(str(row[COL_PID]), str(row[COL_OID])) for _, row in out.iterrows()}
-    rows: List[Dict[str, Any]] = []
-    for pid, outlet_ids in parcel_out_map.items():
-        for oid in outlet_ids:
-            key = (str(pid), str(oid))
-            if key in existing:
-                continue
-            rows.append({
-                COL_PID: pid,
-                COL_OID: key[1],
-                COL_SDR_F_TO_S: 1.0,
-                COL_SDR_S_TO_O: 1.0,
-                COL_NDR_F_TO_S: 1.0,
-                COL_NDR_S_TO_O: 1.0,
-            })
-    if rows:
-        defaults = pd.DataFrame(rows, columns=columns)
-        out = defaults if out.empty else pd.concat([out, defaults], ignore_index=True)
-    for column in (COL_SDR_F_TO_S, COL_SDR_S_TO_O, COL_NDR_F_TO_S, COL_NDR_S_TO_O):
-        if column not in out.columns:
-            out[column] = pd.Series(dtype=float)
-        out[column] = pd.to_numeric(out[column], errors="raise")
-        validate_numeric_columns_in_domain(
-            out, [column], FRACTION_DOMAIN, CFG_DELIVERY_RATIOS
-        )
-    return out.reset_index(drop=True)

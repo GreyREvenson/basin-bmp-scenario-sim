@@ -171,7 +171,7 @@ def test_domain_clipping_matches_native_dimensions_and_filters_edges(tmp_path):
     import geopandas as gpd
     from shapely.geometry import box
     import logging
-    from basin_bmp_sim.config.spatial_loading import _load_domain, _load_parcels
+    from basin_bmp_sim.config.annual.spatial import _load_domain, _load_parcels
     package = tmp_path / 'parcels.gpkg'
     boundary = tmp_path / 'boundary.gpkg'
     gpd.GeoDataFrame({'pid':[1,2,3]}, geometry=[box(0,0,100,100), box(100,0,200,100),
