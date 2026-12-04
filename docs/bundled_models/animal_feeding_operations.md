@@ -131,7 +131,7 @@ the model calculates using PID, not the point. Each table also has an optional
 | `feedlot_area_ha` | Strictly positive contributing feedlot hectares, <= host area |
 | `paved_pct` | 0–100 impervious percentage used to select feedlot CN |
 | `allocation` | `explicit` or `sampled` |
-| `selection` | For `sampled`, `nearest` or `random` |
+| `selection` | For `sampled`, choose `nearest` or `random`. An omitted column or SQL NULL in an individual row uses `nearest`. |
 | `manure_months` | **`concentration_increment` only**, number of application months, 0–12. Ignored in `mass_based`. |
 | `n_fields_value` | Fixed number of receiving fields for `sampled`; includes eligible host |
 | `n_fields_mean`, `n_fields_sd`, `n_fields_min`, `n_fields_max`, `n_fields_p50`, etc. | Alternative inline field-count distribution (same statistics as existing input tables) |

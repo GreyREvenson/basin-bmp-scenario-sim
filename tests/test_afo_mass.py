@@ -12,7 +12,7 @@ import pytest
 
 from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.science.afo.excretion import animal_production
-from basin_bmp_sim.science.afo.manure import manure_surface_export_kg, mass_afo_realization
+from basin_bmp_sim.science.afo.mass_balance import manure_surface_export_kg, initialize_mass_balance
 from basin_bmp_sim.config.annual.afo import load_afo_inputs, reference_excretion_factors
 from test_afo import _parcels, _state, _ctx, _package
 
@@ -82,7 +82,7 @@ def test_plet_mass_allocation_conserves_and_preserves_subsurface(tmp_path):
     ctx=_ctx(inp)
     response = AnnualResponseState(state.pathway_load_rates)
     ctx.parcel_ids = state.parcel_ids
-    assignments,ledger=mass_afo_realization(ctx, response_state=response, state=state)
+    assignments,ledger=initialize_mass_balance(ctx, response_state=response, state=state)
     assert len(assignments)==2 and len(ledger)==2
     assert ledger[0]['tn_applied_kg']/ledger[1]['tn_applied_kg']==pytest.approx(2)
     factors=reference_excretion_factors()
@@ -103,7 +103,7 @@ def test_statistical_mode_loads_direct_feedlot_and_manure(tmp_path):
     ctx.parcel_ids=['1','2','3','4']
     response = AnnualResponseState(np.array([[[3.,2.],[1.,.5]]]*4))
     before=response.pathway_load_rates.copy()
-    assignments,ledger=mass_afo_realization(ctx, response_state=response)
+    assignments,ledger=initialize_mass_balance(ctx, response_state=response)
     assert len(assignments)==2
     assert response.pathway_load_rates[0,0,1]==pytest.approx(before[0,0,1]*.8)
     assert response.pathway_load_rates[2,0,0]>before[2,0,0]
@@ -130,8 +130,8 @@ def test_shared_selection_exact_nonnegative_and_reproducible(tmp_path):
     b_ctx=_ctx(inp,seed=10)
     b_ctx.parcel_ids=a_ctx.parcel_ids
     b_response = AnnualResponseState(np.ones((4,2,2)))
-    _,a=mass_afo_realization(a_ctx, response_state=a_response)
-    _,b=mass_afo_realization(b_ctx, response_state=b_response)
+    _,a=initialize_mass_balance(a_ctx, response_state=a_response)
+    _,b=initialize_mass_balance(b_ctx, response_state=b_response)
     assert a==b
 
 
@@ -146,7 +146,7 @@ def test_distributed_management_fraction_and_count(tmp_path):
     ctx = _ctx(inputs)
     ctx.parcel_ids = ['1','2','3','4']
     response = AnnualResponseState(np.ones((4,2,2)))
-    _, ledger = mass_afo_realization(ctx, response_state=response)
+    _, ledger = initialize_mass_balance(ctx, response_state=response)
     assert all(row['tn_surface_export_fraction'] == pytest.approx(.35) for row in ledger)
     assert all(row['animal_n_produced_kg'] == pytest.approx(12*365*.36*reference_excretion_factors()['beef']['tn_kg_1000kg_day']['mean']) for row in ledger)
     assert response.afo.feedlot_pathway_rates[0,0,0] > 0
@@ -202,7 +202,7 @@ def test_statistical_runoff_option_scales_and_caps(tmp_path, runoff, expected_fa
     ctx=_ctx(inp)
     ctx.parcel_ids=['1','2','3','4']
     response = AnnualResponseState(np.ones((4,2,2)))
-    _,ledger=mass_afo_realization(ctx, response_state=response)
+    _,ledger=initialize_mass_balance(ctx, response_state=response)
     assert all(row['runoff_mm'] == runoff for row in ledger)
     assert all(row['runoff_adjusted_export'] is True for row in ledger)
     assert all(row['tn_effective_export_fraction'] == pytest.approx(min(1., .2*runoff/200.)) for row in ledger)
@@ -217,7 +217,7 @@ def test_default_statistical_requires_only_feedlot_hydrology(tmp_path):
     ctx=_ctx(inp)
     ctx.parcel_ids=['1','2','3','4']
     response = AnnualResponseState(np.ones((4,2,2)))
-    _,ledger=mass_afo_realization(ctx, response_state=response)
+    _,ledger=initialize_mass_balance(ctx, response_state=response)
     assert all(row['runoff_mm'] is None for row in ledger)
     assert all(row['tn_effective_export_fraction']==pytest.approx(.2) for row in ledger)
     with pytest.raises(ValueError,match='annual_runoff_mm'):
@@ -257,6 +257,6 @@ def test_no_manure_months_in_mass_based_allocation(tmp_path):
     ctx=_ctx(inp)
     ctx.parcel_ids=['1','2','3','4']
     response = AnnualResponseState(np.ones((4,2,2)))
-    assigns, ledger=mass_afo_realization(ctx, response_state=response)
+    assigns, ledger=initialize_mass_balance(ctx, response_state=response)
     assert all('manure_months' not in row for row in assigns + ledger)
     assert all('season' not in row and 'wep_fraction' not in row for row in ledger)

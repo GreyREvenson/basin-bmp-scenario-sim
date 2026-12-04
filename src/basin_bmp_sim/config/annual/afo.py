@@ -305,7 +305,10 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
         operations.at[k, "allocation"] = allocation_mode
         rec = operations.loc[k].to_dict()
         if allocation_mode == "sampled":
-            selection = str(row.get("selection", "nearest") or "nearest").strip().lower()
+            selection = row.get("selection")
+            if pd.isna(selection) or not selection:
+                selection = "nearest"
+            selection = str(selection).strip().lower()
             if selection not in {"nearest", "random"}:
                 raise ValueError(f"Operation {op_id} selection must be nearest or random")
             operations.loc[k, "selection"] = selection

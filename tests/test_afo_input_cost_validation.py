@@ -231,7 +231,7 @@ def test_scenario_bmp_record_uses_feedlot_cost_area_not_host_parcel(inputs, tmp_
 def test_legacy_concentration_mode_samples_prefixed_animal_count(tmp_path):
     """Legacy PLET load calculation uses the sampled count, not a NULL base."""
     from test_afo import _ctx, _state
-    from basin_bmp_sim.science.afo.feedlot import apply_afo_baseline
+    from basin_bmp_sim.science.afo.concentration_increment import initialize_concentration_increment_baseline
 
     package = _package(tmp_path/'legacy.gpkg')
     _alter(package, 'afo_animals', 'count', None)
@@ -240,7 +240,7 @@ def test_legacy_concentration_mode_samples_prefixed_animal_count(tmp_path):
     ctx = _ctx(data)
     state = _state()
     response = AnnualResponseState(state.pathway_load_rates)
-    apply_afo_baseline(ctx, state, response_state=response)
+    initialize_concentration_increment_baseline(ctx, state, response_state=response)
     assert response.afo.feedlot_pathway_rates[0, 0, 0] > 0
 
 

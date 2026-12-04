@@ -8,9 +8,9 @@ import pandas as pd
 import pytest
 
 from basin_bmp_sim.science.annual.state import AnnualResponseState
-from basin_bmp_sim.science.afo.recovery import apply_afo_feedlot_manure_effect
+from basin_bmp_sim.science.afo.feedlot_recovery import apply_afo_feedlot_manure_effect
 from basin_bmp_sim.config.annual.afo import load_afo_inputs
-from basin_bmp_sim.science.afo.manure import mass_afo_realization
+from basin_bmp_sim.science.afo.mass_balance import initialize_mass_balance
 from basin_bmp_sim.science.bmp_response.pathway_efficiency import _apply_pathway_reduction
 from basin_bmp_sim.execution.annual.runner import _run_one_scenario
 from annual_input_fixtures import native_inputs
@@ -41,10 +41,10 @@ def test_collection_gain_increases_field_mass_even_at_zero_baseline(tmp_path, mo
         from test_afo import _state
         state = _state()
         response = AnnualResponseState(state.pathway_load_rates)
-        _, ledger = mass_afo_realization(ctx, response_state=response, state=state)
+        _, ledger = initialize_mass_balance(ctx, response_state=response, state=state)
     else:
         response = AnnualResponseState(np.ones((4, 2, 2)))
-        _, ledger = mass_afo_realization(ctx, response_state=response)
+        _, ledger = initialize_mass_balance(ctx, response_state=response)
     before = response.afo.manure_pathway_rates.copy()
     current = response.pathway_load_rates.sum(axis=2).copy()
     changes = apply_afo_feedlot_manure_effect(ctx, '1', 313, current, response_state=response)
@@ -69,7 +69,7 @@ def test_earlier_field_bmp_still_treats_newly_collected_manure(tmp_path):
     ctx.parcel_ids = ['1', '2', '3', '4']
     ctx.parcel_area_ha = np.ones(4)
     response = AnnualResponseState(np.ones((4, 2, 2)))
-    mass_afo_realization(ctx, response_state=response)
+    initialize_mass_balance(ctx, response_state=response)
     # Full future source also needs the previously installed receiving-field BMP.
     _apply_pathway_reduction(ctx, 2, 0, 1., {'surface': 0.5, 'subsurface': 0.}, response_state=response)
     now = response.pathway_load_rates.sum(axis=2).copy()
@@ -89,7 +89,7 @@ def test_recovery_is_opt_in_and_applies_only_at_configured_host(tmp_path):
     ctx.parcel_ids = ['1', '2', '3', '4']
     ctx.parcel_area_ha = np.ones(4)
     response = AnnualResponseState(np.ones((4, 2, 2)))
-    mass_afo_realization(ctx, response_state=response)
+    initialize_mass_balance(ctx, response_state=response)
     initial = response.afo.manure_pathway_rates.copy()
     loads = response.pathway_load_rates.sum(axis=2).copy()
     assert apply_afo_feedlot_manure_effect(ctx, '1', 313, loads, response_state=response) == []
@@ -193,7 +193,7 @@ def test_sequential_capture_is_bounded_and_failure_scales_gain(tmp_path):
     ctx.parcel_ids = ['1', '2', '3', '4']
     ctx.parcel_area_ha = np.ones(4)
     response = AnnualResponseState(np.ones((4, 2, 2)))
-    mass_afo_realization(ctx, response_state=response)
+    initialize_mass_balance(ctx, response_state=response)
     current = response.pathway_load_rates.sum(axis=2).copy()
     apply_afo_feedlot_manure_effect(ctx, '1', 313, current, response_state=response, bmp_effect_scale=0.)
     assert response.afo.operations['A1']['current_collection'] == pytest.approx(0.2)

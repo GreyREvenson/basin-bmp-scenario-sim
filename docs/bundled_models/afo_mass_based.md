@@ -271,6 +271,7 @@ when `method: mass_based`. New/extended fields:
 | `afo_animals` | `tn_kg_1000kg_day`, `tp_kg_1000kg_day` | Optional overrides of nutrient excretion rates, kg N or P per 1,000 kg live animal mass per day |
 | `afo_manure_management` | `afo_id`, `tn_surface_export_fraction`, `tp_surface_export_fraction` | **Required** per operation; each 0–1, either a scalar or a `_value`/`_mean`/`_sd`/percentile distribution |
 | `afo_manure_management` | `collection_fraction`, `export_fraction`, `n_retention_fraction`, `p_retention_fraction` | Optional: defaults 1, 0, 1, 1 respectively |
+| `afo_operations` | `selection` | For sampled receiver allocation, `nearest` is the default for an omitted column or SQL NULL. Use `random` to sample other eligible fields at random. |
 | `afo_operations` | `manure_months` | Ignored for `mass_based`; retained only for concentration-increment runs |
 | `afo_manure_fields` | `weight` | Optional positive allocation weight: specify for **all** receivers of an operation or none |
 | `afo_field_eligibility` | `pid`, `eligible` (0/1) | **Statistical only**, receiver eligibility for a parcel; no PLET land-cover input required |

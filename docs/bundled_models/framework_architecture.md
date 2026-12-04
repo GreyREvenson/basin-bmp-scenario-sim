@@ -134,6 +134,16 @@ AFO input preparation normalizes fixed values and statistical distributions
 before worker execution. Runtime physical checks, receiving-field eligibility,
 capacity limits and per-realization shared-draw caches still apply.
 
+The PLET/RUSLE concentration-increment method initializes manure effects in
+`science.afo.concentration_increment`. Both annual formulations initialize
+mass-based manure loads in `science.afo.mass_balance`. Each method draws the
+animal counts once per realization in `science.afo.sampling` and selects
+receivers in `science.afo.manure_allocation`. Feedlot runoff calculations
+live in `science.afo.feedlot`. Later BMP placements update manure collection
+and receiving-field loads through `science.afo.feedlot_recovery`. The native
+runner uses `science.accounting.afo` to report operation budgets and parcel
+load components.
+
 ## Replay and physical inventory are different records
 
 `science.bmp_response.records.BMPResponseInputs` is a pending scientific request.

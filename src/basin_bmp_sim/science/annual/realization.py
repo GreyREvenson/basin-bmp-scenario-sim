@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Tuple
 import numpy as np
 from basin_bmp_sim.science.annual.state import AnnualResponseState
-from basin_bmp_sim.science.afo.recovery import apply_afo_feedlot_manure_effect
+from basin_bmp_sim.science.afo.feedlot_recovery import apply_afo_feedlot_manure_effect
 from basin_bmp_sim.science.formulations.builder import ScientificMethodPlan, build_method_plan
 from basin_bmp_sim.domain.placement import (
     OUTPUT_IMPACTED_PIDS,

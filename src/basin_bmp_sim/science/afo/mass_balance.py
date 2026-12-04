@@ -1,18 +1,25 @@
-"""Mass-based manure loading and annual export."""
+"""Mass-based manure loading and annual nutrient export."""
 
 from __future__ import annotations
 
-from basin_bmp_sim.science.annual.state import AnnualResponseState
-from basin_bmp_sim.science.random_streams import scientific_stream
 from typing import Any, Mapping
-import numpy as np
-from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual_surface_runoff_in
 
-from .parameters import _finite
-from .sampling import _draw, animal_rows
-from .allocation import _select_manure_fields
-from .feedlot import _feedlot_runoff_kg, STAT_FEEDLOT_RAIN_DAYS, STAT_FEEDLOT_RAIN_CORRECTION, STAT_FEEDLOT_RUNOFF_DAY_FRACTION
+import numpy as np
+
+from basin_bmp_sim.science.annual.state import AnnualResponseState
+from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual_surface_runoff_in
+from basin_bmp_sim.science.random_streams import scientific_stream
+
 from .excretion import animal_production
+from .feedlot import (
+    STAT_FEEDLOT_RAIN_CORRECTION,
+    STAT_FEEDLOT_RAIN_DAYS,
+    STAT_FEEDLOT_RUNOFF_DAY_FRACTION,
+    _feedlot_runoff_kg,
+)
+from .manure_allocation import _select_manure_fields
+from .parameters import _finite
+from .sampling import _draw, sample_animal_counts
 
 
 def manure_surface_export_kg(
@@ -48,7 +55,7 @@ def manure_surface_export_kg(
     return {"TN": n * n_fraction, "TP": p * p_fraction}
 
 
-def mass_afo_realization(
+def initialize_mass_balance(
     ctx: Any, *, response_state: AnnualResponseState, state: Any = None
 ) -> tuple[list[dict], list[dict]]:
     """Add AFO loads to PLET or statistical pathway arrays, once per scenario.
@@ -63,14 +70,7 @@ def mass_afo_realization(
     idx_map = {pid: i for i, pid in enumerate(pids)}
     areas = inputs["area_ha"]
     ops = inputs["operations"]
-    # Draw animal inventory once per realization; feedlot density and manure
-    # production must use the same realized animal counts.
-    realized_animals = []
-    for identity, animal in animal_rows(inputs["animals"]):
-        sampled = dict(animal)
-        with scientific_stream(ctx, "animal_population", *identity):
-            sampled["count"] = _draw(ctx, animal, "count")
-        realized_animals.append(sampled)
+    realized_animals = sample_animal_counts(ctx, inputs["animals"])
     footprint = {pid: 0. for pid in pids}
     for op in ops:
         footprint[str(op["pid"])] += float(op["feedlot_area_ha"])

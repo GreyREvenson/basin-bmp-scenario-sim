@@ -14,7 +14,7 @@ import pytest
 from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.science.afo.excretion import animal_production
 from basin_bmp_sim.config.annual.afo import load_afo_inputs, reference_excretion_factors
-from basin_bmp_sim.science.afo.manure import mass_afo_realization
+from basin_bmp_sim.science.afo.mass_balance import initialize_mass_balance
 from basin_bmp_sim.config.annual.inputs import load_and_validate_all
 from basin_bmp_sim.config.annual.settings import resolve_config_paths
 from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner
@@ -306,7 +306,7 @@ def test_mass_realization_uses_loaded_reference_and_preserves_nutrients(tmp_path
         pytest.fail("Reference CSV must not be read inside a realization")
 
     monkeypatch.setattr("basin_bmp_sim.config.annual.afo.reference_excretion_factors", unexpected_read)
-    _, ledger = mass_afo_realization(ctx, response_state=response, state=state)
+    _, ledger = initialize_mass_balance(ctx, response_state=response, state=state)
     for generated, applied, retained in [
         ("animal_n_produced_kg", "tn_applied_kg", .8 * .9 * .7),
         ("animal_p_produced_kg", "tp_applied_kg", .8 * .9 * .9),

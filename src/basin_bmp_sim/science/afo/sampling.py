@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from basin_bmp_sim.common.distributions import sample_stats_bounded
+from basin_bmp_sim.science.random_streams import scientific_stream
 
 from .parameters import _finite
 
@@ -48,3 +49,14 @@ def _draw(
         value = supplied
     return _finite(value, key, minimum, 1 if fraction else
                    (maximum if maximum is not None else float("inf")))
+
+
+def sample_animal_counts(ctx: Any, animals: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Copy each cohort with its realized head count for this annual baseline."""
+    realized = []
+    for identity, animal in animal_rows(animals):
+        cohort = dict(animal)
+        with scientific_stream(ctx, "animal_population", *identity):
+            cohort["count"] = _draw(ctx, animal, "count")
+        realized.append(cohort)
+    return realized

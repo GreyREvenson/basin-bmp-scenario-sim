@@ -11,9 +11,9 @@ from test_afo_input_cost_validation import _alter
 from test_input_distribution_standardization import Ctx
 from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.config.annual.afo import load_afo_inputs
-from basin_bmp_sim.science.afo.feedlot import apply_afo_baseline
-from basin_bmp_sim.science.afo.manure import mass_afo_realization
-from basin_bmp_sim.science.afo.recovery import apply_afo_feedlot_manure_effect
+from basin_bmp_sim.science.afo.concentration_increment import initialize_concentration_increment_baseline
+from basin_bmp_sim.science.afo.mass_balance import initialize_mass_balance
+from basin_bmp_sim.science.afo.feedlot_recovery import apply_afo_feedlot_manure_effect
 
 def _stochastic_package(root, mode):
     if mode == "concentration_increment":
@@ -88,13 +88,13 @@ def _run(root, mode, monkeypatch):
     if mode == "concentration_increment":
         ctx.afo_inputs = load_afo_inputs(path, _parcels(), ctx.pollutants)
         _forbid_reparsing(monkeypatch)
-        assignments = apply_afo_baseline(ctx, state, response_state=response_state)
+        assignments = initialize_concentration_increment_baseline(ctx, state, response_state=response_state)
         ledger, recovery = [], []
     else:
         ctx.afo_inputs = _load(path, mode=mode, feedlot_bmp_cps=[313],
                                runoff_adjusted_export=True, reference_runoff_mm=200)
         _forbid_reparsing(monkeypatch)
-        assignments, ledger = mass_afo_realization(ctx, state=state, response_state=response_state)
+        assignments, ledger = initialize_mass_balance(ctx, state=state, response_state=response_state)
         recovery = apply_afo_feedlot_manure_effect(
             ctx, "1", 313, response_state.pathway_load_rates.sum(axis=2),
             response_state=response_state,

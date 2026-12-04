@@ -23,7 +23,11 @@ def test_afo_submodules_have_single_canonical_owners() -> None:
     assert reference_excretion_factors.__module__ == "basin_bmp_sim.config.annual.afo"
     assert not hasattr(importlib.import_module("basin_bmp_sim.science.afo.excretion"),
                        "reference_excretion_factors")
-    for name in ("parameters", "sampling", "allocation", "feedlot", "excretion", "manure", "recovery"):
+    feedlot = importlib.import_module("basin_bmp_sim.science.afo.feedlot")
+    assert not hasattr(feedlot, "apply_afo_baseline")
+    assert not hasattr(feedlot, "initialize_concentration_increment_baseline")
+    for name in ("parameters", "sampling", "manure_allocation", "concentration_increment",
+                 "excretion", "mass_balance", "feedlot_recovery"):
         assert importlib.import_module(f"basin_bmp_sim.science.afo.{name}")
 
 

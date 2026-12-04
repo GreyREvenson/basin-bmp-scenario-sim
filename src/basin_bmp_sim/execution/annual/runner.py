@@ -34,7 +34,7 @@ from basin_bmp_sim.outputs.annual_trajectories import (
 )
 from basin_bmp_sim.science.annual.context import AnnualScientificContext
 from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
-from basin_bmp_sim.science.accounting.afo_accounting import (
+from basin_bmp_sim.science.accounting.afo import (
     build_operation_budget_rows, build_load_component_rows,
 )
 from basin_bmp_sim.science.formulations.plet_rusle.diagnostics import build_parameter_diagnostics

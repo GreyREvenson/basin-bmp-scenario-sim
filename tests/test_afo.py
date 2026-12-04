@@ -12,7 +12,8 @@ from shapely.geometry import box
 
 from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.config.annual.afo import load_afo_inputs
-from basin_bmp_sim.science.afo.feedlot import apply_afo_baseline, _feedlot_runoff_kg
+from basin_bmp_sim.science.afo.concentration_increment import initialize_concentration_increment_baseline
+from basin_bmp_sim.science.afo.feedlot import _feedlot_runoff_kg
 from basin_bmp_sim.science.bmp_response.pathway_efficiency import _get_pathway_load_rates, _apply_pathway_reduction
 from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual_surface_runoff_in
 
@@ -85,7 +86,7 @@ def test_explicit_allocation_applies_manure_and_feedlot_without_subsurface_incre
     state = _state()
     context = _ctx(data)
     response = AnnualResponseState(state.pathway_load_rates)
-    allocation = apply_afo_baseline(context, state, response_state=response)
+    allocation = initialize_concentration_increment_baseline(context, state, response_state=response)
     assert {(x["afo_id"], x["receiving_pid"]) for x in allocation} == {("A1", "1"), ("A1", "3")}
     assert state.concentrations[2]["TN"] == pytest.approx(6.)  # 2+(6/12)*8
     assert state.concentrations[1]["TN"] == 2.
@@ -110,7 +111,7 @@ def test_manure_increment_is_independent_of_background_concentration(tmp_path):
     state = _state()
     state.concentrations[2]["TN"] = 20.0  # greater than sampled increment
     response = AnnualResponseState(state.pathway_load_rates)
-    apply_afo_baseline(_ctx(data), state, response_state=response)
+    initialize_concentration_increment_baseline(_ctx(data), state, response_state=response)
     assert state.concentrations[2]["TN"] == pytest.approx(20.5)
     assert state.concentrations[0]["TN"] == pytest.approx(2.4)  # host 80% eligible
     assert state.pathway_load_rates[2, 0, 1] == pytest.approx(2.)  # no manure subsurface
@@ -125,7 +126,7 @@ def test_zero_manure_increment_and_reject_negative(tmp_path):
     data = load_afo_inputs(package, _parcels(), ["TN", "TP"])
     state = _state()
     response = AnnualResponseState(state.pathway_load_rates)
-    apply_afo_baseline(_ctx(data), state, response_state=response)
+    initialize_concentration_increment_baseline(_ctx(data), state, response_state=response)
     assert state.concentrations[2]["TN"] == pytest.approx(2.)
     with sqlite3.connect(package) as conn:
         conn.execute(
@@ -142,7 +143,7 @@ def test_negative_sampled_manure_increment_rejected(tmp_path):
     with pytest.raises(ValueError, match="sampled manure concentration increment"):
         state = _state()
         response = AnnualResponseState(state.pathway_load_rates)
-        apply_afo_baseline(context, state, response_state=response)
+        initialize_concentration_increment_baseline(context, state, response_state=response)
 
 
 def test_old_absolute_manured_table_is_not_accepted(tmp_path):
@@ -172,20 +173,39 @@ def test_sampled_selection_defaults_when_optional_column_is_absent(tmp_path):
     assert pd.isna(explicit_op.get("selection"))
 
 
+def test_sampled_selection_sql_null_defaults_when_another_operation_uses_random(tmp_path):
+    package = _package(tmp_path / "afo.gpkg", allocation="sampled", selection="random")
+    with sqlite3.connect(package) as conn:
+        operations = pd.read_sql_query("SELECT * FROM afo_operations", conn)
+        operations.assign(afo_id="A2", pid=2).to_sql("afo_operations", conn, if_exists="append", index=False)
+        animals = pd.read_sql_query("SELECT * FROM afo_animals", conn)
+        animals.assign(afo_id="A2").to_sql("afo_animals", conn, if_exists="append", index=False)
+        conn.execute("UPDATE afo_operations SET selection = NULL WHERE afo_id = 'A1'")
+
+    prepared = load_afo_inputs(package, _parcels(), ["TN", "TP"])
+    selections = {op["afo_id"]: op["selection"] for op in prepared["operations"]}
+    assert selections == {"A1": "nearest", "A2": "random"}
+
+    with sqlite3.connect(package) as conn:
+        conn.execute("UPDATE afo_operations SET selection = 'nan' WHERE afo_id = 'A1'")
+    with pytest.raises(ValueError, match="Operation A1 selection must be nearest or random"):
+        load_afo_inputs(package, _parcels(), ["TN", "TP"])
+
+
 def test_sampled_nearest_and_random_assignment(tmp_path):
     data = load_afo_inputs(_package(tmp_path / "afo.gpkg", allocation="sampled"), _parcels(), ["TN", "TP"])
     state = _state()
     response = AnnualResponseState(state.pathway_load_rates)
-    assignments = apply_afo_baseline(_ctx(data), state, response_state=response)
+    assignments = initialize_concentration_increment_baseline(_ctx(data), state, response_state=response)
     assert [a["receiving_pid"] for a in assignments] == ["1", "2"]
     # The host is included and the random choice is reproducible for a seed.
     data["operations"][0]["selection"] = "random"
     state = _state()
     response = AnnualResponseState(state.pathway_load_rates)
-    a = apply_afo_baseline(_ctx(data, seed=8), state, response_state=response)
+    a = initialize_concentration_increment_baseline(_ctx(data, seed=8), state, response_state=response)
     state = _state()
     response = AnnualResponseState(state.pathway_load_rates)
-    b = apply_afo_baseline(_ctx(data, seed=8), state, response_state=response)
+    b = initialize_concentration_increment_baseline(_ctx(data, seed=8), state, response_state=response)
     assert a == b
     assert len(a) == 2 and a[0]["receiving_pid"] == "1"
     assert a[1]["receiving_pid"] in {"2", "3", "4"}
@@ -203,7 +223,7 @@ def test_invalid_host_duplicate_and_unsuitable_receiving_parcel(tmp_path):
     state.parameters[2]["land_cover"] = "forest"
     with pytest.raises(ValueError, match="lacks eligible"):
         response = AnnualResponseState(state.pathway_load_rates)
-        apply_afo_baseline(_ctx(data), state, response_state=response)
+        initialize_concentration_increment_baseline(_ctx(data), state, response_state=response)
 
 
 def test_feedlot_bmp_reduces_only_feedlot_and_field_bmp_preserves_it(tmp_path):
@@ -211,7 +231,7 @@ def test_feedlot_bmp_reduces_only_feedlot_and_field_bmp_preserves_it(tmp_path):
     state = _state()
     context = _ctx(data)
     response = AnnualResponseState(state.pathway_load_rates)
-    apply_afo_baseline(context, state, response_state=response)
+    initialize_concentration_increment_baseline(context, state, response_state=response)
     feedlot_before = response.afo.feedlot_pathway_rates[0, 0, 0]
     field_before = response.pathway_load_rates[0, 0, 0] - feedlot_before
     assert _get_pathway_load_rates(context, 0, 0, 0, response_state=response, targets_feedlot=True)["surface"] == pytest.approx(feedlot_before)

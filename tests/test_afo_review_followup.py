@@ -8,7 +8,7 @@ import pytest
 from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.science.afo.feedlot import STAT_FEEDLOT_RAIN_DAYS, STAT_FEEDLOT_RAIN_CORRECTION, STAT_FEEDLOT_RUNOFF_DAY_FRACTION, _feedlot_runoff_kg
 from basin_bmp_sim.config.annual.afo import load_afo_inputs
-from basin_bmp_sim.science.afo.manure import mass_afo_realization
+from basin_bmp_sim.science.afo.mass_balance import initialize_mass_balance
 from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual_surface_runoff_in
 from test_afo import _ctx, _package, _parcels
 from test_afo_mass import _mass_package, _load
@@ -19,7 +19,7 @@ def test_statistical_feedlot_uses_plet_cn_with_annual_precip(tmp_path):
     ctx = _ctx(inputs)
     ctx.parcel_ids = ["1", "2", "3", "4"]
     response = AnnualResponseState(np.zeros((4, 2, 2)))
-    mass_afo_realization(ctx, response_state=response)
+    initialize_mass_balance(ctx, response_state=response)
     op = inputs["operations"][0]
     animals = [dict(a, count=a["count"]) for a in inputs["animals"]]
     expected = _feedlot_runoff_kg(
@@ -61,7 +61,7 @@ def test_statistical_rain_days_and_precipitation_distribution(tmp_path):
     ctx = _ctx(inputs)
     ctx.parcel_ids = ["1", "2", "3", "4"]
     response = AnnualResponseState(np.zeros((4, 2, 2)))
-    mass_afo_realization(ctx, response_state=response)
+    initialize_mass_balance(ctx, response_state=response)
     animals = [dict(a, count=a["count"]) for a in inputs["animals"]]
     expected = _feedlot_runoff_kg(
         inputs["operations"][0], animals,
@@ -80,7 +80,7 @@ def test_no_feedlot_sediment_source_displaces_background_tss(tmp_path):
     ctx.parcel_ids = ["1", "2", "3", "4"]
     response = AnnualResponseState(np.ones((4, 3, 2)))
     response.pathway_load_rates[:, 2, :] = [6, 4]
-    mass_afo_realization(ctx, response_state=response)
+    initialize_mass_balance(ctx, response_state=response)
     assert np.all(response.afo.feedlot_pathway_rates[:, 2, :] == 0)
     assert response.pathway_load_rates[0, 2, 0] == pytest.approx(6 * 0.8)
     assert response.pathway_load_rates[0, 2, 1] == pytest.approx(4 * 0.8)

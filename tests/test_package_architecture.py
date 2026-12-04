@@ -25,7 +25,11 @@ def test_source_tree_has_single_package_and_no_legacy_alias_files():
     assert not (package / "bmp.py").exists()
     assert not (package / "plotting.py").exists()
     assert not (package / "summaries.py").exists()
-    for relative in ("domain/constants.py", "config/schema.py", "science/afo/inputs.py", "science/afo/shared.py"):
+    for relative in (
+        "domain/constants.py", "config/schema.py", "science/afo/inputs.py", "science/afo/shared.py",
+        "science/afo/allocation.py", "science/afo/manure.py", "science/afo/recovery.py",
+        "science/accounting/afo_accounting.py",
+    ):
         assert not (package / relative).exists(), relative
     # Internal package migrations must not leave competing Python owners.
     # Bytecode remnants from an editable installation are harmless.
@@ -43,7 +47,9 @@ def test_internal_python_imports_use_canonical_package_name():
         "basin_bmp_sim.config.schema", "basin_bmp_sim.config.validation",
         "basin_bmp_sim.config.settings", "basin_bmp_sim.config.reporting",
         "basin_bmp_sim.science.assemblies", "basin_bmp_sim.science.afo.inputs",
-        "basin_bmp_sim.science.afo.shared",
+        "basin_bmp_sim.science.afo.shared", "basin_bmp_sim.science.afo.allocation",
+        "basin_bmp_sim.science.afo.manure", "basin_bmp_sim.science.afo.recovery",
+        "basin_bmp_sim.science.accounting.afo_accounting",
         "basin_bmp_sim.science.formulations.formulation_registry",
         "basin_bmp_sim.science.formulations.formulation_builder",
         "basin_bmp_sim.reporting", "basin_bmp_sim.certification",

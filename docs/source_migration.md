@@ -372,6 +372,18 @@ its HUC row, followed by the domain default.
 production. Scripts that use `science.random_streams.animal_rows` can import
 `animal_rows` from `science.afo.sampling`.
 
+For scripts that call a manure baseline or inspect native nutrient budgets
+directly, the following imports are relative to `basin_bmp_sim.science`.
+
+| Previous import | Current import |
+|---|---|
+| `afo.feedlot.apply_afo_baseline` | `afo.concentration_increment.initialize_concentration_increment_baseline` |
+| `afo.manure.mass_afo_realization` | `afo.mass_balance.initialize_mass_balance` |
+| `afo.manure.manure_surface_export_kg` | `afo.mass_balance.manure_surface_export_kg` |
+| `afo.allocation._select_manure_fields` | `afo.manure_allocation._select_manure_fields` |
+| `afo.recovery.apply_afo_feedlot_manure_effect` | `afo.feedlot_recovery.apply_afo_feedlot_manure_effect` |
+| `accounting.afo_accounting` | `accounting.afo` for `build_operation_budget_rows` and `build_load_component_rows` |
+
 ## Inspecting a scientific realization
 
 For scripts that inspected `AnnualScientificContext`, read current pathway
