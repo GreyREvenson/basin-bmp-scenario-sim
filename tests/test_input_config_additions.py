@@ -5,8 +5,8 @@ from basin_bmp_sim.config import spatial_loading
 import pandas as pd
 import pytest
 
-import basin_bmp_sim.config.loading as input_config
-import basin_bmp_sim.config.plet_loading as plet_inputs
+import basin_bmp_sim.config.annual.inputs as input_config
+import basin_bmp_sim.config.annual.plet_rusle as plet_inputs
 from basin_bmp_sim.config.keys import (
     CFG_CPS,
     CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS,

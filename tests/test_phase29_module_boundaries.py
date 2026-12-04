@@ -13,7 +13,11 @@ _PACKAGE = Path(__file__).resolve().parents[1] / "src" / "basin_bmp_sim"
 
 
 def test_removed_monoliths_have_no_compatibility_stubs() -> None:
-    assert not (_PACKAGE / "config" / "validation.py").exists()
+    for filename in (
+        "validation.py", "loading.py", "plet_loading.py", "plet_tables.py",
+        "bmp_loading.py", "statistical_loading.py",
+    ):
+        assert not (_PACKAGE / "config" / filename).exists(), filename
     assert not (_PACKAGE / "science" / "plet_rusle.py").exists()
     # An in-place upgrade can leave ignored bytecode after Git removes the source.
     retired = _PACKAGE / "implementation"
@@ -43,7 +47,7 @@ def test_removed_monoliths_have_no_compatibility_stubs() -> None:
         "config.validation.selection",
         "config.validation.statistical",
         "config.table_sources",
-        "config.plet_loading",
+        "config.annual.plet_rusle",
         "config.strategy",
         "config.parcel_source",
         "bmp_generation.strategy",

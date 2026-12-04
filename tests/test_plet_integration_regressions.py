@@ -61,7 +61,7 @@ def test_wetland_baseline_mass_inputs_can_preserve_originating_parcels() -> None
 
 def _patch_loader_preamble(monkeypatch) -> None:
     """Bypass unrelated file I/O so load-generation config errors are isolated."""
-    import basin_bmp_sim.config.loading as input_config
+    import basin_bmp_sim.config.annual.inputs as input_config
 
     monkeypatch.setattr(input_config, "normalize_config", lambda cfg: cfg)
     monkeypatch.setattr(input_config, "validate_config", lambda cfg: None)
@@ -108,7 +108,7 @@ def test_removed_pathway_mode_key_is_rejected(monkeypatch) -> None:
 
     import pytest
 
-    from basin_bmp_sim.config.loading import load_and_validate_all
+    from basin_bmp_sim.config.annual.inputs import load_and_validate_all
 
     _patch_loader_preamble(monkeypatch)
     cfg = {
@@ -128,7 +128,7 @@ def test_unknown_load_generation_mode_is_rejected(monkeypatch) -> None:
 
     import pytest
 
-    from basin_bmp_sim.config.loading import load_and_validate_all
+    from basin_bmp_sim.config.annual.inputs import load_and_validate_all
 
     _patch_loader_preamble(monkeypatch)
     cfg = {"load_generation": {"mode": "plet_rusel"}}

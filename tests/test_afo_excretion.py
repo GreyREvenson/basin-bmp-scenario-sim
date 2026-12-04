@@ -15,7 +15,7 @@ from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.science.afo.excretion import animal_production, reference_excretion_factors
 from basin_bmp_sim.science.afo.inputs import load_afo_inputs
 from basin_bmp_sim.science.afo.manure import mass_afo_realization
-from basin_bmp_sim.config.loading import load_and_validate_all
+from basin_bmp_sim.config.annual.inputs import load_and_validate_all
 from basin_bmp_sim.config.settings import resolve_config_paths
 from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner
 from test_afo import _package, _parcels, _state

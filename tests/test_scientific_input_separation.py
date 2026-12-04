@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 from basin_bmp_sim.common.utils import concat_input_rows
-from basin_bmp_sim.config.loading import load_and_validate_all
+from basin_bmp_sim.config.annual.inputs import load_and_validate_all
 from basin_bmp_sim.config.settings import scientific_config
 from basin_bmp_sim.science.annual.evaluator import create_evaluator
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy

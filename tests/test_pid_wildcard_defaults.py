@@ -14,7 +14,6 @@ from basin_bmp_sim.common.columns import (
     COL_SDR_F_TO_S,
     COL_SDR_S_TO_O,
 )
-import basin_bmp_sim.config.loading as input_config
 from basin_bmp_sim.config.spatial_loading import _build_parcel_down_map, _complete_delivery_ratio_defaults
 
 

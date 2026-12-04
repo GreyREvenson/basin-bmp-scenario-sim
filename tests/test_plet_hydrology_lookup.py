@@ -5,8 +5,8 @@ import logging
 import pandas as pd
 import pytest
 
-from basin_bmp_sim.config.plet_loading import _load_plet_hydrology_lookup, _load_plet_parameter_table
-from basin_bmp_sim.config.plet_loading import plet_hydrology_from_classifications
+from basin_bmp_sim.config.annual.plet_rusle import _load_plet_hydrology_lookup, _load_plet_parameter_table
+from basin_bmp_sim.config.annual.plet_rusle import plet_hydrology_from_classifications
 from basin_bmp_sim.config.validation.plet import validate_plet_input_table
 
 PLET_REFERENCE_VALUES = {

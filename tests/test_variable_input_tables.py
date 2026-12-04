@@ -1,7 +1,7 @@
 from __future__ import annotations
 from basin_bmp_sim.config.settings import normalize_config
 from basin_bmp_sim.config import spatial_loading
-from basin_bmp_sim.config import table_sources
+from basin_bmp_sim.config.annual import plet_rusle
 
 import sqlite3
 from pathlib import Path
@@ -9,7 +9,6 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from basin_bmp_sim.config import loading as input_config
 from basin_bmp_sim.config.validation.configuration import validate_config
 
 
@@ -47,7 +46,7 @@ def test_parameter_tables_are_assembled_into_runtime_long_form(tmp_path) -> None
             ),
         },
     )
-    out = table_sources._assemble_parcel_parameter_source({"parcels": str(gpkg)}, Logger())
+    out = plet_rusle._assemble_parcel_parameter_source({"parcels": str(gpkg)}, Logger())
     assert set(out["parameter"]) == {"annual_precip_in", "avg_rain_in", "land_cover", "k"}
     assert out.loc[out["parameter"] == "land_cover", "value"].iloc[0] == "cropland"
 
@@ -65,7 +64,7 @@ def test_hydrology_tables_are_separate_and_preserve_distributions(tmp_path) -> N
             ),
         },
     )
-    out = table_sources._assemble_plet_hydrology_source({"parcels": str(gpkg)}, Logger())
+    out = plet_rusle._assemble_plet_hydrology_source({"parcels": str(gpkg)}, Logger())
     assert set(out["parameter"]) == {"cn", "infiltration_fraction"}
     cn = out[out["parameter"] == "cn"].iloc[0]
     assert cn["mean"] == pytest.approx(78.0)
@@ -85,7 +84,7 @@ def test_surface_and_subsurface_concentrations_are_distinct_variable_tables(tmp_
             ),
         },
     )
-    out = table_sources._assemble_plet_concentration_source({"parcels": str(gpkg)}, Logger())
+    out = plet_rusle._assemble_plet_concentration_source({"parcels": str(gpkg)}, Logger())
     got = {(r.pollutant, r.pathway): r.value for r in out.itertuples()}
     assert got[("TN", "surface")] == pytest.approx(2.0)
     assert got[("TN", "subsurface")] == pytest.approx(5.5)

@@ -1,16 +1,11 @@
-"""Orchestrate construction of the validated watershed simulation input bundle."""
+"""Load and validate inputs for the bundled annual watershed formulations."""
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Dict, List
 import numpy as np
-from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
-    _rows_for_pid,
-    canonical_parameter_name,
-    PLET_PATHWAY_VALUES,
-    RUSLE_PARAMETER_NAMES,
-)
+from basin_bmp_sim.science.formulations.plet_rusle.parameters import PLET_PATHWAY_VALUES
 from basin_bmp_sim.common.columns import COL_MEAN, COL_OID, COL_PID, COL_TARGET, COL_PATHWAY
 from basin_bmp_sim.config.keys import (
     CFG_BMP_EFFICIENCY,
@@ -26,7 +21,6 @@ from basin_bmp_sim.config.keys import (
     CFG_LOAD_GENERATION,
     LOAD_MODE_STATISTICAL,
     LOAD_MODE_PLET_RUSLE,
-    LOAD_RUSLE_INPUTS,
     LOAD_GROUNDWATER_LOADS,
     LOAD_TREAT_GROUNDWATER_WITH_BMPS,
 )
@@ -36,31 +30,18 @@ from basin_bmp_sim.science.pollutants import normalize_pollutant_label
 from basin_bmp_sim.common.logging import log_scope
 from basin_bmp_sim.domain.statistics_validation import validate_unique_rows
 from basin_bmp_sim.config.validation.configuration import validate_config
-from basin_bmp_sim.config.validation.plet import validate_plet_runtime_inputs
 from basin_bmp_sim.config.validation.statistical import (
     validate_statistical_efficiency_coverage,
     validate_statistical_load_rates,
 )
-from basin_bmp_sim.config.plet_tables import _append_parameter_defaults
 from basin_bmp_sim.config.settings import normalize_config, scientific_config
 from basin_bmp_sim.config.table_sources import (
     _validate_explicit_references,
     _validate_input_package_schema,
     _read_gpkg_input_table,
-    _assemble_parcel_parameter_source,
-    _assemble_plet_hydrology_source,
-    _assemble_plet_concentration_source,
 )
-from basin_bmp_sim.config.plet_loading import (
-    _effective_plet_classification_pairs,
-    _load_parameter_stats_table,
-    _load_plet_parameter_table,
-    _load_plet_hydrology_lookup,
-    _load_pollutant_concentrations,
-    _split_plet_concentrations,
-)
-
-from basin_bmp_sim.config import spatial_loading, bmp_loading, statistical_loading
+from basin_bmp_sim.config import spatial_loading
+from basin_bmp_sim.config.annual import bmp_response, plet_rusle, statistical, strategy
 
 
 def _load_pollutants(cfg: Dict[str, Any]) -> List[str]:
@@ -187,7 +168,7 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any, *, include_strategy:
         pollutants = _load_pollutants(cfg)
         cps = _load_cps(cfg)
         selection_path = ci_get(cfg, CFG_BMP_SEL)
-        bmp_selection_table = (bmp_loading.load_bmp_selection_probabilities(selection_path, cps, logger)
+        bmp_selection_table = (strategy.load_bmp_selection_probabilities(selection_path, cps, logger)
                                if include_strategy and selection_path else None)
 
         load_generation = ci_get(cfg, CFG_LOAD_GENERATION) or {}
@@ -248,85 +229,27 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any, *, include_strategy:
 
         if ci_get(cfg, CFG_BMP_EFFICIENCY) is None:
             raise ValueError("bmp_efficiency is required")
-        bmp_eff = bmp_loading._load_bmp_efficiency(
+        bmp_eff = bmp_response._load_bmp_efficiency(
             cfg, cps, pollutants, logger,
         )
-        bmp_cost = bmp_loading._load_bmp_cost(cfg, cps, logger) if include_strategy else None
+        bmp_cost = strategy._load_bmp_cost(cfg, cps, logger) if include_strategy else None
 
-        plet_inputs = None
-        rusle_inputs = None
-        pollutant_concentrations = None
-        groundwater_concentrations = None
         if load_mode == LOAD_MODE_PLET_RUSLE:
-            package_parameters = _assemble_parcel_parameter_source(cfg, logger, **input_kwargs)
-            if package_parameters is None:
-                raise ValueError(
-                    "plet_rusle mode requires dedicated input_* parameter tables in parcels.gpkg"
-                )
-            canonical_names = package_parameters["parameter"].map(canonical_parameter_name)
-            rusle_mask = canonical_names.isin(set(RUSLE_PARAMETER_NAMES))
-            plet_source = package_parameters.loc[~rusle_mask].copy()
-            rusle_rows = package_parameters.loc[rusle_mask].copy()
-            rusle_source = None if rusle_rows.empty else rusle_rows
-
-            plet_inputs = _load_plet_parameter_table(
-                plet_source,
-                [int(pid) for pid in sel[COL_PID].tolist()] if include_strategy else parcel_ids,
-                logger,
+            plet_tables, hydrology_lookup = plet_rusle.load_plet_rusle_tables(
+                cfg, parcel_ids, pollutants, logger, selection=sel, input_tables=input_tables,
             )
-            if plet_inputs is None:
-                raise ValueError(
-                    "plet_rusle mode requires dedicated PLET input_* tables in parcels.gpkg"
-                )
-            required_hydrology_pairs = _effective_plet_classification_pairs(
-                plet_inputs, parcel_ids
-            )
-            hydrology_source = _assemble_plet_hydrology_source(cfg, logger, **input_kwargs)
-            parcel_pairs = {}
-            if COL_PID in hydrology_source:
-                for pid in parcel_ids:
-                    effective = {row["parameter"]: row["value"] for row in _rows_for_pid(plet_inputs, pid)}
-                    parcel_pairs[pid] = (effective["land_cover"], effective["hsg"])
-            plet_hydrology_lookup = _load_plet_hydrology_lookup(
-                hydrology_source,
-                logger,
-                required_pairs=required_hydrology_pairs,
-                **({"required_parcel_pairs": parcel_pairs} if parcel_pairs else {}),
-            )
-            load_generation["_hydrology_lookup_table"] = plet_hydrology_lookup
-            rusle_inputs = _load_parameter_stats_table(
-                rusle_source, LOAD_RUSLE_INPUTS, logger,
-                parcel_ids=parcel_ids,
-            )
-            concentration_source = _assemble_plet_concentration_source(cfg, logger, **input_kwargs)
-            unified_concentrations = _load_pollutant_concentrations(
-                concentration_source,
-                pollutants,
-                logger,
-                parcel_ids=parcel_ids,
-            )
-            pollutant_concentrations, groundwater_concentrations = _split_plet_concentrations(
-                unified_concentrations
-            )
-            # Validate required coverage before optional defaults are appended.
-            # This prevents missing required inputs from silently becoming
-            # plausible-looking zero/default model values.
-            validate_plet_runtime_inputs(
-                plet_inputs,
-                rusle_inputs,
-                pollutant_concentrations,
-                groundwater_concentrations,
-                parcel_ids,
-                pollutants,
-            )
-            plet_inputs = _append_parameter_defaults(plet_inputs, pollutants)
+            load_generation["_hydrology_lookup_table"] = hydrology_lookup
             pollutant_load_rate = None
             pathways = list(PLET_PATHWAY_VALUES)
             pollutant_load_rate_is_aggregate = False
             pollutant_load_rate_pathway_fractions: Dict[str, float] = {}
-            bmp_eff = bmp_loading._complete_plet_bmp_efficiency_coverage(bmp_eff, cps, pollutants, logger)
+            bmp_eff = bmp_response._complete_plet_bmp_efficiency_coverage(bmp_eff, cps, pollutants, logger)
         else:
-            pollutant_load_rate = statistical_loading._load_pollutant_load_rate(
+            plet_tables = dict(
+                plet_inputs=None, rusle_inputs=None,
+                pollutant_concentrations=None, groundwater_concentrations=None,
+            )
+            pollutant_load_rate = statistical._load_pollutant_load_rate(
                 cfg, parcels, pollutants, logger, **input_kwargs,
             )
             load_rate_pathways, pollutant_load_rate_is_aggregate = validate_statistical_load_rates(
@@ -337,7 +260,7 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any, *, include_strategy:
                     pathways = list(dict.fromkeys(bmp_eff[COL_PATHWAY].astype(str).tolist()))
                 else:
                     pathways = ["surface"]
-                pollutant_load_rate_pathway_fractions = statistical_loading._resolve_aggregate_pathway_fractions(
+                pollutant_load_rate_pathway_fractions = statistical._resolve_aggregate_pathway_fractions(
                     cfg, load_generation, pathways
                 )
             else:
@@ -432,10 +355,7 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any, *, include_strategy:
         pollutant_load_rate=pollutant_load_rate,
         delivery_ratios=delivery_ratios,
         load_generation=load_generation,
-        plet_inputs=plet_inputs,
-        rusle_inputs=rusle_inputs,
-        pollutant_concentrations=pollutant_concentrations,
-        groundwater_concentrations=groundwater_concentrations,
+        **plet_tables,
         pathways=pathways,
         pollutant_load_rate_pathway_fractions=pollutant_load_rate_pathway_fractions,
         pollutant_load_rate_is_aggregate=pollutant_load_rate_is_aggregate,

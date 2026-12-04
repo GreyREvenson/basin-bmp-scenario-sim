@@ -11,12 +11,11 @@ import pandas as pd
 import pytest
 from shapely.geometry import Point, box
 
-from basin_bmp_sim.config import loading as input_config
 import basin_bmp_sim.config.table_sources as input_tables
 from basin_bmp_sim.common.landscape_geometry import ensure_metric_crs, reproject_geometry
 from basin_bmp_sim.config.table_sources import _merge_csvs, _normalize_integer_identifier_value, _validate_input_package_schema
-from basin_bmp_sim.config.loading import _load_cps
-from basin_bmp_sim.config.plet_loading import _load_plet_hydrology_lookup
+from basin_bmp_sim.config.annual.inputs import _load_cps
+from basin_bmp_sim.config.annual.plet_rusle import _load_plet_hydrology_lookup
 from basin_bmp_sim.science.formulations.plet_rusle.parameters import _plet_parameter_defaults
 from basin_bmp_sim.common.io import MissingInputTableError, read_geopackage_table, read_geopackage_table_info
 

@@ -4,14 +4,18 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Union, Tuple
+
+import numpy as np
 import pandas as pd
-from basin_bmp_sim.common.utils import concat_input_rows
+
 from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
+    _plet_parameter_defaults,
     _rows_for_pid,
     canonical_parameter_name,
     normalize_plet_hsg,
     normalize_plet_land_cover,
     PLET_PATHWAY_VALUES,
+    RUSLE_PARAMETER_NAMES,
 )
 from basin_bmp_sim.common.columns import (
     COL_PID,
@@ -24,6 +28,7 @@ from basin_bmp_sim.config.keys import (
     CFG_PARCELS,
     CFG_HUC_PARAMETERS,
     LOAD_PLET_INPUTS,
+    LOAD_RUSLE_INPUTS,
     LOAD_CONCENTRATIONS,
     PLET_HYDROLOGY_LABEL as _PLET_HYDROLOGY_LABEL,
 )
@@ -31,6 +36,9 @@ from basin_bmp_sim.config.annual.geopackage_schema import (
     GPKG_PARCEL_HUC12_TABLE,
     GPKG_PLET_HUC12_LAYER,
     HUC12_PLET_PARAMETER_INPUT_TABLES,
+    PARCEL_PARAMETER_INPUT_TABLES,
+    GPKG_INPUT_CURVE_NUMBER,
+    GPKG_INPUT_INFILTRATION_FRACTION,
     GPKG_INPUT_SURFACE_CONCENTRATION,
     GPKG_INPUT_SUBSURFACE_CONCENTRATION,
 )
@@ -40,7 +48,7 @@ from basin_bmp_sim.common.io import (
     read_csv_table,
     read_geodataframe,
 )
-from basin_bmp_sim.common.utils import ci_get, normalize_columns
+from basin_bmp_sim.common.utils import ci_get, concat_input_rows, normalize_columns
 from basin_bmp_sim.common.distributions import statistic_columns, stats_from_row
 from basin_bmp_sim.common.parameter_bounds import FRACTION_DOMAIN
 from basin_bmp_sim.domain.statistics_validation import (
@@ -50,7 +58,7 @@ from basin_bmp_sim.domain.statistics_validation import (
     validate_unique_rows,
 )
 from basin_bmp_sim.domain.parameter_validation import validate_numeric_columns_in_domain
-from basin_bmp_sim.config.validation.plet import validate_plet_input_table
+from basin_bmp_sim.config.validation.plet import validate_plet_input_table, validate_plet_runtime_inputs
 from basin_bmp_sim.config.table_sources import (
     _load_table_source,
     _normalize_huc12,
@@ -58,8 +66,201 @@ from basin_bmp_sim.config.table_sources import (
     _normalize_pathway_column,
     _normalize_pollutant_column,
     _read_gpkg_input_table,
+    _read_model_input_table,
     _validate_explicit_references,
 )
+
+
+def load_plet_rusle_tables(
+    cfg: Dict[str, Any],
+    parcel_ids: Sequence[int],
+    pollutants: List[str],
+    logger: Any,
+    *,
+    selection: Optional[pd.DataFrame] = None,
+    input_tables: Optional[Mapping[str, pd.DataFrame]] = None,
+) -> tuple[dict[str, Optional[pd.DataFrame]], pd.DataFrame]:
+    """Prepare parcel parameters, concentrations and the hydrology lookup.
+
+    A native placement run supplies its eligible parcels for classification
+    checks. Hydrology and scientific coverage use the full modeled domain.
+    """
+    input_kwargs = {"input_tables": input_tables} if input_tables is not None else {}
+    package_parameters = _assemble_parcel_parameter_source(cfg, logger, **input_kwargs)
+    if package_parameters is None:
+        raise ValueError(
+            "plet_rusle mode requires dedicated input_* parameter tables in parcels.gpkg"
+        )
+    canonical_names = package_parameters["parameter"].map(canonical_parameter_name)
+    rusle_mask = canonical_names.isin(set(RUSLE_PARAMETER_NAMES))
+    plet_source = package_parameters.loc[~rusle_mask].copy()
+    rusle_rows = package_parameters.loc[rusle_mask].copy()
+    rusle_source = None if rusle_rows.empty else rusle_rows
+
+    plet_inputs = _load_plet_parameter_table(
+        plet_source,
+        [int(pid) for pid in selection[COL_PID].tolist()] if selection is not None else parcel_ids,
+        logger,
+    )
+    if plet_inputs is None:
+        raise ValueError(
+            "plet_rusle mode requires dedicated PLET input_* tables in parcels.gpkg"
+        )
+    required_hydrology_pairs = _effective_plet_classification_pairs(
+        plet_inputs, parcel_ids
+    )
+    hydrology_source = _assemble_plet_hydrology_source(cfg, logger, **input_kwargs)
+    parcel_pairs = {}
+    if COL_PID in hydrology_source:
+        for pid in parcel_ids:
+            effective = {row["parameter"]: row["value"] for row in _rows_for_pid(plet_inputs, pid)}
+            parcel_pairs[pid] = (effective["land_cover"], effective["hsg"])
+    plet_hydrology_lookup = _load_plet_hydrology_lookup(
+        hydrology_source,
+        logger,
+        required_pairs=required_hydrology_pairs,
+        **({"required_parcel_pairs": parcel_pairs} if parcel_pairs else {}),
+    )
+    rusle_inputs = _load_parameter_stats_table(
+        rusle_source, LOAD_RUSLE_INPUTS, logger,
+        parcel_ids=parcel_ids,
+    )
+    concentration_source = _assemble_plet_concentration_source(cfg, logger, **input_kwargs)
+    unified_concentrations = _load_pollutant_concentrations(
+        concentration_source,
+        pollutants,
+        logger,
+        parcel_ids=parcel_ids,
+    )
+    pollutant_concentrations, groundwater_concentrations = _split_plet_concentrations(
+        unified_concentrations
+    )
+    # Validate required coverage before optional defaults are appended.
+    # This prevents missing required inputs from silently becoming
+    # plausible-looking zero/default model values.
+    validate_plet_runtime_inputs(
+        plet_inputs,
+        rusle_inputs,
+        pollutant_concentrations,
+        groundwater_concentrations,
+        parcel_ids,
+        pollutants,
+    )
+    plet_inputs = _append_parameter_defaults(plet_inputs, pollutants)
+    return {
+        "plet_inputs": plet_inputs,
+        "rusle_inputs": rusle_inputs,
+        "pollutant_concentrations": pollutant_concentrations,
+        "groundwater_concentrations": groundwater_concentrations,
+    }, plet_hydrology_lookup
+
+
+def _assemble_parcel_parameter_source(
+    cfg: Dict[str, Any],
+    logger: Any,
+    *, input_tables: Optional[Mapping[str, pd.DataFrame]] = None,
+) -> Optional[pd.DataFrame]:
+    """Assemble dedicated ``input_*`` parameter tables into the runtime long form."""
+    frames: List[pd.DataFrame] = []
+    for parameter, table_name in PARCEL_PARAMETER_INPUT_TABLES.items():
+        table = _read_model_input_table(
+            cfg, table_name, [COL_PID], logger, input_tables=input_tables,
+        )
+        if table is None:
+            continue
+        table = table.copy()
+        table.insert(1, "parameter", parameter)
+        frames.append(table)
+    if not frames:
+        return None
+    return pd.concat(frames, ignore_index=True, sort=False)
+
+
+def _assemble_plet_hydrology_source(
+    cfg: Dict[str, Any],
+    logger: Any,
+    *, input_tables: Optional[Mapping[str, pd.DataFrame]] = None,
+) -> pd.DataFrame:
+    """Assemble CN and infiltration tables into the existing hydrology long form."""
+    specs = (
+        ("cn", GPKG_INPUT_CURVE_NUMBER),
+        ("infiltration_fraction", GPKG_INPUT_INFILTRATION_FRACTION),
+    )
+    frames: List[pd.DataFrame] = []
+    for parameter, table_name in specs:
+        table = _read_model_input_table(
+            cfg, table_name, ["land_cover", "hsg"], logger,
+            required=True, input_tables=input_tables,
+        )
+        table.insert(2, "parameter", parameter)
+        frames.append(table)
+    return pd.concat(frames, ignore_index=True, sort=False)
+
+
+def _assemble_plet_concentration_source(
+    cfg: Dict[str, Any],
+    logger: Any,
+    *, input_tables: Optional[Mapping[str, pd.DataFrame]] = None,
+) -> pd.DataFrame:
+    """Assemble dedicated surface/subsurface concentration variable tables."""
+    frames: List[pd.DataFrame] = []
+    for pathway, table_name in (
+        ("surface", GPKG_INPUT_SURFACE_CONCENTRATION),
+        ("subsurface", GPKG_INPUT_SUBSURFACE_CONCENTRATION),
+    ):
+        table = _read_model_input_table(
+            cfg, table_name, [COL_PID, COL_POLLUTANT], logger, input_tables=input_tables,
+        )
+        if table is None:
+            continue
+        table = table.copy()
+        table.insert(2, COL_PATHWAY, pathway)
+        frames.append(table)
+    if not frames:
+        return pd.DataFrame(columns=[COL_PID, COL_POLLUTANT, COL_PATHWAY, "value"])
+    return pd.concat(frames, ignore_index=True, sort=False)
+
+
+def _append_parameter_defaults(
+    table: pd.DataFrame,
+    pollutants: Sequence[str],
+) -> pd.DataFrame:
+    """Append NULL-key PLET parameter defaults before scenario sampling.
+
+    Parameters
+    ----------
+    table : pd.DataFrame
+        Input table containing model data.
+    pollutants : Sequence[str]
+        Pollutant names in model order.
+
+    Returns
+    -------
+    pd.DataFrame
+        Table containing explicit NULL-key default rows.
+    """
+    defaults = _plet_parameter_defaults(pollutants)
+    out = table.copy()
+    if "_default_applied" not in out.columns:
+        out["_default_applied"] = False
+    if "value" not in out.columns:
+        out["value"] = np.nan
+    existing_defaults = set(
+        out.loc[out[COL_PID].isna(), "parameter"].astype(str).tolist()
+    )
+    rows: List[Dict[str, Any]] = []
+    for parameter, value in defaults.items():
+        if parameter in existing_defaults:
+            continue
+        row = {column: np.nan for column in out.columns}
+        row[COL_PID] = pd.NA
+        row["parameter"] = parameter
+        row["value"] = value
+        row["_default_applied"] = True
+        rows.append(row)
+    if rows:
+        out = concat_input_rows([out, pd.DataFrame(rows, columns=out.columns)])
+    return out
 
 
 def _effective_plet_classification_pairs(

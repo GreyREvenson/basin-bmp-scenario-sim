@@ -1,6 +1,6 @@
 from __future__ import annotations
 from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
-from basin_bmp_sim.config import plet_loading
+from basin_bmp_sim.config.annual import plet_rusle
 from basin_bmp_sim.config import spatial_loading
 from basin_bmp_sim.config import table_sources
 
@@ -14,7 +14,7 @@ import pandas as pd
 import pytest
 from shapely.geometry import Point, box
 
-from basin_bmp_sim.config import loading as input_config
+from basin_bmp_sim.config.annual import inputs as input_config
 
 import basin_bmp_sim.common.sampling as sampling
 from basin_bmp_sim.config.scopes import (
@@ -166,6 +166,26 @@ def plet_domain_tables():
     for parameter, value in (("r", 100.0), ("k", 0.2), ("ls", 1.5), ("c", 0.1), ("p", 0.5)):
         tables[f"input_rusle_{parameter}"] = [{"value": value}]
     return tables
+
+
+@pytest.mark.parametrize("include_strategy", [True, False])
+def test_plet_checks_rainfall_across_the_modeled_domain_before_adding_defaults(inputs, monkeypatch, include_strategy):
+    cfg, paths, _, _ = inputs
+    cfg.pop("huc_parameters")
+    cfg["load_generation"] = {"mode": "plet_rusle"}
+    domain = plet_domain_tables()
+    del domain["input_rain_days"]
+    write_tables(paths["domain"], **domain)
+    write_tables(paths["parcels"],
+                 input_rain_days=[{"pid": 1, "value": 100.0}],
+                 input_selection_weight=[{"pid": None, "value": 0.0}, {"pid": 1, "value": 1.0}])
+
+    def unexpected_defaults(*args):
+        pytest.fail("optional defaults were added before required rainfall coverage was checked")
+
+    monkeypatch.setattr(plet_rusle, "_append_parameter_defaults", unexpected_defaults)
+    with pytest.raises(ValueError, match="PLET inputs for pid=2 are missing required parameters.*rain_days"):
+        input_config.load_and_validate_all(cfg, Logger(), include_strategy=include_strategy)
 
 
 def test_plet_domain_and_huc_parameters_reach_runtime(inputs):
@@ -327,10 +347,10 @@ def test_huc12_mapping_preserves_parameter_values(inputs):
         parcel_huc12=[{"pid": pid, "huc12": hucs.huc12.iloc[0 if pid <= 2 else 1]} for pid in parcels.pid],
         input_avg_rain_in=[{"pid": None, "value": 0.5}, {"pid": 1, "value": 0.9}],
     )
-    old_parcel = table_sources._assemble_parcel_parameter_source(cfg, Logger())
-    old_hucs = plet_loading._assemble_huc12_plet_parameter_source(cfg, hucs, Logger())
-    mapping = plet_loading._load_parcel_huc12(cfg, parcels.pid, parcels.pid, Logger())
-    previous = plet_loading._merge_huc12_plet_parameters(old_parcel, mapping, old_hucs, parcels.pid)
+    old_parcel = plet_rusle._assemble_parcel_parameter_source(cfg, Logger())
+    old_hucs = plet_rusle._assemble_huc12_plet_parameter_source(cfg, hucs, Logger())
+    mapping = plet_rusle._load_parcel_huc12(cfg, parcels.pid, parcels.pid, Logger())
+    previous = plet_rusle._merge_huc12_plet_parameters(old_parcel, mapping, old_hucs, parcels.pid)
     previous = previous[previous.pid.notna()].set_index("pid").value.to_dict()
     current = resolve(cfg, parcels)["input_avg_rain_in"].set_index("pid").value.to_dict()
     assert current == previous
@@ -343,7 +363,7 @@ def test_explicit_sample_group_and_unit_conversion_survive_inheritance(inputs):
     ])
     tables = resolve(cfg, parcels)
     assert set(tables["input_avg_rain_in"].sample_group) == {"regional-rain"}
-    source = table_sources._assemble_parcel_parameter_source(cfg, Logger(), input_tables=tables)
+    source = plet_rusle._assemble_parcel_parameter_source(cfg, Logger(), input_tables=tables)
     values = _sample_parameter_table(Ctx(), source, list(map(str, parcels.pid)), cache_prefix="plet")
     assert all(value["avg_rain_in"] == pytest.approx(1) for value in values)
 

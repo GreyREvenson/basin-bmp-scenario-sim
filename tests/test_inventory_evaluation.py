@@ -200,7 +200,7 @@ def test_evaluator_import_independent_of_native_science_and_generator():
     import basin_bmp_sim
     env = dict(os.environ, PYTHONPATH=str(Path(basin_bmp_sim.__file__).resolve().parents[1]))
     code = ("import sys; from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble; "
-            "assert not any(m.startswith(('basin_bmp_sim.science', 'basin_bmp_sim.bmp_generation', 'basin_bmp_sim.execution.annual', 'basin_bmp_sim.config.loading', 'basin_bmp_sim.config.annual')) for m in sys.modules)")
+            "assert not any(m.startswith(('basin_bmp_sim.science', 'basin_bmp_sim.bmp_generation', 'basin_bmp_sim.execution.annual', 'basin_bmp_sim.config.annual')) for m in sys.modules)")
     subprocess.run([sys.executable, "-c", code], env=env, check=True)
 
 

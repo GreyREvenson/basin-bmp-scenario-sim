@@ -59,6 +59,7 @@ Paths in this table are relative to `basin_bmp_sim`.
 | `outputs.inventories`, `evaluations`, `streaming` | Read and verify persisted run artifacts and retained observations. |
 | `common.provenance` | Shared input/software fingerprints and file integrity primitives. |
 | `config.annual.assets` | Discover known nested dependencies of the bundled annual formulation without invoking its evaluator. |
+| `config.annual.inputs` | Load validated annual inputs for the native runner or a fixed-inventory evaluator. The native runner also requests physical selection and cost inputs. |
 | `analysis.objectives` | Validate metric, location and quantity choices, test inclusive thresholds and orient changes toward the specified benefit. |
 | `analysis.strategy_comparison` | Assemble decision-report rows from verified data and classify strategies on the cost and environmental objectives. |
 | `analysis.inventory_decisions`, `analysis.streaming_summary` | Summarize physical implementation and scientific outcomes from retained records or bounded streaming accumulators. |

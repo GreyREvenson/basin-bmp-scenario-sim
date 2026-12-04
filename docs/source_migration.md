@@ -292,6 +292,27 @@ python -m pytest scripts/test_documentation.py
 
 ## Preparing annual inputs in Python
 
+Scripts that called `config.loading.load_and_validate_all` can update their
+import. The native runner uses the default `include_strategy=True`. For an
+inventory whose placements and costs have already been generated, load the
+scientific inputs as follows.
+
+```python
+from basin_bmp_sim.config.annual.inputs import load_and_validate_all
+
+data = load_and_validate_all(cfg, logger, include_strategy=False)
+```
+
+Other direct loader imports moved as follows. Paths are relative to
+`basin_bmp_sim.config`.
+
+| Previous module | Current module | Inputs |
+|---|---|---|
+| `plet_loading`, `plet_tables` | `annual.plet_rusle` | PLET/RUSLE parameters, hydrology, concentrations and optional defaults. The three PLET-specific table assembly functions formerly in `table_sources` also live here. |
+| `statistical_loading` | `annual.statistical` | Statistical pollutant loads and aggregate pathway fractions. |
+| `bmp_loading` | `annual.bmp_response` | Scientific efficiency tables and pathway coverage. |
+| `bmp_loading` | `annual.strategy` | `load_bmp_selection_probabilities` and `_load_bmp_cost` for native placement. |
+
 The annual evaluator factory and study commands keep their existing call
 signatures. Scripts constructing annual inputs directly can use
 `PreparedAnnualInputs.from_loaded(cfg, data, logger)`. Pass that record to

@@ -23,11 +23,8 @@ from basin_bmp_sim.config.annual.geopackage_schema import (
     GPKG_PARCEL_DOWN_TABLE,
     GPKG_PARCEL_OUTLETS_TABLE,
     GPKG_PARCEL_HUC12_TABLE,
-    PARCEL_PARAMETER_INPUT_TABLES,
     GPKG_INPUT_CURVE_NUMBER,
     GPKG_INPUT_INFILTRATION_FRACTION,
-    GPKG_INPUT_SURFACE_CONCENTRATION,
-    GPKG_INPUT_SUBSURFACE_CONCENTRATION,
     INPUT_SCHEMA_TABLE,
     INPUT_SCHEMA_VERSION,
     INPUT_VARIABLE_SPECS,
@@ -414,72 +411,6 @@ def _read_model_input_table(
         return input_tables[table_name].copy()
     reader = _read_gpkg_input_table if required else _try_read_gpkg_input_table
     return reader(ci_get(cfg, CFG_PARCELS), table_name, keys, table_name, logger)
-
-
-def _assemble_parcel_parameter_source(
-    cfg: Dict[str, Any],
-    logger: Any,
-    *, input_tables: Optional[Mapping[str, pd.DataFrame]] = None,
-) -> Optional[pd.DataFrame]:
-    """Assemble dedicated ``input_*`` parameter tables into the runtime long form."""
-    frames: List[pd.DataFrame] = []
-    for parameter, table_name in PARCEL_PARAMETER_INPUT_TABLES.items():
-        table = _read_model_input_table(
-            cfg, table_name, [COL_PID], logger, input_tables=input_tables,
-        )
-        if table is None:
-            continue
-        table = table.copy()
-        table.insert(1, "parameter", parameter)
-        frames.append(table)
-    if not frames:
-        return None
-    return pd.concat(frames, ignore_index=True, sort=False)
-
-
-def _assemble_plet_hydrology_source(
-    cfg: Dict[str, Any],
-    logger: Any,
-    *, input_tables: Optional[Mapping[str, pd.DataFrame]] = None,
-) -> pd.DataFrame:
-    """Assemble CN and infiltration tables into the existing hydrology long form."""
-    specs = (
-        ("cn", GPKG_INPUT_CURVE_NUMBER),
-        ("infiltration_fraction", GPKG_INPUT_INFILTRATION_FRACTION),
-    )
-    frames: List[pd.DataFrame] = []
-    for parameter, table_name in specs:
-        table = _read_model_input_table(
-            cfg, table_name, ["land_cover", "hsg"], logger,
-            required=True, input_tables=input_tables,
-        )
-        table.insert(2, "parameter", parameter)
-        frames.append(table)
-    return pd.concat(frames, ignore_index=True, sort=False)
-
-
-def _assemble_plet_concentration_source(
-    cfg: Dict[str, Any],
-    logger: Any,
-    *, input_tables: Optional[Mapping[str, pd.DataFrame]] = None,
-) -> pd.DataFrame:
-    """Assemble dedicated surface/subsurface concentration variable tables."""
-    frames: List[pd.DataFrame] = []
-    for pathway, table_name in (
-        ("surface", GPKG_INPUT_SURFACE_CONCENTRATION),
-        ("subsurface", GPKG_INPUT_SUBSURFACE_CONCENTRATION),
-    ):
-        table = _read_model_input_table(
-            cfg, table_name, [COL_PID, COL_POLLUTANT], logger, input_tables=input_tables,
-        )
-        if table is None:
-            continue
-        table = table.copy()
-        table.insert(2, COL_PATHWAY, pathway)
-        frames.append(table)
-    if not frames:
-        return pd.DataFrame(columns=[COL_PID, COL_POLLUTANT, COL_PATHWAY, "value"])
-    return pd.concat(frames, ignore_index=True, sort=False)
 
 
 def _load_table_source(

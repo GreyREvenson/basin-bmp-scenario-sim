@@ -33,7 +33,10 @@ All paths below are relative to `src/basin_bmp_sim/`.
 
 | Owner | Responsibility |
 |---|---|
-| `config/`, including `config/annual/assets.py` | Read, resolve and validate scientific inputs; discover nested assets before evaluator execution. |
+| `config/annual/assets.py` | Discover the formulation's nested assets before evaluator execution. |
+| `config/annual/inputs.py` | Coordinate spatial, treatment and formulation inputs. Fixed-inventory evaluation loads science for the full modeled domain. |
+| `config/annual/plet_rusle.py`, `config/annual/statistical.py` | Assemble and check PLET/RUSLE input tables or read statistical pollutant loads and pathway fractions. |
+| `config/annual/bmp_response.py`, `config/annual/strategy.py` | Read scientific BMP efficiencies in both workflows. The native workflow also reads selection probabilities and costs. |
 | `science/annual/inputs.py` | Prepare the full hydrologic domain, scientific tables and lookup values in `PreparedAnnualInputs`. |
 | `science/annual/context.py` | Prepared fields, scientific samplers and the worker random stream. |
 | `science/annual/state.py` | Current pathway loads and the AFO source components, recovery records and hydrology draws for one realization. |

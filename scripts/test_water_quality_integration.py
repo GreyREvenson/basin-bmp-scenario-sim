@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from basin_bmp_sim.common.io import read_config
-from basin_bmp_sim.config.loading import load_and_validate_all
+from basin_bmp_sim.config.annual.inputs import load_and_validate_all
 from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
 from basin_bmp_sim.config.spatial_loading import _load_domain, _load_parcels
 from basin_bmp_sim.config.validation.configuration import validate_config

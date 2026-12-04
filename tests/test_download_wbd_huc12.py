@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from basin_bmp_sim.config import plet_loading
+from basin_bmp_sim.config.annual import plet_rusle
 import sqlite3
 from pathlib import Path
 
@@ -10,7 +10,6 @@ import pandas as pd
 import pytest
 from shapely.geometry import box, mapping
 
-from basin_bmp_sim.config import loading as input_config
 from utils import download_wbd_huc12 as wbd
 
 
@@ -179,8 +178,8 @@ def test_refresh_preserves_distribution_rows_from_geopackage(tmp_path: Path, mon
     rain = tables["rain_days"].set_index("huc12")
     assert rain.loc["050902021002", "value"] == pytest.approx(161.0)
 
-    layer = plet_loading._load_plet_huc12_layer({"huc_parameters": str(forcing)}, Logger())
-    loaded = plet_loading._assemble_huc12_plet_parameter_source(
+    layer = plet_rusle._load_plet_huc12_layer({"huc_parameters": str(forcing)}, Logger())
+    loaded = plet_rusle._assemble_huc12_plet_parameter_source(
         {"huc_parameters": str(forcing)}, layer, Logger()
     )
     row = loaded[

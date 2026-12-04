@@ -12,7 +12,7 @@ from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
 )
 from basin_bmp_sim.science.formulations.plet_rusle.sampling import _sample_parameter_table, _sample_plet_hydrology
 from basin_bmp_sim.science.formulations.plet_rusle.baseline import initialize_plet_rusle_state
-from basin_bmp_sim.config.plet_loading import plet_hydrology_from_classifications
+from basin_bmp_sim.config.annual.plet_rusle import plet_hydrology_from_classifications
 
 
 class Ctx:

@@ -7,8 +7,8 @@ import pandas as pd
 import pytest
 
 import basin_bmp_sim.common.sampling as sampling
-from basin_bmp_sim.config.statistical_loading import _expand_pollutant_load_rate_defaults
-from basin_bmp_sim.config.plet_loading import _load_plet_hydrology_lookup, _load_plet_parameter_table
+from basin_bmp_sim.config.annual.statistical import _expand_pollutant_load_rate_defaults
+from basin_bmp_sim.config.annual.plet_rusle import _load_plet_hydrology_lookup, _load_plet_parameter_table
 from basin_bmp_sim.domain.statistics_validation import validate_numeric_distribution_rows
 from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
     PLET_HSG_VALUES,

@@ -19,7 +19,7 @@ from test_afo import _package, _parcels
 from test_afo_mass import _load, _mass_package
 from test_cost_units import DummyModel
 from test_input_scopes import Logger, inputs, write_tables
-from basin_bmp_sim.config.loading import load_and_validate_all
+from basin_bmp_sim.config.annual.inputs import load_and_validate_all
 from basin_bmp_sim.common.columns import COL_COST_COMPONENT, COL_CPS, COL_UNIT
 from test_input_distribution_standardization import Ctx
 

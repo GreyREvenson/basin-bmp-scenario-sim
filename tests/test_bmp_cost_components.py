@@ -5,7 +5,7 @@ import pytest
 
 from basin_bmp_sim.common.columns import COL_COST_COMPONENT
 from basin_bmp_sim.config.keys import CFG_BMP_COST
-from basin_bmp_sim.config.bmp_loading import _load_bmp_cost
+from basin_bmp_sim.config.annual.strategy import _load_bmp_cost
 
 
 class DummyLogger:

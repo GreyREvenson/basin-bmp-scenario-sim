@@ -63,10 +63,10 @@ def test_low_level_science_has_no_loader_or_driver_dependency() -> None:
                     # prepares file-backed inputs. Scientific kernels still
                     # cannot reach back into loading or execution machinery.
                     if (source.relative_to(PACKAGE).as_posix() == "science/annual/evaluator.py"
-                            and name == "basin_bmp_sim.config.loading"):
+                            and name == "basin_bmp_sim.config.annual.inputs"):
                         continue
                     assert not name.startswith((
-                        "basin_bmp_sim.config.loading",
+                        "basin_bmp_sim.config.annual.inputs",
                         "basin_bmp_sim.config.table_sources",
                     )), (source, node.lineno, name)
 

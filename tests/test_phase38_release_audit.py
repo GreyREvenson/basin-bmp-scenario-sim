@@ -18,7 +18,8 @@ from test_streaming_ensemble import _write
 
 
 def test_file_initialized_native_run_with_real_logger(tmp_path, monkeypatch):
-    from basin_bmp_sim.config import loading, settings
+    from basin_bmp_sim.config import settings
+    from basin_bmp_sim.config.annual import inputs
     from basin_bmp_sim.config.validation import configuration
     import basin_bmp_sim.execution.annual.runner as driver
     output = tmp_path / 'out'
@@ -32,7 +33,7 @@ def test_file_initialized_native_run_with_real_logger(tmp_path, monkeypatch):
         monkeypatch.setattr(module, 'normalize_config', lambda _: dict(cfg))
     for module in (configuration, cli):
         monkeypatch.setattr(module, 'validate_config', lambda _: None)
-    for module in (loading, cli):
+    for module in (inputs, cli):
         monkeypatch.setattr(module, 'load_and_validate_all', lambda *_: data)
     def write(frame, path, *, logger):
         path.parent.mkdir(parents=True, exist_ok=True)

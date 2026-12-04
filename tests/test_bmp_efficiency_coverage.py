@@ -7,7 +7,7 @@ import pytest
 
 from basin_bmp_sim.science.bmp_response.sampling import _sample_efficiency_map
 from basin_bmp_sim.config.keys import CFG_BMP_EFFICIENCY
-from basin_bmp_sim.config.bmp_loading import _load_bmp_efficiency
+from basin_bmp_sim.config.annual.bmp_response import _load_bmp_efficiency
 
 
 class RecordingLogger:
@@ -42,7 +42,7 @@ def test_loader_defers_missing_pathway_to_scientific_formulation(tmp_path):
     logger = RecordingLogger()
     loaded = _load_bmp_efficiency({CFG_BMP_EFFICIENCY: str(path)}, [340], ["TN"], logger)
     assert "pathway" not in loaded
-    from basin_bmp_sim.config.bmp_loading import _complete_plet_bmp_efficiency_coverage
+    from basin_bmp_sim.config.annual.bmp_response import _complete_plet_bmp_efficiency_coverage
     completed = _complete_plet_bmp_efficiency_coverage(loaded, [340], ["TN"], logger)
     assert completed.set_index("pathway")["value"].to_dict() == {"surface": .35, "subsurface": 0.}
 
