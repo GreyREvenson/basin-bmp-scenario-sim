@@ -1,5 +1,5 @@
 from __future__ import annotations
-from basin_bmp_sim.config.settings import resolve_config_paths
+from basin_bmp_sim.config.annual.settings import resolve_config_paths
 from basin_bmp_sim.config.annual import plet_rusle
 from basin_bmp_sim.common.io import MissingInputTableError
 

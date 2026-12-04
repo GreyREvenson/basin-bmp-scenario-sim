@@ -1,7 +1,7 @@
-"""Plet for the configuration."""
+"""Validate PLET classifications, RUSLE parameters, and concentration coverage."""
 
 from __future__ import annotations
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, Optional, Sequence
 import pandas as pd
 from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
     _rows_for_pid,

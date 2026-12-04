@@ -198,3 +198,62 @@ def _resolve_aggregate_pathway_fractions(
     if abs(total - 1.0) > 1.0e-9:
         raise ValueError(f"pollutant load rate pathway fractions must sum to 1.0; got {total:.12g}")
     return {path: float(fractions[path]) for path in pathways}
+
+
+def validate_statistical_load_rates(
+    df: pd.DataFrame,
+    parcels: pd.DataFrame,
+    pollutants: Sequence[str],
+) -> Tuple[List[str], bool]:
+    """Validate statistical parcel-load-rate coverage and return pathways/mode.
+
+        Parameters
+        ----------
+        df : pd.DataFrame
+            Input table to process.
+        parcels : pd.DataFrame
+            Parcel table or geospatial parcel dataset.
+        pollutants : Sequence[str]
+            Pollutant names in model order.
+
+        Returns
+        -------
+        Tuple[List[str], bool]
+            Detected pathway names and whether load rates are supplied in aggregate form.
+
+        Raises
+        ------
+        ValueError
+            If statistical pollutant load rates do not provide complete parcel/pollutant/pathway coverage.
+
+    """
+    parcel_ids = parcels[COL_PID].tolist()
+    explicit = COL_PATHWAY in df.columns
+    pathways = list(dict.fromkeys(df[COL_PATHWAY].astype(str).tolist())) if explicit else []
+    keys = [COL_PID, COL_POLLUTANT] + ([COL_PATHWAY] if explicit else [])
+    validate_unique_rows(df, keys, CFG_POLLUTANT_LOAD_RATE)
+    missing = []
+    if explicit:
+        for pid in parcel_ids:
+            for pollutant in pollutants:
+                for pathway in pathways:
+                    mask = (
+                        (df[COL_PID] == pid)
+                        & (df[COL_POLLUTANT] == pollutant)
+                        & (df[COL_PATHWAY] == pathway)
+                    )
+                    if not mask.any():
+                        missing.append((pid, pollutant, pathway))
+    else:
+        for pid in parcel_ids:
+            for pollutant in pollutants:
+                mask = (df[COL_PID] == pid) & (df[COL_POLLUTANT] == pollutant)
+                if not mask.any():
+                    missing.append((pid, pollutant, None))
+    if missing:
+        preview = ", ".join(
+            f"pid={pid}, pollutant={pollutant}" + (f", pathway={pathway}" if pathway else "")
+            for pid, pollutant, pathway in missing[:20]
+        )
+        raise ValueError(f"pollutant_load_rate is missing required statistical-mode coverage: {preview}")
+    return pathways, not explicit

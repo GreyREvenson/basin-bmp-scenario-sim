@@ -10,11 +10,9 @@ import numpy as np
 import pandas as pd
 from typing import Any, Dict, Mapping, Optional, Union
 
-
-from basin_bmp_sim.config.settings import DEFAULT_BUFFER_DEPTH_FT
 from basin_bmp_sim.common.columns import COL_CPS, COL_COST_COMPONENT, COL_PROBABILITY, COL_UNIT
 from basin_bmp_sim.common.units import FT_TO_M, row_unit
-from basin_bmp_sim.config.keys import CFG_BUFFER_DEPTH_FT
+from basin_bmp_sim.config.keys import CFG_BUFFER_DEPTH_FT, DEFAULT_BUFFER_DEPTH_FT
 from basin_bmp_sim.domain.annual_input_keys import (
     DATA_AVG_PERIM_M,
     DATA_AVG_AREA_HA,

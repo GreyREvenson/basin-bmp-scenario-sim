@@ -68,7 +68,7 @@ def discover_evaluation_assets(assets: dict[str, Path]) -> dict[str, Path]:
     fixed-inventory evaluation. Existing explicit paths and labels are kept.
     The caller fingerprints the resulting complete scientific asset inventory.
     """
-    from basin_bmp_sim.config.settings import scientific_config
+    from basin_bmp_sim.config.annual.settings import scientific_config
 
     assets = assets.copy()
     if 'model_config' not in assets:
@@ -99,7 +99,7 @@ def scientific_input_manifest(model_config: Path,
     the run fingerprint. The YAML's own SHA is handled by the caller.
     """
     model_config = model_config.resolve()
-    from basin_bmp_sim.config.settings import normalize_config
+    from basin_bmp_sim.config.annual.settings import normalize_config
     references = scientific_input_references(normalize_config(read_config(model_config)), model_config.parent,
                                              additional_files)
     labels_by_path: dict[Path, set[str]] = {}

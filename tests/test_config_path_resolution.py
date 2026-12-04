@@ -12,7 +12,7 @@ from basin_bmp_sim.config.keys import (
     CFG_OUTLETS,
     CFG_HUC_PARAMETERS,
 )
-from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
+from basin_bmp_sim.config.annual.settings import normalize_config, resolve_config_paths
 from basin_bmp_sim.common.io import read_config
 
 

@@ -29,12 +29,7 @@ from basin_bmp_sim.config.annual.geopackage_schema import _validate_input_packag
 from basin_bmp_sim.common.utils import ci_get
 from basin_bmp_sim.science.pollutants import normalize_pollutant_label
 from basin_bmp_sim.common.logging import log_scope
-from basin_bmp_sim.config.validation.configuration import validate_config
-from basin_bmp_sim.config.validation.statistical import (
-    validate_statistical_efficiency_coverage,
-    validate_statistical_load_rates,
-)
-from basin_bmp_sim.config.settings import normalize_config, scientific_config
+from basin_bmp_sim.config.annual.settings import normalize_config, scientific_config, validate_config
 from basin_bmp_sim.config.annual.tables import (
     _validate_explicit_references,
     _read_gpkg_input_table,
@@ -234,7 +229,7 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any, *, include_strategy:
             pollutant_load_rate = statistical._load_pollutant_load_rate(
                 cfg, parcels, pollutants, logger, **input_kwargs,
             )
-            load_rate_pathways, pollutant_load_rate_is_aggregate = validate_statistical_load_rates(
+            load_rate_pathways, pollutant_load_rate_is_aggregate = statistical.validate_statistical_load_rates(
                 pollutant_load_rate, parcels, pollutants
             )
             if pollutant_load_rate_is_aggregate:
@@ -248,7 +243,7 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any, *, include_strategy:
             else:
                 pathways = load_rate_pathways
                 pollutant_load_rate_pathway_fractions = {}
-            bmp_eff = validate_statistical_efficiency_coverage(
+            bmp_eff = bmp_response.validate_statistical_efficiency_coverage(
                 bmp_eff, cps, pollutants, pathways
             )
 

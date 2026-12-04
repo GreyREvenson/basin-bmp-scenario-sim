@@ -13,12 +13,15 @@ import numpy as np
 
 from basin_bmp_sim.common.logging import log_scope  # installs Logger.verbose
 from basin_bmp_sim.common.validation import fields as _fields, integer as _integer, finite, list_value
-from basin_bmp_sim.config.settings import DEFAULT_BUFFER_DEPTH_FT
 from basin_bmp_sim.bmp_generation.designs import (
     DESIGN_FAMILIES,
     sample_bmp_design,
 )
-from basin_bmp_sim.config.keys import CFG_BUFFER_DEPTH_FT, CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS
+from basin_bmp_sim.config.keys import (
+    CFG_BUFFER_DEPTH_FT,
+    CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS,
+    DEFAULT_BUFFER_DEPTH_FT,
+)
 from basin_bmp_sim.domain.placement import OUTPUT_LINEAR_LENGTH, BMPDesign
 from basin_bmp_sim.domain.parcel import _sample_parcel_index
 from basin_bmp_sim.domain.parcel_graph import validate_acyclic_downstream_map

@@ -15,8 +15,9 @@ from basin_bmp_sim.domain.practices import design_family
 from basin_bmp_sim.common.io import read_config
 from basin_bmp_sim.common.validation import fields, integer, list_value
 from basin_bmp_sim.config.annual.inputs import load_and_validate_all
-from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths, scientific_config
-from basin_bmp_sim.config.validation.configuration import validate_config
+from basin_bmp_sim.config.annual.settings import (
+    normalize_config, resolve_config_paths, scientific_config, validate_config,
+)
 from basin_bmp_sim.domain.inventory import validate_inventory, validate_design_dimensions
 from basin_bmp_sim.domain.landscape import fingerprint_upstream
 from basin_bmp_sim.config.annual.assets import scientific_input_references

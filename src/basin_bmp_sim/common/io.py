@@ -1,8 +1,8 @@
 """Filesystem and serialization helpers for model inputs and outputs.
 
-This module deliberately avoids model-specific defaults, aliases, and domain
-validation. Defaults and normalization live in :mod:`basin_bmp_sim.config.settings`;
-validation belongs to the input-configuration and output-contract owners.
+These helpers read data for the framework and its models. The bundled annual
+formulations normalize and validate settings in
+:mod:`basin_bmp_sim.config.annual.settings`.
 """
 
 from __future__ import annotations

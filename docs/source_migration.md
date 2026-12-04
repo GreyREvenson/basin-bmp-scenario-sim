@@ -110,7 +110,7 @@ below are relative to `basin_bmp_sim`.
 | `PERCENTILE_PREFIX`, `DISTRIBUTION_STAT_ALIASES`, `DISTRIBUTION_NAMED_STATS` | `common.distributions` | Distribution summaries and accepted aliases. |
 | `VERBOSE_LEVEL_NUM` | `common.logging` | Verbose logging level. |
 | `BMP_CPS_NAME_MAP`, `CPS_CONSTRUCTED_WETLAND`, `CPS_GRASSED_WATERWAY` | `domain.practices` | Practice identifiers and names. |
-| `DEFAULT_BUFFER_DEPTH_FT`, `DEFAULT_BMP_FAIL_REDUCTION` | `config.settings` | Configured defaults shared by input normalization and model execution. |
+| `DEFAULT_BUFFER_DEPTH_FT`, `DEFAULT_BMP_FAIL_REDUCTION` | `config.keys` | Default buffer depth (35 ft) and efficiency multiplier for a failed BMP (0.25). |
 | Wetland and grassed waterway design statistics | `bmp_generation.designs` | Physical design defaults. |
 | `MIN_BMP_SELECTION_COST_USD`, `PROB_EST_*`, `WETLAND_AREA_COST_CPS` | `bmp_generation.costs` | Cost and selection estimates. |
 | `POLLUTANT_CANONICAL`, `POLLUTANT_ALIAS_MAP` | `science.pollutants` | Canonical pollutant labels and their aliases. |
@@ -317,6 +317,22 @@ Other direct loader imports moved as follows. Paths are relative to
 | `spatial_loading` | `annual.strategy` | Parcel selection weights for native placement. |
 | `scopes` | `annual.scopes` | Spatial input overrides and HUC assignment, including `assign_parcels_to_hucs`. |
 | `table_sources` | `annual.tables`, `annual.geopackage_schema` | Table I/O and normalization live in `annual.tables`. GeoPackage schema checks live with the schema declaration. |
+
+Scripts that normalize annual YAML or call individual validators can use the
+following imports. The module names are relative to `basin_bmp_sim.config`.
+
+| Previous module | Current module | Functions |
+|---|---|---|
+| `settings`, `validation.configuration` | `annual.settings` | `apply_config_defaults`, `normalize_config`, `resolve_config_paths`, `scientific_config`, `validate_config` |
+| `validation.plet` | `annual.plet_rusle_validation` | `validate_plet_input_table`, `validate_plet_runtime_inputs` |
+| `validation.selection` | `annual.strategy` | `validate_bmp_selection_table` |
+| `validation.statistical` | `annual.statistical` | `validate_statistical_load_rates` |
+| `validation.statistical` | `annual.bmp_response` | `validate_statistical_efficiency_coverage` |
+| `reporting` | `annual.validation_report` | `format_input_validation_report` |
+
+For the two defaults previously imported from `config.settings`, import
+`DEFAULT_BUFFER_DEPTH_FT` and `DEFAULT_BMP_FAIL_REDUCTION` from
+`basin_bmp_sim.config.keys`.
 
 Each annual load reads the source parcel–outlet relationships once and uses
 them for scoped delivery defaults, the modeled network and delivery validation.

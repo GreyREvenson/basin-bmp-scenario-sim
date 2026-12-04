@@ -1,6 +1,6 @@
 from __future__ import annotations
 from basin_bmp_sim.config.annual import delivery, tables as annual_tables
-from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
+from basin_bmp_sim.config.annual.settings import normalize_config, resolve_config_paths, validate_config
 from basin_bmp_sim.config.annual import plet_rusle
 from basin_bmp_sim.config.annual.tables import _read_gpkg_input_table
 
@@ -23,7 +23,6 @@ from basin_bmp_sim.config.annual.scopes import (
     normalize_huc_id,
     validate_huc_polygons,
 )
-from basin_bmp_sim.config.validation.configuration import validate_config
 from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner
 from basin_bmp_sim.bmp_generation.annual_inputs import PreparedPlacementInputs
 from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs

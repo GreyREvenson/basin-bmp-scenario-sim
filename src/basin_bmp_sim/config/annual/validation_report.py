@@ -1,4 +1,4 @@
-"""Human-readable validation diagnostics for normalized input data."""
+"""Format validation diagnostics for bundled annual watershed inputs."""
 from __future__ import annotations
 from pathlib import Path
 from typing import Any, List, Mapping
@@ -9,8 +9,9 @@ from basin_bmp_sim.config.keys import CFG_PARCELS
 from basin_bmp_sim.common.utils import ci_get
 from basin_bmp_sim.common.io import list_geopackage_tables
 
+
 def format_input_validation_report(data: Mapping[str, Any], cfg: Mapping[str, Any]) -> str:
-    """Return a concise human-readable report for ``--validate-only`` runs."""
+    """Summarize a validated annual input bundle and its configured parcel package."""
     parcels = data.get("parcels")
     outlets = data.get("outlet_loc")
     plet_inputs = data.get("plet_inputs")

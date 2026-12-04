@@ -1,6 +1,6 @@
 from __future__ import annotations
 from basin_bmp_sim.config.annual import spatial, strategy
-from basin_bmp_sim.config.settings import apply_config_defaults
+from basin_bmp_sim.config.annual.settings import apply_config_defaults
 
 import pandas as pd
 import pytest

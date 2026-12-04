@@ -1,6 +1,6 @@
 from __future__ import annotations
 from basin_bmp_sim.config.annual import spatial
-from basin_bmp_sim.config.settings import normalize_config
+from basin_bmp_sim.config.annual.settings import normalize_config
 
 import sqlite3
 from pathlib import Path
@@ -195,7 +195,7 @@ def test_clipped_structural_relationships_are_filtered_but_true_unknown_ids_erro
 
 
 def test_validate_config_rejects_unknown_keys() -> None:
-    from basin_bmp_sim.config.validation.configuration import validate_config
+    from basin_bmp_sim.config.annual.settings import validate_config
 
     cfg = normalize_config({"n_scenarios": 1, "mdoe": "plet_rusle"})
     with pytest.raises(ValueError, match="Unknown configuration key.*mdoe"):
@@ -203,7 +203,7 @@ def test_validate_config_rejects_unknown_keys() -> None:
 
 
 def test_validate_config_rejects_unknown_load_generation_keys() -> None:
-    from basin_bmp_sim.config.validation.configuration import validate_config
+    from basin_bmp_sim.config.annual.settings import validate_config
 
     cfg = normalize_config(
         {"n_scenarios": 1, "load_generation": {"mode": "plet_rusle", "mdoe": "x"}}
@@ -291,7 +291,7 @@ def test_gpkg_reader_accepts_declared_null_defaults(monkeypatch, tmp_path) -> No
 
 def test_plet_validation_applies_null_classification_defaults_to_integer_pids() -> None:
     """Schema-v3 NULL defaults must satisfy classifications for every integer parcel."""
-    from basin_bmp_sim.config.validation.plet import validate_plet_input_table
+    from basin_bmp_sim.config.annual.plet_rusle_validation import validate_plet_input_table
 
     table = pd.DataFrame(
         [

@@ -1,4 +1,4 @@
-"""Configuration keys shared by annual runs and physical BMP generation."""
+"""Configuration keys and defaults shared by annual runs and physical BMP generation."""
 
 # Config keys
 CFG_DOMAIN = "domain"
@@ -23,6 +23,7 @@ CFG_RANDOM_SEED = "random_seed"
 CFG_OUTPUTS = "outputs"
 CFG_VERBOSE = "verbose"
 CFG_BUFFER_DEPTH_FT = "buffer_depth_ft"
+DEFAULT_BUFFER_DEPTH_FT = 35.0
 CFG_BMP_SEL_PROB_VIA_COSTS = "bmp_sel_prob_via_costs"
 
 # Configuration path resolution
@@ -54,6 +55,7 @@ LOAD_TREAT_GROUNDWATER_WITH_BMPS = "treat_groundwater_with_bmps"
 # BMP failure configuration
 CFG_BMP_FAIL_RATE = "bmp_fail_rate"            # probability [0,1] a BMP fails
 CFG_BMP_FAIL_REDUCTION = "bmp_fail_reduction"  # efficiency scale [0,1] on failure
+DEFAULT_BMP_FAIL_REDUCTION = 0.25
 
 # Fractions to split parcel load rates by pathway
 CFG_POLLUTANT_LOAD_RATE_FRAC_SURFACE = "pollutant_load_rate_frac_surface"

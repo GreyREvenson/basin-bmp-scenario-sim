@@ -16,8 +16,7 @@ from basin_bmp_sim.config.keys import (
 )
 from basin_bmp_sim.common.io import read_config
 from basin_bmp_sim.config.annual.inputs import load_and_validate_all
-from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
-from basin_bmp_sim.config.validation.configuration import validate_config
+from basin_bmp_sim.config.annual.settings import normalize_config, resolve_config_paths, validate_config
 from basin_bmp_sim.common.logging import make_logger
 from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner
 from basin_bmp_sim.analysis.reporting.annual_trajectory_figures import make_summary_plots

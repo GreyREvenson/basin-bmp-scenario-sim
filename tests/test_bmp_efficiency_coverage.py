@@ -30,7 +30,7 @@ def test_loader_preserves_explicit_pathways_without_inventing_rows(tmp_path):
     ]).to_csv(path, index=False)
     loaded = _load_bmp_efficiency({CFG_BMP_EFFICIENCY: str(path)}, [340], ["TN"], RecordingLogger())
     assert loaded.set_index("pathway")["value"].to_dict() == {"surface": .25, "custom": .10}
-    from basin_bmp_sim.config.validation.statistical import validate_statistical_efficiency_coverage
+    from basin_bmp_sim.config.annual.bmp_response import validate_statistical_efficiency_coverage
     validate_statistical_efficiency_coverage(loaded, [340], ["TN"], ["surface", "custom"])
     with pytest.raises(ValueError, match="missing required statistical-mode coverage"):
         validate_statistical_efficiency_coverage(loaded, [340, 590], ["TN"], ["surface", "custom"])

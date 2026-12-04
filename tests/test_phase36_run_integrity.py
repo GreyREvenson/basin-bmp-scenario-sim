@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 from basin_bmp_sim.common.io import read_config
-from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
+from basin_bmp_sim.config.annual.settings import normalize_config, resolve_config_paths
 import basin_bmp_sim.common.provenance as provenance
 from basin_bmp_sim.execution import stream_inventory as runner, stream_workers
 from basin_bmp_sim.execution.output_safety import (

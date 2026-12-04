@@ -30,7 +30,7 @@ def test_source_tree_has_single_package_and_no_legacy_alias_files():
     # Internal package migrations must not leave competing Python owners.
     # Bytecode remnants from an editable installation are harmless.
     for relative in ("scenarios", "results", "science/assemblies", "reporting", "certification",
-                     "interfaces", "implementation", "bmp"):
+                     "interfaces", "implementation", "bmp", "config/validation"):
         assert not any((package / relative).rglob("*.py")), relative
     assert not (package / "interfaces" / "bmi" / "public_contract_v1.json").exists()
 
@@ -40,7 +40,8 @@ def test_internal_python_imports_use_canonical_package_name():
     retired = (
         "src", "basin_bmp_sim.scenarios", "basin_bmp_sim.results",
         "basin_bmp_sim.domain.constants", "basin_bmp_sim.bmp",
-        "basin_bmp_sim.config.schema",
+        "basin_bmp_sim.config.schema", "basin_bmp_sim.config.validation",
+        "basin_bmp_sim.config.settings", "basin_bmp_sim.config.reporting",
         "basin_bmp_sim.science.assemblies",
         "basin_bmp_sim.science.formulations.formulation_registry",
         "basin_bmp_sim.science.formulations.formulation_builder",

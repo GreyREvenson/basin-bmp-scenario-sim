@@ -11,7 +11,7 @@ import pytest
 
 from basin_bmp_sim.domain.placement import OUTPUT_IMPACTED_PIDS
 from basin_bmp_sim.config.annual.spatial import _build_parcel_down_map
-from basin_bmp_sim.config.validation.plet import validate_plet_runtime_inputs
+from basin_bmp_sim.config.annual.plet_rusle_validation import validate_plet_runtime_inputs
 from basin_bmp_sim.science.accounting.bmp_mass import _bmp_impacted_parcel_indices
 
 

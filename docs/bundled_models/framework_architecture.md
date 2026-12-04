@@ -33,11 +33,14 @@ All paths below are relative to `src/basin_bmp_sim/`.
 
 | Owner | Responsibility |
 |---|---|
+| `config/annual/settings.py` | Normalize annual YAML, resolve file paths, apply defaults and validate settings. The fixed-inventory evaluator uses `scientific_config` to select its inputs. |
+| `config/annual/validation_report.py` | Format a diagnostic summary of loaded annual inputs for Python callers. |
 | `config/annual/assets.py` | Discover the formulation's nested assets before evaluator execution. |
 | `config/annual/inputs.py` | Coordinate spatial, treatment and formulation inputs. Fixed-inventory evaluation loads science for the full modeled domain. |
 | `config/annual/spatial.py`, `config/annual/delivery.py` | Build the modeled parcel network and load outlet delivery ratios. Both use the same source parcel–outlet relationships, including when the modeled domain clips parcels. |
 | `config/annual/scopes.py`, `config/annual/tables.py`, `config/annual/geopackage_schema.py` | Resolve parcel, HUC and domain overrides, read input tables and check their declared schema. |
-| `config/annual/plet_rusle.py`, `config/annual/statistical.py` | Assemble and check PLET/RUSLE input tables or read statistical pollutant loads and pathway fractions. |
+| `config/annual/plet_rusle.py`, `config/annual/plet_rusle_validation.py` | Assemble PLET/RUSLE inputs and validate parameter ranges and coverage for the selected pathways. |
+| `config/annual/statistical.py` | Read statistical pollutant loads and pathway fractions and check load-rate coverage. |
 | `config/annual/bmp_response.py`, `config/annual/strategy.py` | Read scientific BMP efficiencies in both workflows. The native workflow also reads selection probabilities and costs. |
 | `science/annual/inputs.py` | Prepare the full hydrologic domain, scientific tables and lookup values in `PreparedAnnualInputs`. |
 | `science/annual/context.py` | Prepared fields, scientific samplers and the worker random stream. |

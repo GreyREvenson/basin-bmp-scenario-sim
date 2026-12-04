@@ -78,8 +78,7 @@ def test_independent_tutorial(tmp_path):
 @pytest.mark.parametrize("path", MODEL_CONFIGS, ids=lambda p: str(p.relative_to(EXAMPLES)))
 def test_example_configuration_is_documented_and_valid(path):
     from basin_bmp_sim.common.io import read_config
-    from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
-    from basin_bmp_sim.config.validation.configuration import validate_config
+    from basin_bmp_sim.config.annual.settings import normalize_config, resolve_config_paths, validate_config
 
     guide = (ROOT / "examples/east_fork/readme.md").read_text(encoding="utf-8")
     assert path.relative_to(EXAMPLES).as_posix() in guide
@@ -135,7 +134,7 @@ def test_streaming_tutorial(tmp_path):
 
 def test_canonical_east_fork_studies(tmp_path):
     from basin_bmp_sim.config.study import prepare_study
-    from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
+    from basin_bmp_sim.config.annual.settings import normalize_config, resolve_config_paths
     from basin_bmp_sim.common.io import read_config
     import yaml
     assert len(MODEL_CONFIGS) == 4
@@ -162,8 +161,7 @@ def test_east_fork_parameterization_is_portable(path, tmp_path):
     """A copied parameterization contains all inputs needed by its primary study."""
     import shutil
     from basin_bmp_sim.common.io import read_config
-    from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
-    from basin_bmp_sim.config.validation.configuration import validate_config
+    from basin_bmp_sim.config.annual.settings import normalize_config, resolve_config_paths, validate_config
     from basin_bmp_sim.config.study import prepare_study
 
     local = tmp_path / "parameterization"

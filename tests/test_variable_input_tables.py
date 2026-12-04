@@ -1,6 +1,6 @@
 from __future__ import annotations
 from basin_bmp_sim.config.annual import delivery
-from basin_bmp_sim.config.settings import normalize_config
+from basin_bmp_sim.config.annual.settings import normalize_config, validate_config
 from basin_bmp_sim.config.annual import plet_rusle
 
 import sqlite3
@@ -9,7 +9,6 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from basin_bmp_sim.config.validation.configuration import validate_config
 
 
 class Logger:

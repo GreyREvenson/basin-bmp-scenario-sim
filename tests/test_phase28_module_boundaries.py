@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 
 from basin_bmp_sim.science.formulations.plet_rusle.parameters import apply_plet_parameter_defaults
-from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
+from basin_bmp_sim.config.annual.settings import normalize_config, resolve_config_paths
 from basin_bmp_sim.science.afo.excretion import reference_excretion_factors
 from utils.create_plet_model_inputs import _sheet
 

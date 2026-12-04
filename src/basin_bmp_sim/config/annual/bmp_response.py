@@ -200,3 +200,66 @@ def _load_bmp_efficiency(
         raise ValueError("bmp_efficiency has no records for specified cps+pollutants")
 
     return df
+
+
+def validate_statistical_efficiency_coverage(
+    df: pd.DataFrame, cps: Sequence[int], pollutants: Sequence[str], pathways: Sequence[str]
+) -> pd.DataFrame:
+    """Require complete CPS x pollutant x pathway coverage in statistical mode.
+
+        Parameters
+        ----------
+        df : pd.DataFrame
+            Input table to process.
+        cps : Sequence[int]
+            Conservation Practice Standard (CPS) code or codes.
+        pollutants : Sequence[str]
+            Pollutant names in model order.
+        pathways : Sequence[str]
+            Pollutant transport pathway names.
+
+        Returns
+        -------
+        pd.DataFrame
+            Validated BMP-efficiency table with complete pathway coverage.
+
+        Raises
+        ------
+        ValueError
+            If statistical-mode BMP efficiencies do not provide complete CPS/pollutant/pathway coverage.
+
+    """
+    out = df.copy()
+    if COL_PATHWAY not in out.columns:
+        if list(pathways) != ["surface"]:
+            raise ValueError(
+                "statistical mode with multiple pathways requires a pathway column in bmp_efficiency"
+            )
+        out[COL_PATHWAY] = "surface"
+    supplied = set(out[COL_PATHWAY].astype(str))
+    expected = set(pathways)
+    if supplied != expected:
+        raise ValueError(
+            "statistical mode requires pollutant_load_rate and bmp_efficiency to use the same pathways; "
+            f"expected {sorted(expected)}, found {sorted(supplied)} in bmp_efficiency"
+        )
+    validate_unique_rows(out, [COL_CPS, COL_POLLUTANT, COL_PATHWAY], CFG_BMP_EFFICIENCY)
+    missing = []
+    for cps_code in [int(value) for value in cps]:
+        for pollutant in [str(value) for value in pollutants]:
+            for pathway in pathways:
+                mask = (
+                    (out[COL_CPS].astype(int) == cps_code)
+                    & (out[COL_POLLUTANT] == pollutant)
+                    & (out[COL_PATHWAY] == pathway)
+                )
+                if not mask.any():
+                    missing.append((cps_code, pollutant, pathway))
+    if missing:
+        preview = ", ".join(
+            f"cps={cps_code}, pollutant={pollutant}, pathway={pathway}"
+            for cps_code, pollutant, pathway in missing[:20]
+        )
+        raise ValueError(f"bmp_efficiency is missing required statistical-mode coverage: {preview}")
+    validate_stats_rows(out, CFG_BMP_EFFICIENCY)
+    return out.reset_index(drop=True)

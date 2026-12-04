@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from basin_bmp_sim.common.io import read_config, _UniqueConfigLoader
-from basin_bmp_sim.config.settings import normalize_config
+from basin_bmp_sim.config.annual.settings import normalize_config
 from basin_bmp_sim.domain.inventory import validate_inventory
 from basin_bmp_sim.domain.landscape import landscape_fingerprint
 from basin_bmp_sim.contracts.evaluation import parse_metrics
