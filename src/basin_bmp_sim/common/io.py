@@ -56,6 +56,11 @@ class _UniqueConfigLoader(yaml.SafeLoader):
         return super().construct_mapping(node, deep=deep)
 
 
+def decode_yaml(raw: bytes) -> Any:
+    """Decode a UTF-8 YAML snapshot, accepting a BOM and rejecting duplicate keys."""
+    return yaml.load(raw.decode("utf-8-sig"), Loader=_UniqueConfigLoader)
+
+
 def read_config(path: Union[str, Path]) -> Dict[str, Any]:
     """Deserialize a YAML configuration file without applying model semantics.
 

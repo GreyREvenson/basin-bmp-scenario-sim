@@ -23,6 +23,14 @@ def validate_output_paths(outputs, inputs) -> None:
                 raise ValueError(f"Output paths must not overwrite or overlap inputs or other outputs: {path} and {other}")
 
 
+def confined_child(root: Path, relative: str | Path) -> Path:
+    """Return a study-owned child without following symlink redirections."""
+    path = root / relative
+    if path.resolve() != path or root not in path.parents:
+        raise ValueError(f"Unsafe study output path: {path}")
+    return path
+
+
 def replace_with_windows_retry(source: Path, destination: Path) -> None:
     """Atomically publish, retrying bounded Windows sharing/access conflicts.
 

@@ -23,14 +23,14 @@ import yaml
 from basin_bmp_sim.config.evaluation import parse_evaluation
 from basin_bmp_sim.analysis import streaming_summary
 from basin_bmp_sim.analysis.uncertainty_experiment import parse_targets
-from basin_bmp_sim.common.io import _UniqueConfigLoader
-from basin_bmp_sim.common.json_io import decode_json
-from basin_bmp_sim.common.paths import replace_with_windows_retry, validate_output_paths
+from basin_bmp_sim.common.io import decode_yaml
+from basin_bmp_sim.common.json_io import canonical_json, decode_json, publish_bytes, publish_json
+from basin_bmp_sim.common.paths import validate_output_paths
 from basin_bmp_sim.common.validation import fields, finite, integer, text
 from basin_bmp_sim.analysis import trajectories
 from basin_bmp_sim.common.provenance import snapshot_assets
 from basin_bmp_sim.config.analysis import validate_objective
-from basin_bmp_sim.execution.generate_inventory import _source_hash
+from basin_bmp_sim.common.provenance import source_file_sha256
 from basin_bmp_sim.common.provenance import _file_content_sha256
 from basin_bmp_sim.common.provenance import _require_stable_database
 from basin_bmp_sim.common.provenance import external_factory_source
@@ -53,12 +53,8 @@ from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from basin_bmp_sim.bmp_generation.strategy import SEED_POLICY
 
 
-def _json(value):
-    return json.dumps(value, allow_nan=False, ensure_ascii=True, sort_keys=True, separators=(',', ':'))
-
-
 def _hash(value):
-    return sha256(_json(value).encode('ascii')).hexdigest()
+    return sha256(canonical_json(value).encode('ascii')).hexdigest()
 
 
 class _Worker:
@@ -317,30 +313,7 @@ def _evaluation_workers(args, workers):
 
 def _read_yaml(path):
     raw = path.read_bytes()
-    return yaml.load(raw.decode('utf-8-sig'), Loader=_UniqueConfigLoader), sha256(raw).hexdigest()
-
-
-def _publish(path, payload):
-    """Publish immutable JSON; interrupted publication can be retried."""
-    _publish_bytes(path, (_json(payload) + '\n').encode('ascii'))
-
-
-def _publish_bytes(path, raw):
-    if path.exists():
-        if path.is_symlink() or path.read_bytes() != raw:
-            raise ValueError(f'Existing stream output differs: {path}')
-        return
-    tmp = path.with_suffix('.tmp')
-    # Temporary files belong to this dedicated run directory, never follow links.
-    if tmp.exists():
-        if tmp.is_symlink() or not tmp.is_file():
-            raise ValueError(f'Unsafe temporary output: {tmp}')
-        tmp.unlink()
-    with tmp.open('xb') as f:
-        f.write(raw)
-        f.flush()
-        os.fsync(f.fileno())
-    replace_with_windows_retry(tmp, path)
+    return decode_yaml(raw), sha256(raw).hexdigest()
 
 
 def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='compact',
@@ -385,7 +358,7 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
                 or strategy_sources(raw_strategy, source.parent) != landscape_sources):
             raise ValueError('Input references changed during execution')
         return {'strategy': _file_content_sha256(source), 'evaluation': _file_content_sha256(evaluation),
-                'landscape_sources': {str(p): _source_hash(p) for p in landscape_sources},
+                'landscape_sources': {str(p): source_file_sha256(p) for p in landscape_sources},
                 'assets': snapshot_assets(assets), 'software': scientific_software_manifest(factory)}
 
     provenance = snapshot()
@@ -446,7 +419,7 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
             raise ValueError('Streaming output directory must be new or empty')
         out.mkdir(parents=True, exist_ok=True)
         for name, raw in copies.items():
-            _publish_bytes(out / name, raw)
+            publish_bytes(out / name, raw)
         with path.open('xb'):
             pass
     with closing(sqlite3.connect(path, timeout=1)) as db:
@@ -457,7 +430,7 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
                 db.execute('CREATE TABLE evaluations (inventory_id INTEGER, parameter_set_id INTEGER, replicate_id INTEGER, payload TEXT, PRIMARY KEY(inventory_id, parameter_set_id, replicate_id))')
                 db.execute('CREATE TABLE inventories (inventory_id INTEGER PRIMARY KEY, payload TEXT)')
                 db.execute('INSERT INTO checkpoint VALUES (1,?,?,0,?,?,NULL)',
-                           (fingerprint, _json(identity), 'running', _json(streaming_summary.new_state())))
+                           (fingerprint, canonical_json(identity), 'running', canonical_json(streaming_summary.new_state())))
         def checkpoint():
             row = db.execute('SELECT fingerprint,metadata,next_index,status,state,rng_policy FROM checkpoint WHERE id=1').fetchone()
             if not row or row[0] != fingerprint or _hash(decode_json(row[1])) != fingerprint:
@@ -490,7 +463,7 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
                         batch = ids[index:min(index+batch_size, len(ids))]
                         results = evaluate_batch(batch)
                         for i, (inventory, rows, current_policy) in zip(batch, results):
-                            encoded_policy = _json(current_policy)
+                            encoded_policy = canonical_json(current_policy)
                             if policy is None:
                                 policy = encoded_policy
                             if policy != encoded_policy:
@@ -502,11 +475,11 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
                                     trajectories.update(state.setdefault('trajectories', {}), trajectory_config, inventory, row, targets)
                             keep_detail = retention == 'detailed' or i in detailed
                             if keep_detail:
-                                db.execute('INSERT INTO inventories VALUES (?,?)', (i, _json(inventory)))
+                                db.execute('INSERT INTO inventories VALUES (?,?)', (i, canonical_json(inventory)))
                             if retention != 'summary' or keep_detail:
                                 db.executemany('INSERT INTO evaluations VALUES (?,?,?,?)',
                                     ((i, row.get('parameter_set_id',1), row.get('replicate_id',1),
-                                      _json(row if keep_detail else {**{k: v for k,v in row.items() if k != 'bmp_impacts'}, 'values': {k: v for k,v in row['values'].items() if k in retained}}))
+                                      canonical_json(row if keep_detail else {**{k: v for k,v in row.items() if k != 'bmp_impacts'}, 'values': {k: v for k,v in row['values'].items() if k in retained}}))
                                      for row in rows))
                         try:
                             changed = snapshot() != provenance
@@ -516,7 +489,7 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
                         if changed:
                             raise ValueError('Streaming inputs changed during execution')
                         index += len(batch)
-                        db.execute('UPDATE checkpoint SET next_index=?,state=?,rng_policy=? WHERE id=1', (index, _json(state), policy))
+                        db.execute('UPDATE checkpoint SET next_index=?,state=?,rng_policy=? WHERE id=1', (index, canonical_json(state), policy))
                         db.commit()
                     except BaseException:
                         db.rollback()
@@ -542,7 +515,7 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
             if trajectory_config is not None:
                 summary['trajectories'] = trajectories.report(state['trajectories'], trajectory_config, targets)
             summary.update(schema_version=1, kind='bmp_streaming_summary', metrics_schema=identity['metrics'])
-            _publish(out / 'summary.json', summary)
+            publish_json(out / 'summary.json', summary)
             db.execute("UPDATE checkpoint SET status='complete' WHERE id=1")
             db.commit()
         except BaseException:
@@ -552,7 +525,7 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
                 'completed_evaluations': summary['n_evaluations'], 'evaluator_rng_policy': decode_json(policy),
                 'fingerprint': fingerprint, 'summary_sha256': _file_content_sha256(out / 'summary.json'),
                 'database_sha256': _file_content_sha256(path)}
-    _publish(out / 'run_manifest.json', manifest)
+    publish_json(out / 'run_manifest.json', manifest)
     return out / 'run_manifest.json'
 
 

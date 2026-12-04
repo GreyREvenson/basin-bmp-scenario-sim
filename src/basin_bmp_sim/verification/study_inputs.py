@@ -12,7 +12,7 @@ from basin_bmp_sim.common.io import read_config
 from basin_bmp_sim.common.provenance import external_factory_source
 from basin_bmp_sim.config.evaluation import evaluation_input_paths, parse_evaluation
 from basin_bmp_sim.config.strategy import resolve_strategy
-from basin_bmp_sim.execution.study import prepare_study
+from basin_bmp_sim.config.study import prepare_study
 
 
 @dataclass(frozen=True)

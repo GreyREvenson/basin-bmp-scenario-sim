@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from basin_bmp_sim.common import paths
-from basin_bmp_sim.common.json_io import write_json_atomic
+from basin_bmp_sim.common.json_io import publish_json, write_json_atomic
 from basin_bmp_sim.execution import stream_inventory
 from test_streaming_ensemble import _write
 
@@ -135,9 +135,28 @@ def test_atomic_writer_replaces_modified_file_with_complete_record(tmp_path):
 
 def test_stream_publication_never_overwrites_different_existing_output(tmp_path):
     destination = tmp_path / "summary.json"
-    stream_inventory._publish(destination, {"status": "complete"})
+    publish_json(destination, {"status": "complete"})
     expected = destination.read_bytes()
     with pytest.raises(ValueError, match="Existing stream output differs"):
-        stream_inventory._publish(destination, {"status": "changed"})
+        publish_json(destination, {"status": "changed"})
     assert destination.read_bytes() == expected
     _assert_no_temporary_files(tmp_path)
+
+
+def test_immutable_publication_removes_failed_staging_file_and_can_retry(tmp_path, monkeypatch):
+    destination = tmp_path / "summary.json"
+    payload = {"z": "é", "a": 1}
+
+    def deny_replace(self, target):
+        raise _windows_permission_error(32)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", deny_replace)
+        patch.setattr(paths, "sleep", lambda _: None)
+        with pytest.raises(PermissionError):
+            publish_json(destination, payload)
+    assert not destination.exists()
+    assert not destination.with_suffix(".tmp").exists()
+
+    publish_json(destination, payload)
+    assert destination.read_bytes() == b'{"a":1,"z":"\\u00e9"}\n'

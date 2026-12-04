@@ -44,6 +44,14 @@ def _require_stable_database(path: Path) -> None:
                              "checkpoint and close database writers before running")
 
 
+def source_file_sha256(path: Path) -> str:
+    """Hash a source file, checking for SQLite sidecar writes on both sides of the read."""
+    _require_stable_database(path)
+    digest = _file_content_sha256(path)
+    _require_stable_database(path)
+    return digest
+
+
 def _files_for_path(path: Path) -> tuple[Path, ...]:
     """Expand GeoPackage/CSV files, shapefile datasets, and directory inputs."""
     if path.is_file():

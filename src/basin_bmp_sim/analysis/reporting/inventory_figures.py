@@ -6,8 +6,8 @@ from pathlib import Path
 
 from basin_bmp_sim.common.json_io import decode_json, write_json
 from basin_bmp_sim.common.paths import validate_output_paths
+from basin_bmp_sim.config.analysis import PLOT_KINDS as KINDS
 
-KINDS = ('trajectory', 'distribution', 'budget', 'variance', 'tradeoff', 'effectiveness', 'conditional', 'envelope', 'threshold', 'heatmap')
 _COMPONENTS = {'between_parameter_sets': 'Parameter sets', 'between_inventories': 'Inventories',
                'parameter_inventory_interaction': 'Interaction', 'within_combination': 'Within combination'}
 

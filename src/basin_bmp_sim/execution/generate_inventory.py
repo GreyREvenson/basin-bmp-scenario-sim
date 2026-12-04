@@ -10,11 +10,11 @@ import sys
 
 import yaml
 
-from basin_bmp_sim.common.io import _UniqueConfigLoader
+from basin_bmp_sim.common.io import decode_yaml
 from basin_bmp_sim.common.json_io import write_json
 from basin_bmp_sim.common.paths import replace_with_windows_retry, validate_output_paths
 from basin_bmp_sim.common.provenance import _file_content_sha256
-from basin_bmp_sim.common.provenance import _require_stable_database
+from basin_bmp_sim.common.provenance import source_file_sha256
 from basin_bmp_sim.common.provenance import scientific_software_manifest
 from basin_bmp_sim.common.provenance import sqlite_companions
 from basin_bmp_sim.config.parcel_source import parcel_source_path
@@ -28,18 +28,11 @@ from basin_bmp_sim.bmp_generation.strategy import SEED_POLICY
 from basin_bmp_sim.domain.inventory import INVENTORY_SCHEMA_VERSION
 
 
-def _source_hash(path):
-    _require_stable_database(path)
-    digest = _file_content_sha256(path)
-    _require_stable_database(path)
-    return digest
-
-
 def generate_inventories(strategy_path: str | Path, output_dir: str | Path, *, gis_tables: bool = False) -> Path:
     """Validate a strategy and stream inventories to a fresh output directory."""
     source = Path(strategy_path).resolve(strict=True)
     raw = source.read_bytes()
-    config = yaml.load(raw.decode("utf-8-sig"), Loader=_UniqueConfigLoader)
+    config = decode_yaml(raw)
     package = parcel_source_path(config, source.parent)
     domain = domain_source_path(config, source.parent)
     cost = cost_source_path(config, source.parent)
@@ -52,20 +45,20 @@ def generate_inventories(strategy_path: str | Path, output_dir: str | Path, *, g
     if cost is not None:
         protected.append(cost)
     validate_output_paths([out], protected)
-    package_hash = _source_hash(package) if package is not None else None
-    domain_hash = _source_hash(domain) if domain is not None else None
-    cost_hash = _source_hash(cost) if cost is not None else None
+    package_hash = source_file_sha256(package) if package is not None else None
+    domain_hash = source_file_sha256(domain) if domain is not None else None
+    cost_hash = source_file_sha256(cost) if cost is not None else None
     software = scientific_software_manifest()
     sources = [p for p in (package, domain, cost) if p is not None]
     absolute = absolute_strategy_paths(config, source.parent)
     if strategy_sources(absolute, source.parent) != sources:
         raise ValueError("Strategy input paths changed during preparation")
     resolved = resolve_strategy(absolute, source.parent)
-    if package is not None and _source_hash(package) != package_hash:
+    if package is not None and source_file_sha256(package) != package_hash:
         raise ValueError("Parcel source changed during strategy preparation")
-    if domain is not None and _source_hash(domain) != domain_hash:
+    if domain is not None and source_file_sha256(domain) != domain_hash:
         raise ValueError("Domain source changed during strategy preparation")
-    if cost is not None and _source_hash(cost) != cost_hash:
+    if cost is not None and source_file_sha256(cost) != cost_hash:
         raise ValueError("Cost table changed during strategy preparation")
     strategy = BMPStrategy(resolved)
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
@@ -118,14 +111,14 @@ def generate_inventories(strategy_path: str | Path, output_dir: str | Path, *, g
                         treatments.writerow([i, p["placement_id"], p["pid"], p["cps"], t["pid"], t["fraction"]])
     if gis_tables:
         gis_hashes = {name: _file_content_sha256(out / name) for name in ("placements.csv", "treatments.csv")}
-    if package is not None and _source_hash(package) != package_hash:
+    if package is not None and source_file_sha256(package) != package_hash:
         raise ValueError("Parcel source changed during inventory generation")
-    if domain is not None and _source_hash(domain) != domain_hash:
+    if domain is not None and source_file_sha256(domain) != domain_hash:
         raise ValueError("Domain source changed during inventory generation")
     if (strategy_sources(config, source.parent) != sources
             or _file_content_sha256(source) != record["strategy_sha256"]):
         raise ValueError("Strategy source changed during inventory generation")
-    if cost is not None and _source_hash(cost) != cost_hash:
+    if cost is not None and source_file_sha256(cost) != cost_hash:
         raise ValueError("Cost table changed during inventory generation")
     if (package is not None or cost is not None) and _file_content_sha256(snapshot) != record["resolved_strategy_sha256"]:
         raise ValueError("Resolved strategy changed during inventory generation")

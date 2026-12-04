@@ -1,4 +1,4 @@
-"""Strict JSON exchange and exclusive output creation."""
+"""Strict JSON exchange and atomic output publication."""
 import json
 import os
 from pathlib import Path
@@ -26,6 +26,40 @@ def decode_json(raw):
         raise ValueError(f"Nonfinite JSON constant {token}")
 
     return json.loads(raw, object_pairs_hook=unique, parse_constant=invalid)
+
+
+def canonical_json(value: Any) -> str:
+    """Encode a compact, sorted JSON record with ASCII escapes."""
+    return json.dumps(value, allow_nan=False, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+
+
+def publish_json(path: Path, payload: Any) -> None:
+    """Publish an immutable canonical JSON file with a single LF terminator."""
+    publish_bytes(path, (canonical_json(payload) + "\n").encode("ascii"))
+
+
+def publish_bytes(path: Path, raw: bytes) -> None:
+    """Publish immutable bytes and accept an identical file on retry."""
+    if path.exists():
+        if path.is_symlink() or path.read_bytes() != raw:
+            raise ValueError(f"Existing stream output differs: {path}")
+        return
+    temporary = path.with_suffix(".tmp")
+    # A crashed run may have left this dedicated staging file behind.
+    if temporary.exists():
+        if temporary.is_symlink() or not temporary.is_file():
+            raise ValueError(f"Unsafe temporary output: {temporary}")
+        temporary.unlink()
+    stream = temporary.open("xb")
+    try:
+        with stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        replace_with_windows_retry(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def write_json_atomic(path: Path, value: Any) -> None:

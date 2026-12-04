@@ -1,18 +1,14 @@
 """Verified reading of immutable completed streaming results."""
 from contextlib import closing
 from hashlib import sha256
-import json
 from pathlib import Path
 import sqlite3
-from basin_bmp_sim.common.json_io import decode_json
+from basin_bmp_sim.common.json_io import canonical_json, decode_json
 from basin_bmp_sim.common.provenance import _file_content_sha256, _require_stable_database
-
-def _json(value):
-    return json.dumps(value, allow_nan=False, ensure_ascii=True, sort_keys=True, separators=(',', ':'))
 
 
 def _hash(value):
-    return sha256(_json(value).encode('ascii')).hexdigest()
+    return sha256(canonical_json(value).encode('ascii')).hexdigest()
 
 
 def _verified_database(output_dir):

@@ -94,7 +94,11 @@ For `workflow: decoupled`, omit `streaming` and optionally specify `gis_tables: 
 
 ## Reporting
 
-The study runner writes `study_manifest.json` only after all strategies complete. Original study settings, resolved plan (including input hashes), generated `analysis.yaml`, and individual run manifests are retained. Reporting verifies the study and child manifests and delegates data verification and analysis to the existing decision analyzer. It does not require the original scientific inputs to remain present, and never executes the model. The default output tree is:
+The study runner writes `study_manifest.json` after all strategies complete. Keep the entire study directory when archiving a run. The report command reads its saved plan, checks the copies of the study and analysis YAML, verifies expanded inline strategies and checks each child manifest against its recorded hash. The decision analyzer verifies the retained data used in the report. After plotting, the report command checks the study again before publishing `report_manifest.json`.
+
+You can copy a completed version-1 study to a different machine and report from that copy. Install the reporting dependencies there. The original strategy files, scientific inputs and evaluator are needed to run the simulation, while the archived study contains the inputs to reporting. Resuming a streaming run still requires the original live inputs and matching software fingerprint.
+
+The default output tree is:
 
 ```text
 outputs/study/

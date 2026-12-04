@@ -1,6 +1,11 @@
 """Study orchestration over existing model-independent runners."""
+from hashlib import sha256
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
+from textwrap import dedent
 
 import pytest
 import yaml
@@ -40,8 +45,41 @@ def _read(path):
     return json.loads(path.read_text(encoding='utf-8'))
 
 
+def _run_in_fresh_interpreter(tmp_path, script):
+    src = Path(__file__).resolve().parents[1] / 'src'
+    result = subprocess.run(
+        [sys.executable, '-c', dedent(script)], cwd=tmp_path,
+        env=dict(os.environ, PYTHONPATH=str(src)), capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_planning_and_verification_prepare_without_workers_or_rendering(tmp_path):
+    _study(tmp_path)
+    _run_in_fresh_interpreter(tmp_path, """
+        from pathlib import Path
+        import sys
+
+        from basin_bmp_sim.config.study import prepare_study
+        from basin_bmp_sim.verification.study_inputs import prepare_verification_study
+
+        source = Path('study.yaml').resolve()
+        destination = Path('proposed-output').resolve()
+        raw, _, plan, _, _ = prepare_study(source, destination)
+        verification = prepare_verification_study(source, require_streaming=True)
+        assert raw == source.read_bytes() and verification.plan == plan
+        assert [name for name, _, _ in verification.strategies] == ['first', 'second']
+        assert not destination.exists()
+        unexpected = sorted(name for name in sys.modules if name.startswith((
+            'basin_bmp_sim.execution', 'basin_bmp_sim.analysis.reporting.inventory_figures',
+            'matplotlib', 'reference_backend.inventory_demo',
+        )))
+        assert not unexpected, unexpected
+    """)
+
+
 @pytest.mark.parametrize('workflow', ['streaming', 'decoupled'])
-def test_run_and_report_study(tmp_path, monkeypatch, workflow):
+def test_run_and_report_study(tmp_path, workflow):
     pytest.importorskip('matplotlib')
     config, spec, ev = _study(tmp_path, workflow)
     out = tmp_path / 'out'
@@ -62,12 +100,33 @@ def test_run_and_report_study(tmp_path, monkeypatch, workflow):
     # No model inputs or execution needed for reporting.
     for p in ('study.yaml', 'strategy.yaml', 'strategy2.yaml', 'evaluation.yaml'):
         (tmp_path / p).unlink()
-    def fail(*args, **kwargs):
-        pytest.fail('Reporting must not execute a simulation')
-    for name in ('stream_ensemble', 'generate_inventories', 'evaluate_ensemble'):
-        monkeypatch.setattr(study, name, fail)
     original = analyze_strategies(out / 'analysis.yaml', tmp_path / 'direct.json')
-    report = study.report_study(out)
+    _run_in_fresh_interpreter(tmp_path, """
+        from pathlib import Path
+        import sys
+
+        from basin_bmp_sim.outputs.studies import load_completed_study
+
+        root = Path('out').resolve()
+        plan, manifest = load_completed_study(root)
+        assert plan['kind'] == 'bmp_study_plan' and manifest['status'] == 'complete'
+        unexpected = sorted(name for name in sys.modules if name.startswith((
+            'basin_bmp_sim.execution', 'basin_bmp_sim.analysis.reporting.inventory_figures',
+            'matplotlib',
+        )))
+        assert not unexpected, unexpected
+
+        from basin_bmp_sim.execution.study import report_study
+
+        assert report_study(root) == root / 'report' / 'report_manifest.json'
+        unexpected = sorted(name for name in sys.modules if name.startswith((
+            'basin_bmp_sim.execution.stream_inventory', 'basin_bmp_sim.execution.generate_inventory',
+            'basin_bmp_sim.execution.evaluate_inventory', 'basin_bmp_sim.execution.evaluation',
+            'basin_bmp_sim.execution.annual', 'basin_bmp_sim.science', 'reference_backend.inventory_demo',
+        )))
+        assert not unexpected, unexpected
+    """)
+    report = out / 'report/report_manifest.json'
     assert _read(report)['status'] == 'complete'
     assert _read(report.parent / 'decision_report.json') == _read(original)
     index = _read(report.parent / 'figures/plot_index.json')
@@ -132,18 +191,33 @@ def test_study_configuration_validation(tmp_path, problem):
     assert not (tmp_path / 'out').exists()
 
 
-def test_tampered_study_artifacts_rejected(tmp_path):
-    config, _, _ = _study(tmp_path)
+@pytest.mark.parametrize('workflow', ['streaming', 'decoupled'])
+def test_tampered_study_artifacts_rejected(tmp_path, workflow):
+    config, _, _ = _study(tmp_path, workflow)
     out = tmp_path / 'out'
-    study.run_study(config, out)
-    child = out / 'runs/second/run_manifest.json'
-    raw = child.read_bytes()
-    child.write_bytes(raw + b' ')
-    with pytest.raises(ValueError, match='differ'):
-        study.report_study(out)
-    child.write_bytes(raw)
-    analysis = out / 'analysis.yaml'
-    analysis.write_bytes(analysis.read_bytes() + b'\n# changed\n')
-    with pytest.raises(ValueError, match='differ'):
+    manifest = study.run_study(config, out)
+    child_dirs = ['runs/second'] if workflow == 'streaming' else [
+        'runs/second/inventories', 'runs/second/evaluation',
+    ]
+    children = [f'{directory}/run_manifest.json' for directory in child_dirs]
+    assert set(children) <= _read(manifest)['runs'].keys()
+    for relative in [*children, 'study_plan.json', 'study.yaml', 'analysis.yaml']:
+        path = out / relative
+        raw = path.read_bytes()
+        path.write_bytes(raw + b' ')
+        with pytest.raises(ValueError, match='differ'):
+            study.report_study(out)
+        assert not (out / 'report').exists()
+        path.write_bytes(raw)
+
+    # An accurately recorded hash cannot make an incomplete strategy reportable.
+    child = out / children[-1]
+    child_record = _read(child)
+    child_record['status'] = 'incomplete'
+    child.write_bytes(json.dumps(child_record).encode('utf-8'))
+    study_record = _read(manifest)
+    study_record['runs'][children[-1]] = sha256(child.read_bytes()).hexdigest()
+    manifest.write_bytes(json.dumps(study_record).encode('utf-8'))
+    with pytest.raises(ValueError, match='did not complete'):
         study.report_study(out)
     assert not (out / 'report').exists()

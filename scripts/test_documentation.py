@@ -134,7 +134,7 @@ def test_streaming_tutorial(tmp_path):
 
 
 def test_canonical_east_fork_studies(tmp_path):
-    from basin_bmp_sim.execution.study import prepare_study
+    from basin_bmp_sim.config.study import prepare_study
     from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
     from basin_bmp_sim.common.io import read_config
     import yaml
@@ -164,7 +164,7 @@ def test_east_fork_parameterization_is_portable(path, tmp_path):
     from basin_bmp_sim.common.io import read_config
     from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
     from basin_bmp_sim.config.validation.configuration import validate_config
-    from basin_bmp_sim.execution.study import prepare_study
+    from basin_bmp_sim.config.study import prepare_study
 
     local = tmp_path / "parameterization"
     shutil.copytree(path.parent, local)
