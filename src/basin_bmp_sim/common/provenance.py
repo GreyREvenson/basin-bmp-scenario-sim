@@ -18,6 +18,22 @@ _SHAPEFILE_SIDECARS = (".dbf", ".shx", ".prj", ".cpg", ".qpj")
 _SQLITE_SUFFIXES = frozenset({".gpkg", ".sqlite", ".sqlite3", ".db"})
 
 
+def read_bytes_with_sha256(path: Path) -> tuple[bytes, str]:
+    """Read one byte snapshot and return the digest of those exact bytes."""
+    raw = path.read_bytes()
+    return raw, sha256(raw).hexdigest()
+
+
+def read_verified_bytes(path: Path, expected_sha256: str) -> bytes:
+    """Return artifact bytes only when they match their declared digest."""
+    if not isinstance(expected_sha256, str) or len(expected_sha256) != 64:
+        raise ValueError(f"Missing artifact hash: {path}")
+    raw, digest = read_bytes_with_sha256(path)
+    if digest != expected_sha256:
+        raise ValueError(f"Artifact hash mismatch: {path}")
+    return raw
+
+
 def _file_content_sha256(path: Path) -> str:
     digest = sha256()
     with path.open("rb") as stream:

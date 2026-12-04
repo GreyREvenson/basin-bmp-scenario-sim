@@ -4,7 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 import sqlite3
 from basin_bmp_sim.common.json_io import canonical_json, decode_json
-from basin_bmp_sim.common.provenance import _file_content_sha256, _require_stable_database
+from basin_bmp_sim.common.provenance import _file_content_sha256, _require_stable_database, read_verified_bytes
 
 
 def stream_fingerprint(identity):
@@ -44,7 +44,7 @@ def load_streaming_summary(output_dir):
     raw = (root / 'run_manifest.json').read_bytes()
     manifest = decode_json(raw)
     path = _verified_database(root)
-    summary = decode_json((root / 'summary.json').read_bytes())
+    summary = decode_json(read_verified_bytes(root / 'summary.json', manifest['summary_sha256']))
     with closing(sqlite3.connect(path.as_uri()+'?mode=ro', uri=True)) as db:
         checkpoint = db.execute('SELECT fingerprint,metadata,next_index,status,rng_policy FROM checkpoint WHERE id=1').fetchone()
     if checkpoint is None:

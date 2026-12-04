@@ -59,7 +59,9 @@ Paths in this table are relative to `basin_bmp_sim`.
 | `outputs.inventories`, `evaluations`, `streaming` | Read and verify persisted run artifacts and retained observations. |
 | `common.provenance` | Shared input/software fingerprints and file integrity primitives. |
 | `config.annual.assets` | Discover known nested dependencies of the bundled annual formulation without invoking its evaluator. |
-| `analysis` | Numerical summaries, target attainment, physical occurrence, cost effectiveness and strategy comparisons. |
+| `analysis.objectives` | Validate metric, location and quantity choices, test inclusive thresholds and orient changes toward the specified benefit. |
+| `analysis.strategy_comparison` | Assemble decision-report rows from verified data and classify strategies on the cost and environmental objectives. |
+| `analysis.inventory_decisions`, `analysis.streaming_summary` | Summarize physical implementation and scientific outcomes from retained records or bounded streaming accumulators. |
 | `analysis.reporting` | All plot renderers and plot indexes. CLI orchestration remains in `execution`. |
 | `analysis.annual`, `outputs.annual_ensemble`, `outputs.annual_trajectories` | Analyze/read completed annual results and maintain their persisted formats. |
 | `science.formulations` | Supported annual formulation definitions, registry and method-plan construction. |

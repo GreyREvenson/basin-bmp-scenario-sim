@@ -3,6 +3,7 @@ from copy import deepcopy
 import json
 import sqlite3
 from contextlib import closing
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -315,3 +316,29 @@ def test_summary_reader_and_completed_resume_reject_changed_manifest_and_config(
         load_streaming_summary(out)
     with pytest.raises(ValueError, match='snapshot differs'):
         runner.stream_ensemble(s, e, out, retention='summary', resume=True)
+
+
+def test_summary_reader_rejects_transient_change_to_consumed_bytes(tmp_path, monkeypatch):
+    strategy_path, evaluation_path, _ = _write(tmp_path)
+    out = tmp_path / 'stream'
+    runner.stream_ensemble(strategy_path, evaluation_path, out, retention='summary')
+    summary_path = out / 'summary.json'
+    original = summary_path.read_bytes()
+    altered = json.loads(original)
+    altered['metrics']['recharge_volume']['basin']['scenario']['mean'] += 1
+    replacement = json.dumps(altered).encode()
+    read_bytes = Path.read_bytes
+
+    def read_during_replacement(path):
+        if path != summary_path:
+            return read_bytes(path)
+        path.write_bytes(replacement)
+        try:
+            return read_bytes(path)
+        finally:
+            path.write_bytes(original)
+
+    monkeypatch.setattr(Path, 'read_bytes', read_during_replacement)
+    with pytest.raises(ValueError, match='hash mismatch'):
+        load_streaming_summary(out)
+    assert read_bytes(summary_path) == original

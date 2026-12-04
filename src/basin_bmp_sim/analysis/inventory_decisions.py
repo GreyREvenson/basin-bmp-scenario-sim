@@ -2,6 +2,7 @@
 from collections import Counter, defaultdict
 
 from basin_bmp_sim.analysis.inventory_summary import statistics, summarize_inventory_attributes
+from basin_bmp_sim.analysis.objectives import metric_value, signed_benefit, target_attained
 from basin_bmp_sim.common.validation import finite
 from basin_bmp_sim.domain.inventory import validate_inventory
 
@@ -69,10 +70,6 @@ def implementation_summary(inventories, parcels, practices, features=()):
                            'inventory_fraction': sum(v > 0 for v in practice_counts[cps])/n} for cps in codes]}
 
 
-def metric_value(row, spec):
-    return row['values'][spec['metric']][spec['location']][spec['quantity']]
-
-
 def decision_summary(results, targets, budget=None, effectiveness=None):
     """Empirical outcome and cost statistics for a complete balanced grid.
 
@@ -88,10 +85,7 @@ def decision_summary(results, targets, budget=None, effectiveness=None):
         return {'n': len(states), 'attained': yes, 'unknown': unknown,
                 'fraction_lower': yes/len(states), 'fraction_upper': (yes+unknown)/len(states)}
     within = [None if c is None else c <= budget for c in cost] if budget is not None else None
-    hits = {}
-    for t in targets:
-        hits[t['name']] = [metric_value(r, t) <= t['threshold'] if t['operator'] == '<='
-                          else metric_value(r, t) >= t['threshold'] for r in results]
+    hits = {t['name']: [target_attained(metric_value(row, t), t) for row in results] for t in targets}
     report = {'n_evaluations': n, 'targets': {name: fraction_bounds(vals) for name, vals in hits.items()}}
     if hits:
         hits_all = [all(vals) for vals in zip(*hits.values())]
@@ -104,8 +98,7 @@ def decision_summary(results, targets, budget=None, effectiveness=None):
         if hits:
             report['joint_budget_all_targets'] = fraction_bounds([w if hit else False for w, hit in zip(within, hits_all)])
     if effectiveness is not None:
-        sign = 1 if effectiveness['direction'] == 'increase' else -1
-        benefit = [sign * metric_value(r, effectiveness) for r in results]
+        benefit = [signed_benefit(metric_value(row, effectiveness), effectiveness) for row in results]
         ratios = [finite(c/b, 'cost per beneficial unit') for c, b in zip(cost, benefit) if c is not None and b > 0]
         report['cost_effectiveness'] = {'definition': effectiveness, 'positive_benefit': sum(b > 0 for b in benefit),
                                         'nonpositive_benefit': sum(b <= 0 for b in benefit),

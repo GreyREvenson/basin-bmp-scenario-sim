@@ -6,6 +6,8 @@ bottom-k hash-priority sample of complete grid vectors, shared across points.
 from bisect import bisect_right, insort
 from hashlib import sha256
 import numpy as np
+
+from basin_bmp_sim.analysis.objectives import signed_benefit
 from basin_bmp_sim.common.validation import fields, finite, integer, list_value
 
 
@@ -28,8 +30,13 @@ def parse_grids(config, metrics, targets, budgets):
             raise ValueError('Percent thresholds require trajectory budgets')
         target = None
         if 'target' in spec:
-            direction = spec['direction']
-            matched = [t for t in targets if t['name'] == spec['target'] and t['metric'] == name and t['location'] == loc and t['quantity'] == 'change' and t['operator'] == ('<=' if direction == 'decrease' else '>=') and t['threshold'] * (-1 if direction == 'decrease' else 1) > 0]
+            operator = '<=' if spec['direction'] == 'decrease' else '>='
+            matched = [
+                t for t in targets
+                if t['name'] == spec['target'] and t['metric'] == name and t['location'] == loc
+                and t['quantity'] == 'change' and t['operator'] == operator
+                and signed_benefit(t['threshold'], spec) > 0
+            ]
             if not matched:
                 raise ValueError('Response grid target must be a nonzero favorable paired change target')
             target = abs(matched[0]['threshold'])
@@ -43,7 +50,6 @@ def update(state, config, path, row):
     for i, spec in enumerate(config.get('response_grids', [])):
         name, loc = spec['metric'], spec['location']
         entry = row['values'][name][loc]
-        sign = -1 if spec['direction'] == 'decrease' else 1
         curve = path['changes'][name][loc]
         costs = path['cost_usd']
         axes = {'count': spec['bmp_counts'], 'cost': config['budgets_usd']}
@@ -54,7 +60,11 @@ def update(state, config, path, row):
         vectors = {}
         for axis, xs in axes.items():
             indices = [min(x,len(curve)-1) for x in xs] if axis == 'count' else [bisect_right(costs,x)-1 if costs[-1] is not None else None for x in xs]
-            absolute = [None if k is None else finite(sign*(entry['change'] if k == len(curve)-1 else curve[k]), 'attributed benefit') for k in indices]
+            absolute = [
+                None if k is None else
+                finite(signed_benefit(entry['change'] if k == len(curve)-1 else curve[k], spec), 'attributed benefit')
+                for k in indices
+            ]
             percent = [None if v is None or entry['baseline'] <= 0 else finite(100*(v/entry['baseline']), 'percent baseline benefit') for v in absolute]
             for j, (v,p) in enumerate(zip(absolute,percent)):
                 s['valid'][axis][j] += int(v is not None)

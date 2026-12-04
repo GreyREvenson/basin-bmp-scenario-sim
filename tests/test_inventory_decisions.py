@@ -10,6 +10,7 @@ from basin_bmp_sim.analysis.pareto import pareto_flags
 from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
+from basin_bmp_sim.execution.stream_inventory import stream_ensemble
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from test_inventory_evaluation import strategy, config
 
@@ -49,12 +50,21 @@ def test_spatial_counts_include_zero_parcels_and_distinguish_host_treatment():
     assert report['total_cost_usd']['unknown']==2
 
 
-def test_budget_bounds_and_cost_effectiveness():
+@pytest.mark.parametrize(('direction', 'sign', 'operator', 'reverse'), [
+    ('increase', 1, '>=', '<='), ('decrease', -1, '<=', '>='),
+])
+def test_budget_bounds_and_cost_effectiveness(direction, sign, operator, reverse):
     def row(cost, change):
-        return {'total_cost_usd':cost, 'values':{'recharge_volume':{'basin':{'change':change}}}}
-    results = [row(100,20),row(None,20),row(200,20),row(None,-1),row(0,0)]
-    d = decision_summary(results,[target()],150,objective())
+        return {'total_cost_usd': cost, 'values': {'recharge_volume': {'basin': {'change': sign * change}}}}
+    results = [row(100,20),row(None,21),row(200,20),row(None,-1),row(0,0)]
+    goal = dict(target(), operator=operator, threshold=sign * 20)
+    cap = dict(goal, name='cap', operator=reverse)
+    d = decision_summary(results, [goal, cap], 100, dict(objective(), direction=direction))
+    assert d['targets']['goal']['attained'] == 3
+    assert d['targets']['cap']['attained'] == 4
+    assert d['all_targets']['attained'] == 2
     assert d['joint_budget_targets']['goal']==dict(n=5, attained=1, unknown=1, fraction_lower=.2, fraction_upper=.4)
+    assert d['joint_budget_all_targets'] == dict(n=5, attained=1, unknown=0, fraction_lower=.2, fraction_upper=.2)
     assert d['within_budget']['fraction_lower']==.4
     assert d['within_budget']['fraction_upper']==.8
     assert d['cost_effectiveness']['cost_per_beneficial_unit']['mean']==7.5
@@ -118,6 +128,44 @@ def test_strategy_comparison(tmp_path,runs):
         analyze_strategies(dump(tmp_path/'a.yaml',runs),tmp_path/'other.json')
 
 
+def test_pareto_near_tie_preserves_unrounded_objective_means(tmp_path):
+    physical = dict(strategy(), n_realizations=1)
+    physical['practices'][0]['cost_components'] = [{'unit': 'usd/project', 'statistics': {'value': 50}}]
+    source = dump(tmp_path / 'strategy.yaml', physical)
+    inventories = tmp_path / 'inventories'
+    generate_inventories(source, inventories)
+    selector = dict(objective(), quantity='baseline')
+    threshold = dict(target(), quantity='baseline', threshold=50)
+    targets = [threshold, dict(threshold, name='cap', operator='<=')]
+    for name, baseline_mm in [('low', 1), ('high', 1.0000000000001)]:
+        evaluation = config()
+        evaluation['targets'] = targets
+        evaluation['parameters']['baseline_recharge_mm'] = baseline_mm
+        path = dump(tmp_path / f'{name}.yaml', evaluation)
+        evaluate_ensemble(path, inventories, tmp_path / name)
+    stream_ensemble(source, tmp_path / 'low.yaml', tmp_path / 'stream', retention='summary')
+
+    high = dict(name='high', inventory_dir='inventories', evaluation_dir='high')
+    low = dict(name='low', inventory_dir='inventories', evaluation_dir='low')
+    cases = [
+        ('retained', low, None, False),
+        ('mixed', dict(name='low', stream_dir='stream'), 12, True),
+    ]
+    for label, low_source, digits, low_nondominated in cases:
+        options = dict(schema_version=1, strategies=[low_source, high], targets=targets,
+                       scientific_comparability_confirmed=True, objectives=[selector])
+        plan = dump(tmp_path / 'analysis.yaml', options)
+        report = read(analyze_strategies(plan, tmp_path / f'{label}.json'))
+        lower, higher = report['strategies']
+        # Recharge volume is 10 times the baseline depth across five hectares.
+        assert lower['objective_means'] == [50.]
+        assert higher['objective_means'] == [10 * 1.0000000000001 * 5]
+        assert lower['decisions']['all_targets']['attained'] == 1
+        assert higher['decisions']['all_targets']['attained'] == 0
+        assert report['pareto_significant_digits'] == digits
+        assert report['pareto_nondominated'] == {'low': low_nondominated, 'high': True}
+
+
 @pytest.mark.parametrize('filename',['evaluation_1_1_1.json','evaluation.yaml','summary.json'])
 def test_tampered_evaluation_rejected(tmp_path,runs,filename):
     p=tmp_path/'ev'/filename
@@ -125,6 +173,34 @@ def test_tampered_evaluation_rejected(tmp_path,runs,filename):
     with pytest.raises(ValueError,match='hash mismatch'):
         analyze_strategies(dump(tmp_path/'a.yaml',runs),tmp_path/'report.json')
     assert not (tmp_path/'report.json').exists()
+
+
+@pytest.mark.parametrize('changed', [
+    'analysis.yaml', 'inv/strategy.yaml', 'ev/evaluation_1_1_1.json',
+    'ev/evaluation_99.json', 'stream/run_manifest.json',
+])
+def test_analysis_rechecks_sources_before_publishing(tmp_path, runs, monkeypatch, changed):
+    from basin_bmp_sim.execution import analyze_inventory
+
+    if changed.startswith('stream/'):
+        stream_ensemble(tmp_path / 's.yaml', tmp_path / 'e.yaml', tmp_path / 'stream', retention='summary')
+        runs = {'schema_version': 1, 'strategies': [{'name': 'saved', 'stream_dir': 'stream'}]}
+    analysis = dump(tmp_path / 'analysis.yaml', runs)
+    changed_path = tmp_path / changed
+    compare = analyze_inventory.pareto_comparison
+
+    def change_after_reading(*args, **kwargs):
+        frontier = compare(*args, **kwargs)
+        # Preserve existing JSON/YAML semantics, or add an unexpected evaluation file.
+        with changed_path.open('ab') as file:
+            file.write(b'\n')
+        return frontier
+
+    monkeypatch.setattr(analyze_inventory, 'pareto_comparison', change_after_reading)
+    report = tmp_path / 'report.json'
+    with pytest.raises(ValueError, match='hash mismatch|changed during analysis'):
+        analyze_strategies(analysis, report)
+    assert not report.exists()
 
 
 def test_wrong_identity_even_with_updated_hash(tmp_path,runs):

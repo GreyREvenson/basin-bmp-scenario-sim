@@ -6,8 +6,9 @@ import numpy as np
 import pytest
 import yaml
 
+from basin_bmp_sim.analysis.objectives import parse_targets, validate_objective
 from basin_bmp_sim.analysis.uncertainty_experiment import (
-    compare_matched_evaluations, crossed_variance, parse_targets, summarize_experiment,
+    compare_matched_evaluations, crossed_variance, summarize_experiment,
 )
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
@@ -89,8 +90,17 @@ def test_target_validation():
     for mutation in ({"metric": "unknown"}, {"location": "unknown"}, {"operator": ">"}, {"threshold": True}):
         with pytest.raises(ValueError):
             parse_targets([dict(target(), **mutation)], metrics)
-    with pytest.raises(ValueError, match="quantity"):
-        parse_targets([dict(target(), metric="treated_area_proxy", location="a")], metrics)
+    unpaired = dict(target(), metric="treated_area_proxy", location="a", quantity="scenario")
+    assert parse_targets([unpaired], metrics) == [unpaired]
+    objective = dict(metric="treated_area_proxy", location="a", quantity="scenario", direction="decrease")
+    assert validate_objective(objective, metrics) == objective
+    for quantity in ("baseline", "change"):
+        with pytest.raises(ValueError, match="quantity"):
+            parse_targets([dict(unpaired, quantity=quantity)], metrics)
+        with pytest.raises(ValueError, match="quantity"):
+            validate_objective(dict(objective, quantity=quantity), metrics)
+    with pytest.raises(ValueError, match="change"):
+        validate_objective(dict(objective, metric="recharge_volume", location="basin"), metrics, effectiveness=True)
 
 
 def test_experiment_cli_and_matched_comparison(tmp_path):

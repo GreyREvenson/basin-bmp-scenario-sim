@@ -14,6 +14,8 @@ For implementation and costs, use BMP count and total cost summaries; missing co
 
 An evaluation configuration may specify named targets with `metric`, `location`, `quantity`, inclusive `operator` and `threshold`. The summary reports empirical attainment fractions. In crossed experiments it additionally reports fractions conditional on each epistemic parameter set. Select thresholds in the metric's declared units; explicitly choose the favorable direction. A pooled fraction may obscure substantial variation among plausible parameterizations.
 
+For example, suppose annual nitrogen export falls from 120 to 100 kg/yr at an outlet. The signed `change` is −20 kg/yr, so a target of `change <= -20` is attained exactly. With `direction: decrease`, cost effectiveness uses 20 kg/yr as the beneficial change. If the implementation cost is unknown, the evaluation still counts toward the nitrogen target. It contributes only to the upper bound for meeting the target within budget, and it contributes no cost-per-unit ratio. Streaming and retained-record analyses use these same rules.
+
 For matched structural comparisons, the Python function `analysis.uncertainty_experiment.compare_matched_evaluations` checks compatible metric definitions, IDs, inventory hashes and seeds and summarizes right-minus-left differences. The analyst must also verify run manifests and ensure actual paired scientific conditions. Different strategies generally produce different inventories, so compare distributions rather than pretending inventory IDs imply matching implementations.
 
 ## Analyze completed runs

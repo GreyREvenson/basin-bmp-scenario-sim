@@ -1,6 +1,7 @@
 """Bounded reporting of attributed changes, not partial-model simulations."""
 from bisect import bisect_right
 from basin_bmp_sim.analysis import response_grids
+from basin_bmp_sim.analysis.objectives import metric_value, target_attained
 from basin_bmp_sim.common.validation import fields, finite, integer, list_value
 
 
@@ -62,14 +63,12 @@ def update(state, config, inventory, row, targets):
         k = bisect_right(costs, budget) - 1
         for t in targets:
             value = path['changes'][t['metric']][t['location']][k]
-            entry = row['values'][t['metric']][t['location']]
             if k == len(costs) - 1:
                 # Use the actual final response, avoiding cancellation at inclusive thresholds.
-                value = entry[t['quantity']]
+                value = metric_value(row, t)
             elif t['quantity'] == 'scenario':
-                value += entry['baseline']
-            hit = value <= t['threshold'] if t['operator'] == '<=' else value >= t['threshold']
-            counts[t['name']][j][0] += int(hit)
+                value += row['values'][t['metric']][t['location']]['baseline']
+            counts[t['name']][j][0] += int(target_attained(value, t))
 
 
 def report(state, config, targets):

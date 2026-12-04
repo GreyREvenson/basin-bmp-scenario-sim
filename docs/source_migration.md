@@ -64,6 +64,16 @@ scientific completion requires no economic cost, while the native coordinator
 adds the actual sampled cost to its output record. This does not change costs
 stored in physical inventories or treat unknown costs as known zero values.
 
+## Decision-analysis Python imports
+
+Custom scripts that called `analysis.uncertainty_experiment.parse_targets` or
+`config.analysis.validate_objective` can import both functions from their
+shared module. Both accept the metric declarations for the evaluation.
+
+```python
+from basin_bmp_sim.analysis.objectives import parse_targets, validate_objective
+```
+
 ## PLET/RUSLE Python imports
 
 The annual evaluator factory and the `plet_rusle_annual_v1` formulation ID

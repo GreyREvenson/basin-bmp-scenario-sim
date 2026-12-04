@@ -11,6 +11,7 @@ import sys
 import yaml
 
 from basin_bmp_sim.analysis import streaming_summary, trajectories
+from basin_bmp_sim.analysis.objectives import validate_objective
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy, SEED_POLICY
 from basin_bmp_sim.common.io import decode_yaml
 from basin_bmp_sim.common.paths import validate_output_paths
@@ -24,7 +25,6 @@ from basin_bmp_sim.common.provenance import (
 )
 from basin_bmp_sim.common.random_streams import EVALUATION_SEED_POLICY, EXPERIMENT_SEED_POLICY
 from basin_bmp_sim.common.validation import finite, integer, text
-from basin_bmp_sim.config.analysis import validate_objective
 from basin_bmp_sim.config.evaluation import evaluation_input_paths, parse_evaluation
 from basin_bmp_sim.config.strategy import absolute_strategy_paths, resolve_strategy, strategy_sources
 from basin_bmp_sim.execution.experiments import draw_parameter_set

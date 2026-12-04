@@ -13,7 +13,7 @@ from hashlib import sha256
 import numpy as np
 
 from basin_bmp_sim.common.validation import finite
-from basin_bmp_sim.analysis.inventory_decisions import metric_value
+from basin_bmp_sim.analysis.objectives import metric_value, signed_benefit, target_attained
 from basin_bmp_sim.analysis.inventory_summary import distribution
 
 
@@ -45,15 +45,10 @@ def _key(*items):
     return json.dumps(items, separators=(',', ':'), ensure_ascii=False)
 
 
-def _hit(row, target):
-    value = metric_value(row, target)
-    return value <= target['threshold'] if target['operator'] == '<=' else value >= target['threshold']
-
-
 def _decision(state, row, targets, budget, effectiveness):
     """Store counts, including unknown budget status, not individual decisions."""
     _count(state, 'n')
-    hits = {t['name']: _hit(row, t) for t in targets}
+    hits = {t['name']: target_attained(metric_value(row, t), t) for t in targets}
     for name, hit in hits.items():
         _count(state.setdefault('targets', {}), name, int(hit))
     if hits:
@@ -72,8 +67,7 @@ def _decision(state, row, targets, budget, effectiveness):
             _count(state, 'joint_all_unknown', int(all(hits.values()) and within is None))
 
     if effectiveness is not None:
-        sign = 1 if effectiveness['direction'] == 'increase' else -1
-        benefit = sign * metric_value(row, effectiveness)
+        benefit = signed_benefit(metric_value(row, effectiveness), effectiveness)
         cost = row['total_cost_usd']
         e = state.setdefault('effectiveness', {'positive': 0, 'nonpositive': 0, 'unknown': 0, 'ratios': []})
         e['positive'] += int(benefit > 0)

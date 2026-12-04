@@ -4,30 +4,8 @@ from __future__ import annotations
 import numpy as np
 
 from basin_bmp_sim.analysis.inventory_summary import statistics, summarize_inventory_attributes
-from basin_bmp_sim.common.validation import fields, finite, text
-
-
-def parse_targets(rows, metrics):
-    """Validate named inclusive thresholds against explicitly declared metrics."""
-    if not isinstance(rows, list):
-        raise ValueError("targets must be a list")
-    specs = {m.name: m for m in metrics}
-    seen, targets = set(), []
-    for row in rows:
-        fields(row, {"name", "metric", "location", "quantity", "operator", "threshold"}, set(), "target")
-        name, metric, location, quantity, operator = (text(row[k], k) for k in
-                                                      ("name", "metric", "location", "quantity", "operator"))
-        if name in seen:
-            raise ValueError("Duplicate target name")
-        if metric not in specs or location not in specs[metric].location_ids:
-            raise ValueError("Target metric or location is not declared")
-        if quantity not in (("scenario", "baseline", "change") if specs[metric].paired_baseline else ("scenario",)):
-            raise ValueError("Target quantity is not declared")
-        if operator not in ("<=", ">="):
-            raise ValueError("Target operator must be <= or >=")
-        seen.add(name)
-        targets.append(dict(row, threshold=finite(row["threshold"], "threshold")))
-    return targets
+from basin_bmp_sim.analysis.objectives import metric_value, target_attained
+from basin_bmp_sim.common.validation import finite
 
 
 def summarize_targets(results, targets):
@@ -36,11 +14,7 @@ def summarize_targets(results, targets):
         raise ValueError("Cannot summarize targets for an empty ensemble")
     summary = {}
     for target in targets:
-        def hit(r):
-            value = r["values"][target["metric"]][target["location"]][target["quantity"]]
-            return value <= target["threshold"] if target["operator"] == "<=" else value >= target["threshold"]
-
-        count = sum(hit(r) for r in results)
+        count = sum(target_attained(metric_value(row, target), target) for row in results)
         summary[target["name"]] = {"definition": target, "n": len(results), "attained": count,
                                    "fraction": count / len(results)}
     return summary

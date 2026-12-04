@@ -8,6 +8,7 @@ import re
 
 import yaml
 
+from basin_bmp_sim.analysis.objectives import validate_objective
 from basin_bmp_sim.common.io import decode_yaml
 from basin_bmp_sim.common.paths import confined_child, validate_output_paths
 from basin_bmp_sim.common.provenance import (
@@ -15,7 +16,7 @@ from basin_bmp_sim.common.provenance import (
     snapshot_assets, sqlite_companions,
 )
 from basin_bmp_sim.common.validation import fields, finite, integer, list_value, text
-from basin_bmp_sim.config.analysis import PLOT_KINDS, validate_objective
+from basin_bmp_sim.config.analysis import PLOT_KINDS
 from basin_bmp_sim.config.evaluation import evaluation_input_paths, parse_evaluation
 from basin_bmp_sim.config.strategy import absolute_strategy_paths, strategy_sources
 

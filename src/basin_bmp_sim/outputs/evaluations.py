@@ -1,23 +1,38 @@
 """Verify persisted inventory evaluation records without executing a model."""
 from dataclasses import asdict
 import json
+
+from basin_bmp_sim.common.io import decode_yaml
 from basin_bmp_sim.common.json_io import decode_json
-from basin_bmp_sim.common.validation import fields, finite, integer
+from basin_bmp_sim.common.provenance import read_bytes_with_sha256, read_verified_bytes
 from basin_bmp_sim.common.random_streams import (
     evaluation_seed, EVALUATION_SEED_POLICY, experiment_evaluation_seed, EXPERIMENT_SEED_POLICY,
 )
+from basin_bmp_sim.common.validation import fields, finite, integer
 from basin_bmp_sim.config.experiments import parse_experiment
 from basin_bmp_sim.contracts.evaluation import parse_metrics, validate_impacts
-from basin_bmp_sim.outputs.inventories import _read, _yaml, _verified
+
+
+def recheck_evaluation_files(root, manifest, manifest_digest):
+    """Verify an already validated evaluation snapshot again before publication."""
+    read_verified_bytes(root / "run_manifest.json", manifest_digest)
+    read_verified_bytes(root / "evaluation.yaml", manifest["evaluation_config_sha256"])
+    read_verified_bytes(root / "summary.json", manifest["summary_sha256"])
+    hashes = manifest["evaluation_sha256"]
+    for name, expected in hashes.items():
+        read_verified_bytes(root / name, expected)
+    if {p.name for p in root.glob("evaluation_*.json")} != set(hashes):
+        raise ValueError("Evaluation artifacts changed during analysis")
+
 
 def load_evaluations(root, inventories, hashes, inventory_digest):
-    raw, digest = _read(root / 'run_manifest.json')
+    raw, digest = read_bytes_with_sha256(root / 'run_manifest.json')
     m = decode_json(raw)
     if (not isinstance(m, dict) or m.get('kind') != 'bmp_inventory_evaluation_ensemble' or m.get('status') != 'complete'
             or integer(m.get('schema_version'), 'evaluation schema') != 1
             or m.get('inventory_manifest_sha256') != inventory_digest):
         raise ValueError('Expected a complete evaluation of the specified inventory ensemble')
-    cfg = _yaml(_verified(root / 'evaluation.yaml', m.get('evaluation_config_sha256')))
+    cfg = decode_yaml(read_verified_bytes(root / 'evaluation.yaml', m.get('evaluation_config_sha256')))
     metrics = parse_metrics(cfg['metrics'])
     if parse_metrics(m['metrics']) != metrics:
         raise ValueError('Evaluation metric declarations differ from configuration')
@@ -52,10 +67,10 @@ def load_evaluations(root, inventories, hashes, inventory_digest):
     file_hashes = m.get('evaluation_sha256')
     if not isinstance(file_hashes, dict) or set(file_hashes) != set(grid) or {p.name for p in root.glob('evaluation_*.json')} != set(grid):
         raise ValueError('Evaluation file set does not match expected grid')
-    _verified(root / 'summary.json', m.get('summary_sha256'))
+    read_verified_bytes(root / 'summary.json', m.get('summary_sha256'))
     results = []
     for name, (i,o,r) in grid.items():
-        row = decode_json(_verified(root / name, file_hashes[name]))
+        row = decode_json(read_verified_bytes(root / name, file_hashes[name]))
         required = {'schema_version','kind','realization_id','inventory_seed','evaluation_seed','bmp_count','total_cost_usd','values','inventory_sha256'}
         fields(row, required | ({'parameter_set_id','replicate_id'} if exp else set()), {'bmp_impacts'}, 'evaluation record')
         inv = inventories[i]
