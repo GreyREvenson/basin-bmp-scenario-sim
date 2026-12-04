@@ -12,7 +12,7 @@ import yaml
 from basin_bmp_sim.common.io import read_config
 from basin_bmp_sim.config.settings import normalize_config, resolve_config_paths
 import basin_bmp_sim.common.provenance as provenance
-from basin_bmp_sim.execution import stream_inventory as runner
+from basin_bmp_sim.execution import stream_inventory as runner, stream_workers
 from basin_bmp_sim.execution.output_safety import (
     reserve_native_output, finish_native_output, validate_native_output,
 )
@@ -69,7 +69,7 @@ def test_changed_asset_cannot_resume_after_restoration(monkeypatch, tmp_path, wo
     cfg["input_files"] = {"asset": asset.name}
     evaluation.write_text(yaml.safe_dump(cfg), encoding="utf-8")
     output = tmp_path / "stream"
-    original = runner._Worker.evaluate
+    original = stream_workers.InventoryWorker.evaluate
 
     def mutate(self, realization_id):
         result = original(self, realization_id)
@@ -79,7 +79,7 @@ def test_changed_asset_cannot_resume_after_restoration(monkeypatch, tmp_path, wo
                 raise RuntimeError("worker failed")
         return result
 
-    monkeypatch.setattr(runner._Worker, "evaluate", mutate)
+    monkeypatch.setattr(stream_workers.InventoryWorker, "evaluate", mutate)
     expected = RuntimeError if worker_fails else ValueError
     with pytest.raises(expected, match="worker failed|inputs changed"):
         runner.stream_ensemble(source, evaluation, output, batch_size=1)
@@ -90,9 +90,47 @@ def test_changed_asset_cannot_resume_after_restoration(monkeypatch, tmp_path, wo
         assert (progress, status) == (1, "invalid")
         assert database.execute("SELECT COUNT(*) FROM evaluations").fetchone()[0] == 1
     asset.write_text("original", encoding="utf-8")
-    monkeypatch.setattr(runner._Worker, "evaluate", lambda *args: pytest.fail("invalid checkpoint reused"))
+    monkeypatch.setattr(stream_workers.InventoryWorker, "evaluate", lambda *args: pytest.fail("invalid checkpoint reused"))
     with pytest.raises(ValueError, match="invalidated"):
         runner.stream_ensemble(source, evaluation, output, resume=True)
+
+
+@pytest.mark.parametrize(("hash_number", "committed"), [
+    pytest.param(1, 0, id="before-batch"),
+    pytest.param(2, 0, id="after-batch"),
+    pytest.param(3, 7, id="before-publication"),
+])
+def test_interrupt_during_provenance_check_can_resume(tmp_path, monkeypatch, hash_number, committed):
+    source, evaluation, _ = _write(tmp_path)
+    output = tmp_path / "stream"
+    checkpoint = output / "stream.sqlite"
+    file_hash = runner._file_content_sha256
+    checks = 0
+
+    def interrupted_hash(path):
+        nonlocal checks
+        if path == source and checkpoint.exists():
+            checks += 1
+            if checks == hash_number:
+                raise KeyboardInterrupt("interrupted while hashing unchanged input")
+        return file_hash(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runner, "_file_content_sha256", interrupted_hash)
+        with pytest.raises(KeyboardInterrupt, match="while hashing"):
+            runner.stream_ensemble(source, evaluation, output, batch_size=7, retention="detailed")
+    assert not (output / "summary.json").exists()
+    assert not (output / "run_manifest.json").exists()
+    with closing(sqlite3.connect(checkpoint)) as db:
+        progress, status, state = db.execute("SELECT next_index,status,state FROM checkpoint").fetchone()
+        assert (progress, status) == (committed, "running")
+        assert json.loads(state)["n"] == committed
+        assert db.execute("SELECT COUNT(*) FROM inventories").fetchone() == (committed,)
+        assert db.execute("SELECT COUNT(*) FROM evaluations").fetchone() == (committed,)
+
+    manifest = runner.stream_ensemble(source, evaluation, output, resume=True, retention="detailed")
+    restored = json.loads(manifest.read_bytes())
+    assert restored["completed_inventories"] == restored["completed_evaluations"] == 7
 
 
 def test_software_change_rejects_stream_resume(monkeypatch, tmp_path):
@@ -106,7 +144,7 @@ def test_software_change_rejects_stream_resume(monkeypatch, tmp_path):
     version = provenance.metadata.version
     monkeypatch.setattr(provenance.metadata, "version",
                         lambda name: "changed" if name == "numpy" else version(name))
-    monkeypatch.setattr(runner._Worker, "evaluate", lambda *args: pytest.fail("worker launched"))
+    monkeypatch.setattr(stream_workers.InventoryWorker, "evaluate", lambda *args: pytest.fail("worker launched"))
     with pytest.raises(ValueError, match="run inputs differ"):
         runner.stream_ensemble(source, evaluation, output, resume=True)
     assert manifest.read_bytes() == original
@@ -128,7 +166,7 @@ def test_stream_output_cannot_overwrite_inputs_or_existing_run(monkeypatch, tmp_
     destination = {"strategy": source, "evaluation": evaluation, "asset": asset,
                    "asset_parent": input_dir, "existing_run": existing}[target]
     before = {p: p.read_bytes() for p in (source, evaluation, asset, checkpoint)}
-    monkeypatch.setattr(runner._Worker, "evaluate", lambda *args: pytest.fail("worker launched"))
+    monkeypatch.setattr(stream_workers.InventoryWorker, "evaluate", lambda *args: pytest.fail("worker launched"))
     with pytest.raises(ValueError, match="must not overwrite|must be new or empty"):
         runner.stream_ensemble(source, evaluation, destination)
     assert {p: p.read_bytes() for p in before} == before
@@ -148,7 +186,7 @@ def test_discoverable_evaluator_source_is_hashed_and_protected(monkeypatch, tmp_
     assert first["external_factory_source"]["sha256"] != second["external_factory_source"]["sha256"]
     cfg["factory"] = factory
     evaluation.write_text(yaml.safe_dump(cfg), encoding="utf-8")
-    monkeypatch.setattr(runner, "load_evaluator_factory", lambda *args: pytest.fail("factory loaded"))
+    monkeypatch.setattr(stream_workers, "load_evaluator_factory", lambda *args: pytest.fail("factory loaded"))
     with pytest.raises(ValueError, match="must not overwrite"):
         runner.stream_ensemble(source, evaluation, module_path)
     assert module_path.read_text(encoding="utf-8") == "# version two\n"

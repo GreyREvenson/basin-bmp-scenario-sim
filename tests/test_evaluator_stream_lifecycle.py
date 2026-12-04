@@ -13,9 +13,8 @@ import sys
 import pytest
 import yaml
 
-from basin_bmp_sim.execution.stream_inventory import (
-    _finish_sessions, _request_inventory, _SessionDisconnected, stream_ensemble,
-)
+from basin_bmp_sim.execution.stream_inventory import stream_ensemble
+from basin_bmp_sim.execution.stream_workers import _finish_sessions, _request_inventory, _SessionDisconnected
 from basin_bmp_sim.outputs.streaming import iter_retained_evaluations
 from stream_lifecycle_evaluator import metric_declarations
 from test_inventory_evaluation import strategy
@@ -169,11 +168,11 @@ def test_abrupt_worker_exit_does_not_deadlock_streaming_shutdown(tmp_path, stage
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(repo / 'src'), str(repo / 'tests')]))
     code = (
         'import sys\n'
-        'from basin_bmp_sim.execution import stream_inventory\n'
+        'from basin_bmp_sim.execution import stream_inventory, stream_workers\n'
         'if __name__ == "__main__":\n'
         '    if sys.argv[4] == "startup":\n'
         '        from stream_lifecycle_evaluator import exit_during_session_startup\n'
-        '        stream_inventory._run_worker_session = exit_during_session_startup\n'
+        '        stream_workers._run_worker_session = exit_during_session_startup\n'
         '    stream_inventory.stream_ensemble(*sys.argv[1:4], workers=2, batch_size=2)\n'
     )
     result = subprocess.run(
@@ -195,7 +194,8 @@ def test_parent_failure_drains_large_pending_reply_and_closes_sessions(tmp_path)
     code = (
         'import pickle, sys\n'
         'from pathlib import Path\n'
-        'from basin_bmp_sim.execution.stream_inventory import stream_ensemble, streaming_summary\n'
+        'from basin_bmp_sim.analysis import streaming_summary\n'
+        'from basin_bmp_sim.execution.stream_inventory import stream_ensemble\n'
         'def fail_update(state, inventory, rows, *args, **kwargs):\n'
         '    assert inventory["realization_id"] == 1\n'
         '    assert len(pickle.dumps(rows)) > 500000\n'

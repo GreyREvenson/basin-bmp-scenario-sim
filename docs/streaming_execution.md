@@ -28,7 +28,7 @@ Optional pooled 5th, 50th and 95th percentiles use a bounded, reproducible reser
 Summary-only results cannot answer arbitrary new questions: specify targets, budgets and cost-effectiveness before running. Compact mode retains scalar values for later analysis; detailed mode or selected IDs retain physical inventories. The [lower-level analyzer](advanced_commands.md#analysis-and-figures) accepts a `stream_dir` strategy entry and uses the verified published summary, including summary-only runs. Targets, budget and cost-effectiveness must match the run. Online decisions are in `summary.json`. Verified retained records can be read incrementally:
 
 ```python
-from basin_bmp_sim.execution.stream_inventory import (
+from basin_bmp_sim.outputs.streaming import (
     iter_retained_evaluations, iter_retained_inventories,
 )
 for row in iter_retained_evaluations('outputs/stream'):
@@ -45,7 +45,9 @@ Each spawned worker prepares a strategy and one evaluator per parameter set. Eva
 
 Inventory seeds are addressed directly without allocating the entire seed list. The parent reduces results in ID order. SQLite commits accumulator state and retained rows in one transaction per batch. A failed or interrupted batch is recomputed from its original seeds; only committed batches count. Configuration, landscape, declared assets and discoverable software are fingerprinted at batch boundaries. Detected changes invalidate the checkpoint even if the inputs are restored; changes made and reversed between checks cannot be detected. Keep inputs and code unchanged and declare all model dependencies.
 
-Append `--resume` to the original command to recover. Do not edit the database or use simultaneous writers. Completed runs are hash-verified on resume. Failure before initial checkpoint creation requires a new directory. This is distinct from decoupled and coupled checkpoint formats.
+Append `--resume` to the original command to recover. You can change the worker count and batch size. Keep the original inputs, software and retention settings, and use a single writer per directory.
+
+If execution stops in the middle of a batch, SQLite restores the last committed inventory index, retained records and summary state together. Resume recomputes that batch. If the workers finished and the database was marked complete but publication of `run_manifest.json` failed, resume verifies the checkpoint and finishes publication. For an already published run, resume also checks the manifest against the database identity, counts, configuration snapshots and summary before accepting it. Failure before initial checkpoint creation requires a new directory.
 
 ## Scaling limits
 

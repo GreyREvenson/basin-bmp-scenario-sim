@@ -10,6 +10,7 @@ from basin_bmp_sim.outputs.streaming import (iter_retained_evaluations, iter_ret
 import yaml
 
 from basin_bmp_sim.execution import stream_inventory as runner
+from basin_bmp_sim.execution.stream_workers import InventoryWorker
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
@@ -116,43 +117,96 @@ def test_compact_selection_and_summary_only(tmp_path):
         assert set(row['values']) == ({'recharge_volume','treated_area_proxy'} if row['realization_id']==2 else {'recharge_volume'})
 
 
-def test_resume_after_failed_batch(tmp_path,monkeypatch):
-    s,e,_ = _write(tmp_path,True)
-    out = tmp_path/'interrupted'
-    original = runner._Worker.evaluate
-    def fail(self,i):
-        if i == 7:
+@pytest.mark.parametrize('failure', ['worker', 'retained_record'])
+def test_resume_after_failed_batch(tmp_path, monkeypatch, failure):
+    source, evaluation, _ = _write(tmp_path, nested=True)
+    out = tmp_path / 'interrupted'
+    original = InventoryWorker.evaluate
+
+    def fail(self, inventory_id):
+        if inventory_id == 7 and failure == 'worker':
             raise RuntimeError('worker failed')
-        return original(self,i)
-    monkeypatch.setattr(runner._Worker,'evaluate',fail)
-    with pytest.raises(RuntimeError,match='worker failed'):
-        runner.stream_ensemble(s,e,out,batch_size=2,retention='detailed')
-    assert _counts(out) == (2,24)
-    assert not (out/'run_manifest.json').exists()
-    monkeypatch.setattr(runner._Worker,'evaluate',original)
-    runner.stream_ensemble(s,e,out,batch_size=1,resume=True,retention='detailed')
-    fresh = tmp_path/'fresh'
-    runner.stream_ensemble(s,e,fresh,batch_size=3,retention='detailed')
+        inventory, rows, policy = original(self, inventory_id)
+        if inventory_id == 7:
+            # Fail the final INSERT after earlier evaluations and inventory 5 were written.
+            rows[-1] = rows[0]
+        return inventory, rows, policy
+
+    error, message = ((RuntimeError, 'worker failed') if failure == 'worker'
+                      else (sqlite3.IntegrityError, 'UNIQUE constraint'))
+    with monkeypatch.context() as patch:
+        patch.setattr(InventoryWorker, 'evaluate', fail)
+        with pytest.raises(error, match=message):
+            runner.stream_ensemble(source, evaluation, out, batch_size=2, retention='detailed')
+    assert not (out / 'run_manifest.json').exists()
+    assert not (out / 'summary.json').exists()
+    with closing(sqlite3.connect(out / 'stream.sqlite')) as db:
+        progress, status, state, policy = db.execute(
+            'SELECT next_index,status,state,rng_policy FROM checkpoint'
+        ).fetchone()
+        assert (progress, status) == (2, 'running')
+        accumulator = json.loads(state)
+        assert accumulator['n'] == 2
+        assert accumulator['decisions']['n'] == 24
+        assert json.loads(policy) is None  # The reference evaluator declares no RNG policy.
+        assert db.execute('SELECT inventory_id FROM inventories ORDER BY inventory_id').fetchall() == [(1,), (3,)]
+        assert db.execute('SELECT inventory_id, COUNT(*) FROM evaluations '
+                          'GROUP BY inventory_id ORDER BY inventory_id').fetchall() == [(1, 12), (3, 12)]
+    runner.stream_ensemble(source, evaluation, out, batch_size=1, resume=True, retention='detailed')
+    fresh = tmp_path / 'fresh'
+    runner.stream_ensemble(source, evaluation, fresh, batch_size=3, retention='detailed')
     assert _summary(fresh) == _summary(out)
+    assert list(iter_retained_inventories(fresh)) == list(iter_retained_inventories(out))
     assert list(iter_retained_evaluations(fresh)) == list(iter_retained_evaluations(out))
-    runner.stream_ensemble(s,e,out,resume=True,retention='detailed')
-    with pytest.raises(ValueError,match='differ'):
-        runner.stream_ensemble(s,e,out,resume=True,retention='compact')
+    runner.stream_ensemble(source, evaluation, out, resume=True, retention='detailed')
+    with pytest.raises(ValueError, match='differ'):
+        runner.stream_ensemble(source, evaluation, out, resume=True, retention='compact')
+
+
+def test_resume_publishes_manifest_after_completed_checkpoint(tmp_path, monkeypatch):
+    from basin_bmp_sim.outputs import stream_store
+
+    source, evaluation, _ = _write(tmp_path)
+    out = tmp_path / 'stream'
+    publish = stream_store.publish_json
+
+    def fail_manifest(path, payload):
+        if path.name == 'run_manifest.json':
+            raise OSError('interrupted before manifest publication')
+        publish(path, payload)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(stream_store, 'publish_json', fail_manifest)
+        with pytest.raises(OSError, match='interrupted before manifest publication'):
+            runner.stream_ensemble(source, evaluation, out, retention='detailed')
+    assert not (out / 'run_manifest.json').exists()
+    with closing(sqlite3.connect(out / 'stream.sqlite')) as db:
+        assert db.execute('SELECT next_index,status FROM checkpoint').fetchone() == (7, 'complete')
+    summary = out / 'summary.json'
+    summary_before = (summary.read_bytes(), summary.stat().st_mtime_ns)
+    monkeypatch.setattr(InventoryWorker, '__init__', lambda *args: pytest.fail('unneeded worker preparation'))
+    manifest = runner.stream_ensemble(source, evaluation, out, resume=True, retention='detailed')
+    assert manifest == out / 'run_manifest.json'
+    assert (summary.read_bytes(), summary.stat().st_mtime_ns) == summary_before
+    record, restored, _ = load_streaming_summary(out)
+    assert record['completed_inventories'] == restored['n_inventories'] == 7
+    assert record['completed_evaluations'] == restored['n_evaluations'] == 7
+    assert len(list(iter_retained_inventories(out))) == len(list(iter_retained_evaluations(out))) == 7
 
 
 def test_changed_input_invalidates_checkpoint(tmp_path,monkeypatch):
     s,e,_ = _write(tmp_path)
     raw = s.read_bytes()
     out = tmp_path/'changed'
-    original = runner._Worker.evaluate
+    original = InventoryWorker.evaluate
     def changed(self,i):
         s.write_bytes(raw+b'\n# changed\n')
         raise RuntimeError('worker failed')
-    monkeypatch.setattr(runner._Worker,'evaluate',changed)
+    monkeypatch.setattr(InventoryWorker,'evaluate',changed)
     with pytest.raises(RuntimeError):
         runner.stream_ensemble(s,e,out,batch_size=1)
     s.write_bytes(raw)
-    monkeypatch.setattr(runner._Worker,'evaluate',original)
+    monkeypatch.setattr(InventoryWorker,'evaluate',original)
     with pytest.raises(ValueError,match='invalidated'):
         runner.stream_ensemble(s,e,out,resume=True)
 
@@ -237,18 +291,27 @@ def test_analyze_streaming_and_decoupled(tmp_path):
     assert report['pareto_nondominated'] == {'decoupled': True, 'streaming': True}
 
 
-def test_summary_reader_rejects_changed_manifest_and_config(tmp_path):
+def test_summary_reader_and_completed_resume_reject_changed_manifest_and_config(tmp_path, monkeypatch):
     s, e, _ = _write(tmp_path)
     out = tmp_path / 'stream'
     runner.stream_ensemble(s, e, out, retention='summary')
+    monkeypatch.setattr(InventoryWorker, '__init__', lambda *args: pytest.fail('invalid run opened a worker'))
     p = out / 'run_manifest.json'
     original = p.read_bytes()
-    manifest = json.loads(original)
-    manifest['budget_usd'] = 100
-    p.write_text(json.dumps(manifest))
-    with pytest.raises(ValueError, match='identity differ'):
-        load_streaming_summary(out)
+    # A true boolean compares equal to schema version 1 in Python but changes the JSON identity.
+    for field, value in [('budget_usd', 100), ('schema_version', True)]:
+        manifest = json.loads(original)
+        manifest[field] = value
+        altered = json.dumps(manifest).encode('utf-8')
+        p.write_bytes(altered)
+        with pytest.raises(ValueError, match='identity differ'):
+            load_streaming_summary(out)
+        with pytest.raises(ValueError, match='differ'):
+            runner.stream_ensemble(s, e, out, retention='summary', resume=True)
+        assert p.read_bytes() == altered
     p.write_bytes(original)
     (out / 'evaluation.yaml').write_text('changed')
     with pytest.raises(ValueError, match='snapshot differs'):
         load_streaming_summary(out)
+    with pytest.raises(ValueError, match='snapshot differs'):
+        runner.stream_ensemble(s, e, out, retention='summary', resume=True)

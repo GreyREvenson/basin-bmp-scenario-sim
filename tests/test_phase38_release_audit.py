@@ -10,6 +10,7 @@ import yaml
 from basin_bmp_sim.common import io
 from basin_bmp_sim.common.logging import make_logger
 from basin_bmp_sim.execution import cli, stream_inventory
+from basin_bmp_sim.execution.stream_workers import InventoryWorker
 from basin_bmp_sim.config.annual.assets import scientific_input_manifest
 from basin_bmp_sim.execution.output_safety import validate_native_output
 from model_test_cases import make_statistical_case
@@ -130,7 +131,7 @@ def test_wal_created_during_worker_invalidates_stream_checkpoint(tmp_path, monke
         writer.execute("CREATE TABLE data (value INTEGER)")
         writer.commit()
         writer.execute("PRAGMA journal_mode=WAL")
-        original = stream_inventory._Worker.evaluate
+        original = InventoryWorker.evaluate
 
         def worker(self, realization_id):
             record = original(self, realization_id)
@@ -138,7 +139,7 @@ def test_wal_created_during_worker_invalidates_stream_checkpoint(tmp_path, monke
             writer.commit()
             return record
 
-        monkeypatch.setattr(stream_inventory._Worker, "evaluate", worker)
+        monkeypatch.setattr(InventoryWorker, "evaluate", worker)
         output = tmp_path / "stream"
         with pytest.raises(ValueError, match="active WAL or journal"):
             stream_inventory.stream_ensemble(strategy, evaluation, output, batch_size=1)
@@ -148,7 +149,7 @@ def test_wal_created_during_worker_invalidates_stream_checkpoint(tmp_path, monke
             assert checkpoint.execute("SELECT next_index,status FROM checkpoint").fetchone() == (0, "invalid")
             assert checkpoint.execute("SELECT COUNT(*) FROM evaluations").fetchone()[0] == 0
         writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-    monkeypatch.setattr(stream_inventory._Worker, "evaluate", lambda *args: pytest.fail("invalid checkpoint reused"))
+    monkeypatch.setattr(InventoryWorker, "evaluate", lambda *args: pytest.fail("invalid checkpoint reused"))
     # The changed database cannot resume this run even after its WAL is checkpointed.
     with pytest.raises(ValueError, match="inputs, software or retention settings differ"):
         stream_inventory.stream_ensemble(strategy, evaluation, output, resume=True)

@@ -85,5 +85,5 @@ def exit_during_session_startup(index, args):
     """Abruptly fail before the pipe-transfer acknowledgement can be sent."""
     if index == 1:
         os._exit(17)
-    from basin_bmp_sim.execution.stream_inventory import _run_worker_session
+    from basin_bmp_sim.execution.stream_workers import _run_worker_session
     return _run_worker_session(index, args)

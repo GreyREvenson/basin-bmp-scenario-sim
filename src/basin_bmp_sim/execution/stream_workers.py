@@ -1,0 +1,274 @@
+"""Manage evaluator lifetimes in serial and spawned inventory streaming sessions."""
+from __future__ import annotations
+
+from concurrent.futures import ProcessPoolExecutor, wait as wait_for_futures
+from contextlib import closing, contextmanager, ExitStack
+from hashlib import sha256
+from io import BytesIO
+import json
+import logging
+import multiprocessing
+from multiprocessing.connection import wait
+from multiprocessing.reduction import ForkingPickler
+import os
+
+from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
+from basin_bmp_sim.common.random_streams import experiment_evaluation_seed
+from basin_bmp_sim.config.experiments import parse_experiment
+from basin_bmp_sim.contracts.evaluation import parse_metrics
+from basin_bmp_sim.execution.evaluation import evaluate_inventory, load_evaluator_factory, open_evaluator
+from basin_bmp_sim.execution.experiments import draw_parameter_set
+
+
+class InventoryWorker:
+    """Each process owns its prepared strategy and evaluator per parameter set."""
+    def __init__(self, resolved, config, assets):
+        self.strategy = BMPStrategy(resolved)
+        self.metrics = parse_metrics(config['metrics'])
+        self.seed = config['evaluation_base_seed']
+        self.attributed_impacts = config.get('trajectory') is not None
+        parameters = config.get('parameters', {})
+        self.experiment = parse_experiment(config['experiment'], parameters) if 'experiment' in config else None
+        factory = load_evaluator_factory(config['factory'])
+        self.models = []
+        with ExitStack() as preparation:
+            for o in range(1, (self.experiment.parameter_sets if self.experiment else 1) + 1):
+                draws = draw_parameter_set(self.experiment, self.seed, o) if self.experiment else {}
+                self.models.append(preparation.enter_context(open_evaluator(
+                    factory, {**parameters, **draws}, assets, self.metrics,
+                    attributed_impacts=self.attributed_impacts,
+                )))
+            policies = [getattr(m, 'rng_policy', None) for m in self.models]
+            if any(p != policies[0] for p in policies):
+                raise ValueError('Inconsistent evaluator RNG policy')
+            self.policy = policies[0]
+            self._resources = preparation.pop_all()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        return self._resources.__exit__(*exc_info)
+
+    def evaluate(self, i):
+        inventory = self.strategy.generate(i, self.strategy.worker_seed(i))
+        # Hash the same serialized inventory bytes as the decoupled writer.
+        digest = sha256((json.dumps(inventory, indent=2, allow_nan=False) + "\n")
+                        .replace("\n", os.linesep).encode("utf-8")).hexdigest()
+        rows = []
+        for o, model in enumerate(self.models, 1):
+            for r in range(1, (self.experiment.replicates if self.experiment else 1)+1):
+                kwargs = {'seed_override': experiment_evaluation_seed(self.seed, o, i, r)} if self.experiment else {}
+                row = evaluate_inventory(inventory, model, self.metrics, self.seed,
+                                         attributed_impacts=self.attributed_impacts, **kwargs)
+                if self.experiment:
+                    row.update(parameter_set_id=o, replicate_id=r)
+                row['inventory_sha256'] = digest
+                rows.append(row)
+        return inventory, rows, self.policy
+
+
+_session_connections = ()
+
+
+class _SessionDisconnected(RuntimeError):
+    """Defer transport failure diagnosis until other sessions can stop/drain."""
+
+    def __init__(self, session_index):
+        super().__init__('Evaluation worker connection closed before shutdown')
+        self.session_index = session_index
+
+
+def _send_session_message(connection, value):
+    """Send pickled bytes without retaining a BytesIO view if the pipe breaks."""
+    with BytesIO() as buffer:
+        ForkingPickler(buffer, None).dump(value)
+        payload = buffer.getvalue()
+    connection.send_bytes(payload)
+
+
+def _initialize_sessions(connections):
+    """Transfer pipe handles during spawn, without a runtime resource server."""
+    global _session_connections
+    _session_connections = connections
+
+
+def _sessions_started():
+    """Wake the executor manager after all process sentinels are registered.
+
+    Submitting a task wakes the manager before a new process is spawned. Our
+    long-lived sessions exchange data outside the task queue, so a final queued
+    no-op ensures that the manager observes the complete set of processes even
+    if the last process dies before it can send its first acknowledgement.
+    """
+
+
+def _run_worker_session(index, args):
+    """Own prepared evaluators for a whole spawned session, not one inventory.
+
+    A session returns only after its evaluator contexts have closed. Its future
+    therefore carries evaluation/preparation/cleanup failures to the parent.
+    Pipes send completed values directly, without a queue feeder to outlive the
+    session or an exit hook whose exceptions the parent cannot observe.
+    """
+    connection = _session_connections[index]
+    # No other process may keep this session's peer open after startup; EOF
+    # must remain observable if a worker exits during a result transfer.
+    for position, other in enumerate(_session_connections):
+        if position != index:
+            other.close()
+    with closing(connection):
+        _send_session_message(connection, 'ready')
+        with InventoryWorker(*args) as worker:
+            _send_session_message(connection, 'prepared')
+            while True:
+                realization_id = connection.recv()
+                if realization_id is None:
+                    return
+                _send_session_message(connection, (realization_id, worker.evaluate(realization_id)))
+
+
+def _await_sessions(pairs, sessions):
+    """Await transfer and preparation, retaining actual preparation failures."""
+    untransferred = dict(pairs)
+    connections = [parent for parent, child in pairs]
+    pending = set(connections)
+    while pending:
+        for session in sessions:
+            if session.done():
+                session.result()
+                raise RuntimeError('Evaluation worker session ended during startup')
+        for connection in wait(pending, timeout=0.1):
+            try:
+                response = connection.recv()
+            except (EOFError, OSError) as exc:
+                raise _SessionDisconnected(connections.index(connection)) from exc
+            if connection in untransferred:
+                if response != 'ready':
+                    raise RuntimeError('Invalid evaluation worker transfer response')
+                untransferred.pop(connection).close()
+            else:
+                if response != 'prepared':
+                    raise RuntimeError('Invalid evaluation worker preparation response')
+                pending.remove(connection)
+
+
+def _request_inventory(connection, session_index, realization_id):
+    try:
+        _send_session_message(connection, realization_id)
+    except (EOFError, OSError) as exc:
+        raise _SessionDisconnected(session_index) from exc
+
+
+def _session_batch(connections, sessions, ids):
+    """Keep at most one in-flight inventory per session and yield in ID order."""
+    remaining = iter(ids)
+    active, ready = {}, {}
+    for session_index, connection in enumerate(connections):
+        realization_id = next(remaining, None)
+        if realization_id is None:
+            break
+        _request_inventory(connection, session_index, realization_id)
+        active[connection] = realization_id
+    position = 0
+    while active:
+        for session in sessions:
+            if session.done():
+                session.result()  # Re-raise the actual worker exception, if any.
+                raise RuntimeError('Evaluation worker session ended before shutdown')
+        for connection in wait(active, timeout=0.1):
+            try:
+                realization_id, result = connection.recv()
+            except (EOFError, OSError) as exc:
+                # Resolving a future here can deadlock if another session is
+                # blocked sending. Unwind, stop/drain all peers, then diagnose.
+                raise _SessionDisconnected(connections.index(connection)) from exc
+            if realization_id != active.pop(connection):
+                raise RuntimeError('Evaluation worker returned an unexpected realization')
+            ready[realization_id] = result
+            following = next(remaining, None)
+            if following is not None:
+                _request_inventory(connection, connections.index(connection), following)
+                active[connection] = following
+        while position < len(ids) and ids[position] in ready:
+            yield ready.pop(ids[position])
+            position += 1
+
+
+def _finish_sessions(connections, sessions, original_error):
+    """Stop every session and drain in-flight replies before joining workers."""
+    transport_errors = []
+    for connection in connections:
+        try:
+            _send_session_message(connection, None)
+        except (OSError, EOFError) as exc:
+            transport_errors.append(exc)
+    readable = set(connections)
+    # A model can be blocked sending a large result when another model fails.
+    # Drain it so that it can receive shutdown and close its resources.
+    while not all(session.done() for session in sessions):
+        if not readable:
+            wait_for_futures(sessions, timeout=0.1)
+            continue
+        for connection in wait(readable, timeout=0.1):
+            try:
+                connection.recv()
+            except (OSError, EOFError):
+                readable.remove(connection)
+    errors = []
+    ordered = list(sessions)
+    if isinstance(original_error, _SessionDisconnected):
+        ordered.insert(0, ordered.pop(original_error.session_index))
+    for session in ordered:
+        try:
+            session.result()
+        except BaseException as exc:
+            if exc is not original_error:
+                errors.append(exc)
+    errors.extend(transport_errors)
+    if errors:
+        if original_error is None or isinstance(original_error, _SessionDisconnected):
+            raise errors[0]
+        for error in errors:
+            logging.getLogger(__name__).error(
+                'Evaluation worker cleanup also failed; preserving the original error',
+                exc_info=(type(error), error, error.__traceback__),
+            )
+
+
+@contextmanager
+def evaluation_workers(args, workers):
+    """Provide bounded batch evaluation with an explicit prepared lifetime."""
+    if workers == 1:
+        with InventoryWorker(*args) as local:
+            yield lambda ids: map(local.evaluate, ids)
+        return
+    context = multiprocessing.get_context('spawn')
+    with ExitStack() as resources:
+        pairs = []
+        for _ in range(workers):
+            pair = context.Pipe()
+            pairs.append(pair)
+            for connection in pair:
+                resources.callback(connection.close)
+        connections = [pair[0] for pair in pairs]
+        with ProcessPoolExecutor(max_workers=workers, mp_context=context,
+                                 initializer=_initialize_sessions,
+                                 initargs=(tuple(pair[1] for pair in pairs),)) as executor:
+            sessions = []
+            startup = None
+            original_error = None
+            try:
+                for index in range(workers):
+                    sessions.append(executor.submit(_run_worker_session, index, args))
+                startup = executor.submit(_sessions_started)
+                _await_sessions(pairs, sessions)
+                yield lambda ids: _session_batch(connections, sessions, ids)
+            except BaseException as exc:
+                original_error = exc
+                raise
+            finally:
+                for parent, child in pairs:
+                    child.close()
+                _finish_sessions(connections[:len(sessions)],
+                                 sessions + ([startup] if startup is not None else []), original_error)

@@ -11,7 +11,7 @@ import pytest
 import yaml
 
 from basin_bmp_sim.execution import study
-from basin_bmp_sim.execution import stream_inventory
+from basin_bmp_sim.execution.stream_workers import InventoryWorker
 from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
 from test_streaming_ensemble import _write, _counts
 
@@ -120,7 +120,8 @@ def test_run_and_report_study(tmp_path, workflow):
 
         assert report_study(root) == root / 'report' / 'report_manifest.json'
         unexpected = sorted(name for name in sys.modules if name.startswith((
-            'basin_bmp_sim.execution.stream_inventory', 'basin_bmp_sim.execution.generate_inventory',
+            'basin_bmp_sim.execution.stream_inventory', 'basin_bmp_sim.execution.stream_workers',
+            'basin_bmp_sim.execution.generate_inventory',
             'basin_bmp_sim.execution.evaluate_inventory', 'basin_bmp_sim.execution.evaluation',
             'basin_bmp_sim.execution.annual', 'basin_bmp_sim.science', 'reference_backend.inventory_demo',
         )))
@@ -139,13 +140,13 @@ def test_run_and_report_study(tmp_path, workflow):
 
 def test_resume_partial_study(tmp_path, monkeypatch):
     config, _, _ = _study(tmp_path)
-    original = stream_inventory._Worker.evaluate
+    original = InventoryWorker.evaluate
     def fail(self, i):
         # Interrupt only the second strategy, after the first batch commits.
         if self.strategy.max_placements == 1 and i == 5:
             raise RuntimeError('interrupted')
         return original(self, i)
-    monkeypatch.setattr(stream_inventory._Worker, 'evaluate', fail)
+    monkeypatch.setattr(InventoryWorker, 'evaluate', fail)
     out = tmp_path / 'out'
     with pytest.raises(RuntimeError, match='interrupted'):
         study.run_study(config, out)
@@ -161,7 +162,7 @@ def test_resume_partial_study(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match='differ'):
         study.run_study(config, out, resume=True)
     s.write_bytes(raw)
-    monkeypatch.setattr(stream_inventory._Worker, 'evaluate', original)
+    monkeypatch.setattr(InventoryWorker, 'evaluate', original)
     before = (out / 'runs/first/run_manifest.json').read_bytes()
     study.run_study(config, out, resume=True)
     assert (out / 'runs/first/run_manifest.json').read_bytes() == before

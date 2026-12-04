@@ -8,6 +8,7 @@ import pytest
 from basin_bmp_sim.common import paths
 from basin_bmp_sim.common.json_io import publish_json, write_json_atomic
 from basin_bmp_sim.execution import stream_inventory
+from basin_bmp_sim.execution.stream_workers import InventoryWorker
 from test_streaming_ensemble import _write
 
 
@@ -36,7 +37,7 @@ def test_identical_completed_resume_does_not_replace_existing_result(tmp_path, m
         pytest.fail("An unchanged completed run should not be replaced")
 
     monkeypatch.setattr(Path, "replace", fail_if_replaced)
-    monkeypatch.setattr(stream_inventory._Worker, "evaluate", lambda *args: pytest.fail("completed run evaluated again"))
+    monkeypatch.setattr(InventoryWorker, "evaluate", lambda *args: pytest.fail("completed run evaluated again"))
     stream_inventory.stream_ensemble(source, evaluation, output, resume=True)
     assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns)
             for p in output.iterdir() if p.is_file()} == before

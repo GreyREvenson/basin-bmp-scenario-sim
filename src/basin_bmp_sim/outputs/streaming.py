@@ -7,8 +7,17 @@ from basin_bmp_sim.common.json_io import canonical_json, decode_json
 from basin_bmp_sim.common.provenance import _file_content_sha256, _require_stable_database
 
 
-def _hash(value):
-    return sha256(canonical_json(value).encode('ascii')).hexdigest()
+def stream_fingerprint(identity):
+    """SHA-256 identity shared by v1 streaming checkpoints and completed manifests."""
+    return sha256(canonical_json(identity).encode('ascii')).hexdigest()
+
+
+def completed_stream_manifest(identity, rng_policy, summary_sha256, database_sha256):
+    """Build the v1 manifest from checkpoint metadata and closed output hashes."""
+    return {**identity, 'status': 'complete', 'completed_inventories': identity['requested_inventories'],
+            'completed_evaluations': identity['requested_evaluations'], 'evaluator_rng_policy': rng_policy,
+            'fingerprint': stream_fingerprint(identity), 'summary_sha256': summary_sha256,
+            'database_sha256': database_sha256}
 
 
 def _verified_database(output_dir):
@@ -42,11 +51,11 @@ def load_streaming_summary(output_dir):
         raise ValueError('Missing streaming checkpoint')
     fingerprint, metadata, count, status, policy = checkpoint
     identity = decode_json(metadata)
-    expected = {**identity, 'status': 'complete', 'completed_inventories': count,
-                'completed_evaluations': identity['requested_evaluations'],
-                'evaluator_rng_policy': decode_json(policy), 'fingerprint': fingerprint,
-                'summary_sha256': manifest['summary_sha256'], 'database_sha256': manifest['database_sha256']}
-    if (status != 'complete' or fingerprint != _hash(identity) or manifest != expected
+    expected = completed_stream_manifest(
+        identity, decode_json(policy), manifest['summary_sha256'], manifest['database_sha256'],
+    )
+    if (status != 'complete' or fingerprint != expected['fingerprint']
+            or canonical_json(manifest) != canonical_json(expected)
             or count != identity['requested_inventories']
             or summary.get('kind') != 'bmp_streaming_summary'
             or summary.get('schema_version') != 1

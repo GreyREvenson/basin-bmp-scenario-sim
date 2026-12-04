@@ -53,7 +53,9 @@ Paths in this table are relative to `basin_bmp_sim`.
 | `config.study.prepare_study` | Expand strategies, validate options and fingerprint the configuration, assets and software for a proposed run. |
 | `execution.study` | Run or resume each strategy, publish the completed study manifest and coordinate reporting. |
 | `outputs.studies.load_completed_study` | Read a saved study plan and verify its configuration snapshots, inline strategies and child manifest hashes. |
-| `execution.generate_inventory`, `evaluate_inventory`, `stream_inventory` | File orchestration, execution lifecycle and optional streaming checkpoints. |
+| `execution.generate_inventory`, `evaluate_inventory`, `stream_inventory` | Coordinate generation, evaluation and streaming. The streaming command checks live inputs at batch boundaries and accumulates results in inventory order. |
+| `execution.stream_workers` | Prepare evaluators per parameter set, run serial or spawned worker sessions, and close them before a study strategy completes. |
+| `outputs.stream_store` | Commit streaming progress, summary state and retained rows in one SQLite transaction per batch. Publish the completed run after worker cleanup. |
 | `outputs.inventories`, `evaluations`, `streaming` | Read and verify persisted run artifacts and retained observations. |
 | `common.provenance` | Shared input/software fingerprints and file integrity primitives. |
 | `config.annual.assets` | Discover known nested dependencies of the bundled annual formulation without invoking its evaluator. |
