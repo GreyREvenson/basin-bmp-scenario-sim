@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Mapping
 
 from basin_bmp_sim.science.formulations.registry import Formulation, validate_formulation_selection
-from basin_bmp_sim.bmp.response_method_registry import (
+from basin_bmp_sim.science.bmp_response.registry import (
     BMPResponseMethod, resolve_response_method,
 )
 from basin_bmp_sim.domain.practices import design_family

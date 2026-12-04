@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 
 from basin_bmp_sim.science.annual.state import AnnualResponseState
-from basin_bmp_sim.bmp.pathways.plet_pathway_efficiency import _apply_pathway_reduction, _get_current_total_load_rate, _get_pathway_load_rates
-from basin_bmp_sim.bmp.infield.response.plet_pathway_efficiency import _simulate_infield
-from basin_bmp_sim.outputs.annual_records import OUTPUT_REMOVED, OUTPUT_TREATED
+from basin_bmp_sim.science.bmp_response.pathway_efficiency import _apply_pathway_reduction, _get_current_total_load_rate, _get_pathway_load_rates
+from basin_bmp_sim.science.bmp_response.infield import _simulate_infield
+from basin_bmp_sim.science.bmp_response.records import OUTPUT_REMOVED, OUTPUT_TREATED
 from basin_bmp_sim.science.formulations.plet_rusle.pathway_loads import calculate_plet_pathway_load_rates
 from basin_bmp_sim.domain.parcel import _sample_load_rate
 from basin_bmp_sim.common.sampling import _sample_from_stats

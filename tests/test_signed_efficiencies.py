@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from basin_bmp_sim.science.annual.state import AnnualResponseState
-from basin_bmp_sim.bmp.pathways.plet_pathway_efficiency import _apply_pathway_reduction
+from basin_bmp_sim.science.bmp_response.pathway_efficiency import _apply_pathway_reduction
 from basin_bmp_sim.common.sampling import _piecewise_quantile_sample
 from basin_bmp_sim.common.sampling import _sample_from_stats
 from basin_bmp_sim.common.sampling import _trunc_normal

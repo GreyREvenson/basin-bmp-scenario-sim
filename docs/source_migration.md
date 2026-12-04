@@ -118,6 +118,7 @@ below are relative to `basin_bmp_sim`.
 | `CURRENT_TIMESTEP_YEARS`, `PATHWAY_VALUES` | `science.annual.parameters` | Time and pathway conventions for the annual model. |
 | PLET/RUSLE parameter names, requirements, classification and aliases | `science.formulations.plet_rusle.parameters` | Includes `PLET_PARAMETER_ALIASES`, `PLET_PATHWAY_VALUES` and `RUSLE_REQUIRED_INPUTS`. |
 | `OUTPUT_LINEAR_LENGTH`, `OUTPUT_BUFFER_AREA`, `OUTPUT_PORTION_TREATED`, `OUTPUT_WETLAND_AREA`, `OUTPUT_CATCHMENT_RATIO`, `OUTPUT_IMPACTED_PIDS` | `domain.placement` | Built-in physical BMP design metadata shared by inventory and annual records. |
+| `OUTPUT_TREATED`, `OUTPUT_REMOVED` | `science.bmp_response.records` | Keys for the in-memory treated and removed mass-rate arrays, formerly imported from `outputs.annual_records`. |
 | Remaining `OUTPUT_*` fields, mass and ratio prefixes, `MASS_SUFFIX`, `DIR_SCENARIO_METRICS` | `outputs.annual_records` | Native annual BMP records and scenario summaries. |
 | `XAXIS_*`, `YAXIS_*`, `DIR_OUTLET_TRAJECTORIES`, `FILE_ALL_SCENARIOS_PARQUET` | `outputs.annual_trajectories` | Axis IDs stored in the trajectory table and its published path. |
 
@@ -151,6 +152,30 @@ output label `CPS 657`.
 | `infield.nutrient_management_590` | 590 |
 | `wetland.constructed_wetland_656` | 656 |
 | `wetland.wetland_restoration_657` | 657 |
+
+### Bundled BMP response methods
+
+Both annual formulations resolve practice effects through
+`basin_bmp_sim.science.bmp_response.registry.resolve_response_method`. For
+example, a grassed waterway still uses the family `grassed` and method ID
+`plet_pathway_efficiency`. Existing formulation YAML and replay records use the
+same values. Scripts that import these implementation modules directly can
+update their import paths using the table below.
+
+| Former module under `basin_bmp_sim.bmp` | Current module under `basin_bmp_sim.science.bmp_response` |
+|---|---|
+| `response_method_registry` | `registry` |
+| `pathways.plet_pathway_efficiency` | `pathway_efficiency` |
+| `infield.response.plet_pathway_efficiency` | `infield` |
+| `grassed_waterway.response.plet_pathway_efficiency` | `grassed_waterway` |
+| `wetland.response.plet_pathway_efficiency` | `wetland` |
+
+Direct calls to the private `_simulate_grassed` and `_simulate_wetland`
+functions now require `design=...`. Pass the physical `BMPDesign` for the
+placement. When generating a design in a custom native workflow, call
+`bmp_generation.designs.sample_bmp_design(ctx, parcel_idx, cps)` before
+applying the response. The wetland kernel reads the affected parcels and
+fractions from that design. Both supported annual workflows already supply it.
 
 ## Integrating another scientific model
 

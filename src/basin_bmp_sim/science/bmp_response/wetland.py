@@ -1,15 +1,16 @@
 """Apply pathway-specific pollutant reductions from wetlands."""
 from __future__ import annotations
 
-from typing import Any, Dict, Sequence, Union
+from typing import Any, Dict, Sequence
 
 import numpy as np
 
-from basin_bmp_sim.bmp.pathways.plet_pathway_efficiency import (
+from basin_bmp_sim.science.bmp_response.pathway_efficiency import (
     _active_pathways, _apply_pathway_reduction, _get_current_total_load_rate, _get_pathway_load_rates,
 )
 from basin_bmp_sim.common.logging import log_scope
-from basin_bmp_sim.outputs.annual_records import OUTPUT_REMOVED, OUTPUT_TREATED
+from basin_bmp_sim.domain.placement import BMPDesign
+from basin_bmp_sim.science.bmp_response.records import OUTPUT_REMOVED, OUTPUT_TREATED
 from basin_bmp_sim.science.annual.state import AnnualResponseState
 
 
@@ -20,18 +21,16 @@ def _simulate_wetland(
     load_rates: np.ndarray,
     bmp_rec: Dict[str, Any],
     bmp_mass_rate_outputs: Dict[str, np.ndarray],
-    cps: Union[int, str] = 656,
-    design=None,
     *,
+    design: BMPDesign,
     response_state: AnnualResponseState,
     targets_feedlot: bool = False,
 ) -> None:
     """Apply a wetland BMP and update parcel loads.
 
-    The wetland treatment area is sampled from heuristic area statistics and
-    clipped to the parcel area. The function then allocates the wetland to a
-    contributing set of upstream parcels, computes the impacted drainage area,
-    and applies pathway-specific reductions to each affected parcel.
+    The supplied wetland design identifies the contributing parcels and the
+    fraction of each parcel treated. Apply pathway-specific reductions to
+    those fractions and accumulate the treated and removed pollutant loads.
 
     Parameters
     ----------
@@ -47,8 +46,8 @@ def _simulate_wetland(
         Record for the current BMP placement, updated with wetland metadata.
     bmp_mass_rate_outputs : dict[str, numpy.ndarray]
         Accumulators for treated and removed pollutant loads.
-    cps : int or str, optional
-        BMP CPS code associated with the wetland. Default is ``656``.
+    design : BMPDesign
+        Wetland geometry and treated parcel fractions for this placement.
 
     Returns
     -------
@@ -57,11 +56,8 @@ def _simulate_wetland(
     with log_scope(label="simulate_wetland", logger=self.logger):
         self.logger.verbose("calling simulate_wetland")
 
-        # The response consumes an explicit physical design.  A design is
-        # sampled here only for legacy direct callers of this helper.
         if design is None:
-            from basin_bmp_sim.bmp_generation.designs import sample_bmp_design
-            design = sample_bmp_design(self, parcel_idx, int(cps))
+            raise ValueError("Wetland response requires a physical design")
         if design.family != "wetland":
             raise ValueError(f"Expected wetland design, got {design.family!r}")
         bmp_rec.update(design.record_fields())

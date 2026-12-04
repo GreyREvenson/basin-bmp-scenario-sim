@@ -122,8 +122,11 @@ def test_driver_is_not_a_science_reexport_surface():
     for name in ("_ScenarioContext", "_simulate_wetland", "_get_bmp_cost",
                  "_sample_from_stats", "_removed_mass_by_parcel_kg"):
         assert not hasattr(annual_runner, name)
+
+
+def test_practice_eligibility_uses_prepared_inputs_without_configuration_imports():
     package = Path(__file__).resolve().parents[1] / "src" / "basin_bmp_sim"
-    tree = ast.parse((package / "bmp/sampling/selection.py").read_text(encoding="utf-8"))
+    tree = ast.parse((package / "bmp_generation/eligibility.py").read_text(encoding="utf-8"))
     assert not any(isinstance(node, ast.ImportFrom) and
                    (node.module or "").startswith("basin_bmp_sim.config")
                    for node in ast.walk(tree))

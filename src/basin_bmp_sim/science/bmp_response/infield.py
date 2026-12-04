@@ -1,35 +1,35 @@
-"""Apply pathway-specific pollutant reductions from grassed waterways."""
+"""Apply pathway-specific pollutant reductions from in-field BMPs."""
 from __future__ import annotations
 
 from typing import Any, Dict, Sequence
 
 import numpy as np
 
-from basin_bmp_sim.bmp.pathways.plet_pathway_efficiency import (
+from basin_bmp_sim.science.bmp_response.pathway_efficiency import (
     _active_pathways, _apply_pathway_reduction, _get_current_total_load_rate, _get_pathway_load_rates,
 )
 from basin_bmp_sim.common.logging import log_scope
-from basin_bmp_sim.outputs.annual_records import OUTPUT_REMOVED, OUTPUT_TREATED
+from basin_bmp_sim.science.bmp_response.records import OUTPUT_REMOVED, OUTPUT_TREATED
 from basin_bmp_sim.science.annual.state import AnnualResponseState
 
 
-def _simulate_grassed(
+def _simulate_infield(
     self: Any,
     parcel_idx: int,
     eff_maps: Sequence[Dict[str, float]],
     load_rates: np.ndarray,
     bmp_rec: Dict[str, Any],
     bmp_mass_rate_outputs: Dict[str, np.ndarray],
-    design=None,
     *,
     response_state: AnnualResponseState,
     targets_feedlot: bool = False,
 ) -> None:
-    """Apply a grassed buffer BMP to the selected parcel.
+    """Apply an in-field BMP to the selected parcel.
 
-    The buffer length is sampled as a fraction of parcel perimeter, converted
-    to area using the configured buffer depth, and then used to compute the
-    treated and removed pollutant loads for the parcel.
+    In-field BMPs are treated as covering the whole parcel. The function
+    therefore applies each pollutant's pathway-specific effectiveness across
+    the full parcel area and updates both the output accumulators and the
+    areal load-rate array in place.
 
     Parameters
     ----------
@@ -42,7 +42,7 @@ def _simulate_grassed(
     load_rates : numpy.ndarray
         Parcel-by-pollutant areal load-rate array updated in place.
     bmp_rec : dict[str, Any]
-        Record for the current BMP placement, updated with buffer metadata.
+        Record for the current BMP placement.
     bmp_mass_rate_outputs : dict[str, numpy.ndarray]
         Accumulators for treated and removed pollutant loads.
 
@@ -50,16 +50,9 @@ def _simulate_grassed(
     -------
     None
     """
-    with log_scope(label="simulate_grassed", logger=self.logger):
-        self.logger.verbose("calling simulate_grassed")
+    with log_scope(label="simulate_infield", logger=self.logger):
+        self.logger.verbose("calling _simulate_infield")
 
-        if design is None:
-            from basin_bmp_sim.bmp_generation.designs import sample_bmp_design
-            design = sample_bmp_design(self, parcel_idx, 412)
-        if design.family != "grassed":
-            raise ValueError(f"Expected grassed-waterway design, got {design.family!r}")
-        bmp_rec.update(design.record_fields())
-        treated_area_fraction = design.treated[0][1]
         parcel_area_ha = float(self.parcel_area_ha[parcel_idx])
         for pol_idx, pollutant in enumerate(self.pollutants):
             load_rate = float(load_rates[parcel_idx, pol_idx])
@@ -69,13 +62,13 @@ def _simulate_grassed(
             )
             efficiency_by_pathway = eff_maps[pol_idx]
 
-            treated_baseline_mass_rate_kg_per_yr = sum(pathway_load_rates_by_name.values()) * (parcel_area_ha * treated_area_fraction)
-            removed_mass_rate_kg_per_yr = (parcel_area_ha * treated_area_fraction) * sum(
+            treated_baseline_mass_rate_kg_per_yr = sum(pathway_load_rates_by_name.values()) * parcel_area_ha
+            removed_mass_rate_kg_per_yr = parcel_area_ha * sum(
                 pathway_load_rates_by_name[path] * efficiency_by_pathway[path]
                 for path in _active_pathways(self)
             )
             _apply_pathway_reduction(
-                self, parcel_idx, pol_idx, treated_area_fraction, efficiency_by_pathway,
+                self, parcel_idx, pol_idx, 1.0, efficiency_by_pathway,
                 response_state=response_state, targets_feedlot=targets_feedlot,
             )
 

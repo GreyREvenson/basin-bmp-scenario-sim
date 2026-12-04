@@ -9,9 +9,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Mapping
 
-from basin_bmp_sim.bmp.grassed_waterway.response.plet_pathway_efficiency import _simulate_grassed
-from basin_bmp_sim.bmp.infield.response.plet_pathway_efficiency import _simulate_infield
-from basin_bmp_sim.bmp.wetland.response.plet_pathway_efficiency import _simulate_wetland
+from basin_bmp_sim.science.bmp_response.grassed_waterway import _simulate_grassed
+from basin_bmp_sim.science.bmp_response.infield import _simulate_infield
+from basin_bmp_sim.science.bmp_response.wetland import _simulate_wetland
 from basin_bmp_sim.science.annual.state import AnnualResponseState
 
 

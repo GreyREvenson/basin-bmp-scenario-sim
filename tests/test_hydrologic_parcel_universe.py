@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from basin_bmp_sim.bmp_generation.designs import sample_bmp_design
 from basin_bmp_sim.science.annual.state import AnnualResponseState
-from basin_bmp_sim.bmp.wetland.response.plet_pathway_efficiency import _simulate_wetland
-from basin_bmp_sim.bmp.grassed_waterway.response.plet_pathway_efficiency import _simulate_grassed
+from basin_bmp_sim.science.bmp_response.wetland import _simulate_wetland
+from basin_bmp_sim.science.bmp_response.grassed_waterway import _simulate_grassed
 
 import logging
 from types import SimpleNamespace
@@ -21,7 +22,7 @@ from basin_bmp_sim.domain.placement import (
     OUTPUT_PORTION_TREATED,
     OUTPUT_WETLAND_AREA,
 )
-from basin_bmp_sim.outputs.annual_records import OUTPUT_REMOVED, OUTPUT_TREATED
+from basin_bmp_sim.science.bmp_response.records import OUTPUT_REMOVED, OUTPUT_TREATED
 from basin_bmp_sim.science.formulations.plet_rusle.baseline import initialize_plet_rusle_state
 from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
 from basin_bmp_sim.science.annual.context import AnnualScientificContext
@@ -93,12 +94,14 @@ def test_wetland_treats_nonselectable_upstream_parcels() -> None:
         OUTPUT_REMOVED: np.zeros(1, dtype=float),
     }
 
+    design = sample_bmp_design(ctx, 2, 656)
     _simulate_wetland(ctx,
         2,
         [{"surface": 0.5}],
         load_rates,
         bmp_rec,
         bmp_outputs,
+        design=design,
         response_state=response_state,
     )
 
@@ -121,7 +124,9 @@ def test_deterministic_wetland_design_uses_only_selected_parcel() -> None:
         OUTPUT_REMOVED: np.zeros(1, dtype=float),
     }
 
-    _simulate_wetland(ctx, 2, [{"surface": 0.5}], load_rates, record, outputs, response_state=response_state)
+    design = sample_bmp_design(ctx, 2, 656)
+    _simulate_wetland(ctx, 2, [{"surface": 0.5}], load_rates, record, outputs,
+                      design=design, response_state=response_state)
 
     assert record[OUTPUT_WETLAND_AREA] == pytest.approx(0.4)
     assert record[OUTPUT_CATCHMENT_RATIO] == pytest.approx(4.0)
@@ -163,7 +168,9 @@ def test_grassed_design_respects_config(
         OUTPUT_REMOVED: np.zeros(1, dtype=float),
     }
 
-    _simulate_grassed(ctx, 2, [{"surface": 0.5}], load_rates, record, outputs, response_state=response_state)
+    design = sample_bmp_design(ctx, 2, 412)
+    _simulate_grassed(ctx, 2, [{"surface": 0.5}], load_rates, record, outputs,
+                      design=design, response_state=response_state)
 
     assert len(sampled) == len(draws)
     assert record[OUTPUT_LINEAR_LENGTH] == pytest.approx(100.0 * length_fraction)

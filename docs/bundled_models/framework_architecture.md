@@ -41,8 +41,8 @@ All paths below are relative to `src/basin_bmp_sim/`.
 | `science/annual/evaluator.py` | Interpret a fixed physical inventory for annual science and extract declared metrics/attribution. |
 | `science/formulations/` | Supported formulation registry, method-plan builder and statistical baseline. |
 | `science/formulations/plet_rusle/` | Parcel parameters and sampling, PLET/RUSLE state and baseline, surface/subsurface load assembly and parcel diagnostics. |
-| `science/bmp_response/` | Efficiency/failure sampling and scientific `BMPResponseInputs`. |
-| `bmp/` and other `science/` packages | Practice response methods and hydrology, sediment, AFO, routing and accounting calculations. |
+| `science/bmp_response/` | Sample efficiencies and failures, dispatch the in-field, grassed-waterway and wetland methods, and apply their effects to current pathway loads. |
+| `science/hydrology/`, `science/sediment/`, `science/afo/`, `science/routing/`, `science/accounting/` | Hydrologic processes, sediment loss, animal feeding operations, outlet delivery and mass accounting. |
 | `bmp_generation/` | Reusable physical selection, eligibility, design and cost algorithms. |
 | `bmp_generation/annual_inputs.py` | Prepare eligible hosts, ordered practice weights and native cost inputs in `PreparedPlacementInputs`. |
 | `execution/annual/context.py` | Detached native placement/configuration data, excluding scientific load arrays. |

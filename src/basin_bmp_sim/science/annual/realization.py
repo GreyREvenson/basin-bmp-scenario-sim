@@ -24,7 +24,7 @@ from basin_bmp_sim.domain.placement import (
     OUTPUT_WETLAND_AREA,
     OUTPUT_CATCHMENT_RATIO,
 )
-from basin_bmp_sim.outputs.annual_records import OUTPUT_TREATED, OUTPUT_REMOVED, OUTPUT_BMP_FAILED
+from basin_bmp_sim.outputs.annual_records import OUTPUT_BMP_FAILED
 from basin_bmp_sim.science.annual.parameters import CURRENT_TIMESTEP_YEARS as _CURRENT_TIMESTEP_YEARS
 from basin_bmp_sim.science.accounting.bmp_mass import (
     _bmp_impacted_parcel_indices, _baseline_mass_before_bmp_kg,
@@ -32,7 +32,7 @@ from basin_bmp_sim.science.accounting.bmp_mass import (
 )
 from basin_bmp_sim.science.routing.outlet_delivery import _accumulate_delivered_bmp_reductions
 from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual_surface_runoff_in
-from basin_bmp_sim.science.bmp_response.records import BMPResponseInputs
+from basin_bmp_sim.science.bmp_response.records import BMPResponseInputs, OUTPUT_REMOVED, OUTPUT_TREATED
 
 
 @dataclass

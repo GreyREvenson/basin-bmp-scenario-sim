@@ -1,4 +1,4 @@
-"""Internal scientific inputs for applying one already chosen physical BMP.
+"""Scientific response inputs and mass-rate fields for one physical BMP.
 
 Response inputs are not completed replay evidence. They have no economic
 value and are not serialized as a physical inventory or a completed run.
@@ -8,6 +8,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from basin_bmp_sim.domain.placement import BMPDesign, PlacementChoice
+
+
+# Keys for in-memory arrays of treated and removed pollutant mass per year.
+OUTPUT_TREATED = "treated"
+OUTPUT_REMOVED = "removed"
 
 
 @dataclass(frozen=True)

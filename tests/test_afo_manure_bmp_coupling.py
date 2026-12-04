@@ -11,7 +11,7 @@ from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.science.afo.recovery import apply_afo_feedlot_manure_effect
 from basin_bmp_sim.science.afo.inputs import load_afo_inputs
 from basin_bmp_sim.science.afo.manure import mass_afo_realization
-from basin_bmp_sim.bmp.pathways.plet_pathway_efficiency import _apply_pathway_reduction
+from basin_bmp_sim.science.bmp_response.pathway_efficiency import _apply_pathway_reduction
 from basin_bmp_sim.execution.annual.runner import _run_one_scenario
 from annual_input_fixtures import native_inputs
 from test_afo import _ctx, _parcels

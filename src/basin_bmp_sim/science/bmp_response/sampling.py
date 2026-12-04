@@ -8,7 +8,7 @@ from typing import Any, Dict, Union
 
 from basin_bmp_sim.config.keys import CFG_BMP_FAIL_RATE, CFG_BMP_FAIL_REDUCTION
 from basin_bmp_sim.config.settings import DEFAULT_BMP_FAIL_REDUCTION
-from basin_bmp_sim.bmp.pathways.plet_pathway_efficiency import _active_pathways
+from basin_bmp_sim.science.bmp_response.pathway_efficiency import _active_pathways
 from basin_bmp_sim.science.random_streams import scientific_stream
 
 

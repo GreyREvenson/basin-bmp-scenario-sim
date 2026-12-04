@@ -7,7 +7,7 @@ import pytest
 from basin_bmp_sim.science.annual.realization import AnnualModelRealization
 from basin_bmp_sim.science.annual.context import AnnualScientificContext
 from basin_bmp_sim.science.formulations.builder import build_method_plan
-from basin_bmp_sim.bmp.response_method_registry import RESPONSE_IMPLEMENTATIONS
+from basin_bmp_sim.science.bmp_response.registry import RESPONSE_IMPLEMENTATIONS
 from annual_input_fixtures import science_inputs
 from test_phase2_scenario_generation import _case
 

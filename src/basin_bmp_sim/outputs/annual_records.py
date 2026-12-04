@@ -17,8 +17,6 @@ OVERALL_REDUCTION_PREFIX = "overall_reduction_fraction_"
 
 # Per-BMP record fields
 OUTPUT_EFFICIENCY_JSON = "efficiency_json"
-OUTPUT_TREATED = "treated"
-OUTPUT_REMOVED = "removed"
 OUTPUT_COST_USD = "cost_usd"
 OUTPUT_TOTAL_COST_USD = "total_cost_usd"
 OUTPUT_EFFICIENCY = "efficiency"

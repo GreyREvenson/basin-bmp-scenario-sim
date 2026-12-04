@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from basin_bmp_sim.bmp_generation.designs import sample_bmp_design
 from basin_bmp_sim.science.annual.state import AnnualResponseState
-from basin_bmp_sim.bmp.wetland.response.plet_pathway_efficiency import _simulate_wetland
+from basin_bmp_sim.science.bmp_response.wetland import _simulate_wetland
 
 import logging
 
@@ -12,7 +13,7 @@ import pandas as pd
 import pytest
 
 from basin_bmp_sim.domain.placement import OUTPUT_CATCHMENT_RATIO, OUTPUT_IMPACTED_PIDS
-from basin_bmp_sim.outputs.annual_records import OUTPUT_REMOVED, OUTPUT_TREATED
+from basin_bmp_sim.science.bmp_response.records import OUTPUT_REMOVED, OUTPUT_TREATED
 from basin_bmp_sim.config.spatial_loading import _build_parcel_down_map
 from basin_bmp_sim.science.annual.context import AnnualScientificContext
 from basin_bmp_sim.domain.parcel_graph import iter_full_upstream_by_distance
@@ -35,7 +36,9 @@ def _wetland_run(model, *, wet_area=1.0, catchment_ratio=2.0):
         OUTPUT_TREATED: np.zeros(1),
         OUTPUT_REMOVED: np.zeros(1),
     }
-    _simulate_wetland(ctx, 2, [{"surface": .5}], load_rates, record, outputs, response_state=response_state)
+    design = sample_bmp_design(ctx, 2, 656)
+    _simulate_wetland(ctx, 2, [{"surface": .5}], load_rates, record, outputs,
+                      design=design, response_state=response_state)
     return load_rates, record, outputs
 
 

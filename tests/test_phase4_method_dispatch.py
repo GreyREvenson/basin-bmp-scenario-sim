@@ -6,7 +6,7 @@ import logging
 
 import pytest
 
-from basin_bmp_sim.bmp.response_method_registry import (
+from basin_bmp_sim.science.bmp_response.registry import (
     BMPResponseMethod, RESPONSE_IMPLEMENTATIONS, resolve_response_method,
 )
 from basin_bmp_sim.science.formulations.builder import (
@@ -33,15 +33,20 @@ def test_approved_formulations_bind_existing_kernels():
     assert plet.process_methods.infiltration is resolve_process_method("infiltration", "plet_balance").compute
     assert plet.process_methods.sediment is resolve_process_method("sediment", "rusle").compute
     assert plet.process_methods.nutrients is resolve_process_method("nutrients", "plet_emc").compute
-    assert plet.bmp_response(656).family == "wetland"
-    assert plet.bmp_response(412).family == "grassed"
-    assert plet.bmp_response(340).family == "infield"
-    assert plet.bmp_response(999).family == "infield"  # legacy fallback remains
 
     statistical = build_method_plan({}, "statistical")
     assert statistical.process_methods is None
     assert callable(statistical.initialize_baseline)
     assert statistical.formulation.identifier == "statistical_annual_v1"
+
+    # Both formulation IDs retain the published family and method identifiers,
+    # including the in-field fallback for unlisted CPS codes.
+    for cps, family in ((656, "wetland"), (657, "wetland"), (412, "grassed"),
+                        (340, "infield"), (999, "infield")):
+        method = resolve_response_method(family, "plet_pathway_efficiency")
+        assert (method.family, method.identifier) == (family, "plet_pathway_efficiency")
+        assert plet.bmp_response(cps) is method
+        assert statistical.bmp_response(cps) is method
 
 
 def test_runoff_and_nutrient_registry_dispatch_actually_executed(tmp_path, monkeypatch):

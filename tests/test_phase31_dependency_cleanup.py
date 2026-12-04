@@ -46,7 +46,7 @@ def test_no_obsolete_import_surfaces() -> None:
 
 
 def test_low_level_science_has_no_loader_or_driver_dependency() -> None:
-    for package in ("science", "bmp", "domain", "bmp_generation"):
+    for package in ("science", "domain", "bmp_generation"):
         assert (PACKAGE / package).is_dir(), package
         for source in (PACKAGE / package).rglob("*.py"):
             tree = ast.parse(source.read_text(encoding="utf-8"))

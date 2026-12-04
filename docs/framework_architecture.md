@@ -66,7 +66,7 @@ Paths in this table are relative to `basin_bmp_sim`.
 | `analysis.annual`, `outputs.annual_ensemble`, `outputs.annual_trajectories` | Analyze/read completed annual results and maintain their persisted formats. |
 | `science.formulations` | Supported annual formulation definitions, registry and method-plan construction. |
 | `science.annual` | Annual preparation, scientific state, sequential effects/accounting and fixed-inventory evaluation. |
-| `science.bmp_response` | Scientific efficiency/failure draws and runtime response input values. |
+| `science.bmp_response` | Draw efficiencies and failures, resolve each practice family's response method, and apply its effects to annual pathway loads. |
 | `execution.annual` | Optional native annual runner and direct placement/science/cost orchestration. |
 | `outputs.annual_replay` | Versioned completed records for exact annual replay. |
 | `verification` | Software acceptance, process portability and release evidence for the maintained workflows. |

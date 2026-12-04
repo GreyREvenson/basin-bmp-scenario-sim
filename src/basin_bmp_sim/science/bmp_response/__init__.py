@@ -1,1 +1,1 @@
-"""Scientific response inputs and efficiency/failure sampling."""
+"""BMP response sampling, pathway effects, and practice-specific response methods."""

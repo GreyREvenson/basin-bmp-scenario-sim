@@ -126,7 +126,7 @@ One study has one shared evaluation definition. Structural comparisons use separ
 | Package or module under `basin_bmp_sim` | What belongs there |
 |---|---|
 | `bmp_generation` | Physical strategies, placement eligibility and selection, designs, and costs. |
-| `domain` | Inventory and landscape contracts, physical placement values, identifiers, and numeric validation. |
+| `domain` | Inventory and landscape contracts, practice definitions, physical placement values, identifiers, and numeric validation. |
 | `config` | Configuration parsing, asset resolution, and file loading/validation; includes strategy and experiment preparation. |
 | `contracts.evaluation` | Public whole-inventory evaluator protocol, metric declarations and pure result/attribution validation. |
 | `execution.evaluation` | Evaluator preparation, seeded invocation, validation and optional resource cleanup. |
@@ -134,8 +134,8 @@ One study has one shared evaluation definition. Structural comparisons use separ
 | Other `execution` modules | Study and lower-level commands, orchestration, experiments and run lifecycle. |
 | `science.formulations` | Supported formulation definitions, registry and method-plan construction. |
 | `science.annual` | Bundled annual input preparation, scientific state/realization, and fixed-inventory evaluator. |
-| `science.bmp_response` | Scientific efficiency/failure sampling and `BMPResponseInputs`. |
-| Other `science` packages and `bmp` | Scientific process calculations, practice definitions and response methods reused by formulations. |
+| `science.bmp_response` | Efficiency and failure sampling, `BMPResponseInputs`, and the effects of in-field practices, grassed waterways and wetlands on pathway loads. |
+| Other `science` packages | Hydrology, sediment loss, AFO processes, routing and mass accounting. |
 | `analysis` | Numerical summaries, uncertainty decomposition, target attainment and strategy comparisons. |
 | `analysis.annual` | Numerical analysis of native or previously completed annual results. |
 | `analysis.reporting` | All figure rendering and plot indexes. |
