@@ -274,7 +274,7 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any, *, include_strategy:
                 raise ValueError("feedlot_bmp_cps must be distinct CPS codes present in cps")
             if set(feedlot_bmp_cps).intersection({412, 656, 657}):
                 raise ValueError("feedlot_bmp_cps cannot include buffer or wetland CPS")
-            from basin_bmp_sim.science.afo.inputs import load_afo_inputs
+            from basin_bmp_sim.config.annual.afo import load_afo_inputs
             afo_inputs = load_afo_inputs(
                 afo_path, parcels, pollutants, method=method, mode=load_mode,
                 pathways=pathways, surface_pathway=surface_pathway,

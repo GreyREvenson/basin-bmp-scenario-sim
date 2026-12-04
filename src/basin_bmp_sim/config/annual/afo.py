@@ -1,20 +1,71 @@
-"""Read and validate animal feeding operation data."""
+"""Load and validate animal feeding operation inputs for the annual formulations."""
 
 from __future__ import annotations
-from contextlib import closing
+
+from contextlib import closing, nullcontext
+from importlib.resources import as_file
 from pathlib import Path
-from typing import Any, Mapping, Sequence
 import sqlite3
+from typing import Any, Mapping, Sequence
+
 import numpy as np
 import pandas as pd
-from basin_bmp_sim.science.afo.parameters import AFO_FEEDLOT_MAX_CONCENTRATIONS as _FEEDLOT_MAX_CONC
+
 from basin_bmp_sim.common.distributions import stats_from_row
-from basin_bmp_sim.common.utils import is_nonblank
-from basin_bmp_sim.domain.statistics_validation import validate_named_parameter_stats, validate_stats_rows
+from basin_bmp_sim.common.io import read_csv_table
+from basin_bmp_sim.common.utils import is_nonblank, normalize_columns
+from basin_bmp_sim.config.annual.assets import bundled_excretion_reference
+from basin_bmp_sim.domain.statistics_validation import (
+    validate_named_parameter_stats, validate_stats_rows, validate_unique_rows,
+)
+from basin_bmp_sim.science.afo.parameters import (
+    AFO_FEEDLOT_MAX_CONCENTRATIONS as _FEEDLOT_MAX_CONC,
+    _EXCRETION_PARAMETERS, _animal_species, _finite,
+)
 from basin_bmp_sim.science.formulations.plet_rusle.parameters import normalize_plet_land_cover
 
-from .shared import _animal_species, _need_columns, _finite
-from .excretion import reference_excretion_factors, _EXCRETION_PARAMETERS
+
+def _need_columns(df: pd.DataFrame, name: str, required: Sequence[str]) -> None:
+    missing = set(required).difference(df.columns)
+    if missing:
+        raise ValueError(f"{name} is missing required columns: {sorted(missing)}")
+
+
+def reference_excretion_factors(
+    path: str | Path | None = None,
+) -> dict[str, dict[str, dict[str, Any]]]:
+    """Load native D384.1 rate statistics and required representative masses."""
+    source = as_file(bundled_excretion_reference()) if path is None else nullcontext(path)
+    with source as csv_path:
+        label = f"manure excretion factors ({csv_path})"
+        table = normalize_columns(read_csv_table(csv_path))
+    _need_columns(table, label, ["species", "parameter"])
+    if table.empty:
+        raise ValueError(f"{label} requires at least one species")
+    for column in ("species", "parameter"):
+        if table[column].isna().any() or table[column].astype(str).str.strip().eq("").any():
+            raise ValueError(f"{label}.{column} must not be blank")
+        table[column] = table[column].astype(str).str.strip().str.lower()
+    table["species"] = table["species"].map(_animal_species)
+    unexpected = set(table["parameter"]) - set(_EXCRETION_PARAMETERS)
+    if unexpected:
+        raise ValueError(f"{label} contains unsupported parameters: {sorted(unexpected)}")
+    validate_unique_rows(table, ["species", "parameter"], label)
+    validate_stats_rows(table, label)
+    factors = {}
+    for species, rows in table.groupby("species", sort=False):
+        missing = set(_EXCRETION_PARAMETERS) - set(rows["parameter"])
+        if missing:
+            raise ValueError(f"{label} species {species!r} is missing parameters: {sorted(missing)}")
+        factors[species] = {}
+        for _, row in rows.iterrows():
+            stats = stats_from_row(row)
+            group = row.get("sample_group")
+            record: dict[str, Any] = dict(stats)
+            if group is not None and pd.notna(group) and str(group).strip():
+                record["sample_group"] = str(group).strip()
+            factors[species][row["parameter"]] = record
+    return factors
 
 
 def _afo_id(value: Any, label: str) -> str:
@@ -231,13 +282,12 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
                     "requires cost_area_ha and/or cost_length_m"
                 )
             cost_dimensions_by_op_cps[key] = dims
-    pid_set = set(parcels["pid"].astype(str))
     area_by_pid = dict(zip(parcels["pid"].astype(str), parcels["area_ha"].astype(float)))
     prepared_operations = []
     for k, row in operations.iterrows():
         op_id = row["afo_id"]
         pid = _integer_pid(row["pid"], f"afo_operations[{op_id}].pid")
-        if pid not in pid_set:
+        if pid not in area_by_pid:
             raise ValueError(f"Operation {op_id} refers to unknown host pid {pid}")
         operations.at[k, "pid"] = pid
         _require_fixed_parameter(row, "feedlot_area_ha", f"afo_operations[{op_id}]",
@@ -258,7 +308,7 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
             selection = str(row.get("selection", "nearest") or "nearest").strip().lower()
             if selection not in {"nearest", "random"}:
                 raise ValueError(f"Operation {op_id} selection must be nearest or random")
-            operations.at[k, "selection"] = selection
+            operations.loc[k, "selection"] = selection
             rec["selection"] = selection
             _prepare_named(
                 rec, row, "n_fields", f"afo_operations[{op_id}]",
@@ -304,7 +354,7 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
     for k, row in fields.iterrows():
         op_id = row["afo_id"]
         pid = _integer_pid(row["pid"], "afo_manure_fields.pid")
-        if op_id not in op_ids or pid not in pid_set:
+        if op_id not in op_ids or pid not in area_by_pid:
             raise ValueError(f"Invalid manure field reference {op_id}/{pid}")
         fields.at[k, "pid"] = pid
     if fields.duplicated(["afo_id", "pid"]).any():
@@ -435,7 +485,7 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
     if method == "mass_based" and mode == "statistical":
         for _, row in eligibility.iterrows():
             pid = _integer_pid(row["pid"], "afo_field_eligibility.pid")
-            if pid not in pid_set or pid in eligible_by_pid:
+            if pid not in area_by_pid or pid in eligible_by_pid:
                 raise ValueError(f"Unknown/duplicate AFO eligibility pid {pid}")
             if float(row["eligible"]) not in (0., 1.):
                 raise ValueError("AFO eligibility must be 0 or 1")
@@ -472,7 +522,7 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
                 raise ValueError("afo_hydrology row cannot specify both pid and huc12")
             if has_pid:
                 pid = _integer_pid(pid_value, "afo_hydrology.pid")
-                if pid not in pid_set or pid in by_pid:
+                if pid not in area_by_pid or pid in by_pid:
                     raise ValueError(f"Unknown/duplicate AFO hydrology pid {pid}")
                 by_pid[pid] = rec
             elif has_huc:
@@ -491,7 +541,7 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
             _prepare_named(
                 rec, row, "rain_days", f"afo_hydrology row {row.name}", low=1., high=366.,
             )
-        for pid in pid_set:
+        for pid in area_by_pid:
             rec = by_pid.get(pid) or by_huc.get(mapping.get(pid, "")) or default
             if rec is not None:
                 hydrology_by_pid[pid] = rec

@@ -11,9 +11,9 @@ import pandas as pd
 import pytest
 
 from basin_bmp_sim.science.annual.state import AnnualResponseState
-from basin_bmp_sim.science.afo.excretion import animal_production, reference_excretion_factors
+from basin_bmp_sim.science.afo.excretion import animal_production
 from basin_bmp_sim.science.afo.manure import manure_surface_export_kg, mass_afo_realization
-from basin_bmp_sim.science.afo.inputs import load_afo_inputs
+from basin_bmp_sim.config.annual.afo import load_afo_inputs, reference_excretion_factors
 from test_afo import _parcels, _state, _ctx, _package
 
 
@@ -152,7 +152,8 @@ def test_distributed_management_fraction_and_count(tmp_path):
     assert response.afo.feedlot_pathway_rates[0,0,0] > 0
 
 
-def test_statistical_huc_hydrology_inheritance(tmp_path):
+@pytest.mark.parametrize("domain_default", [True, False])
+def test_statistical_huc_hydrology_inheritance(tmp_path, domain_default):
     package = _mass_package(tmp_path)
     with sqlite3.connect(package) as conn:
         conn.execute('DROP TABLE afo_hydrology')
@@ -161,16 +162,25 @@ def test_statistical_huc_hydrology_inheritance(tmp_path):
             dict(pid=None, huc12='050900000001', annual_runoff_mm=250., annual_precip_mm=1100.),
             dict(pid=3, huc12=None, annual_runoff_mm=400., annual_precip_mm=1200.),
         ]).to_sql('afo_hydrology', conn, index=False)
+        if not domain_default:
+            conn.execute("DELETE FROM afo_hydrology WHERE pid IS NULL AND huc12 IS NULL")
     parcel_package = tmp_path / 'parcels.gpkg'
     with sqlite3.connect(parcel_package) as conn:
         pd.DataFrame([dict(pid=1,huc_id='050900000001'),dict(pid=2,huc_id='050900000001'),
                       dict(pid=3,huc_id='050900000001'),dict(pid=4,huc_id='050900000002')]
                     ).to_sql('parcel_huc12',conn,index=False)
-    loaded = load_afo_inputs(package,_parcels(),['TN','TP'],method='mass_based',
-           mode='statistical',pathways=['surface','subsurface'],parcel_path=parcel_package)
+    # Parcel 2 inherits HUC hydrology even though it is ineligible. Parcel 4
+    # has no HUC hydrology, so it appears only when a domain default exists.
+    parcels = _parcels().iloc[[3, 1, 2, 0]]
+    loaded = load_afo_inputs(package, parcels, ['TN', 'TP'], method='mass_based',
+                             mode='statistical', pathways=['surface', 'subsurface'],
+                             parcel_path=parcel_package)
+    expected_order = ['4', '2', '3', '1'] if domain_default else ['2', '3', '1']
+    assert list(loaded['hydrology']) == expected_order
     assert loaded['hydrology']['1']['annual_runoff_mm'] == 250.
     assert loaded['hydrology']['3']['annual_runoff_mm'] == 400.
-    assert loaded['hydrology']['4']['annual_runoff_mm'] == 100.
+    if domain_default:
+        assert loaded['hydrology']['4']['annual_runoff_mm'] == 100.
     assert loaded['hydrology']['1'] is loaded['hydrology']['2']
 
 

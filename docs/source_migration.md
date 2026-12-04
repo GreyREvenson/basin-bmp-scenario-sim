@@ -353,6 +353,25 @@ records. Its `prepared.science` holds the full parcel domain and scientific
 lookups. Its `prepared.placement` holds eligible host indices, ordered practice
 probabilities and cost assumptions.
 
+## Preparing animal feeding operation inputs in Python
+
+The annual AFO loader reads the operation, animal, manure and hydrology tables.
+Import it and the excretion reference reader from their input owner.
+
+```python
+from basin_bmp_sim.config.annual.afo import load_afo_inputs, reference_excretion_factors
+```
+
+Previous imports used `science.afo.inputs.load_afo_inputs` and
+`science.afo.excretion.reference_excretion_factors`. For statistical AFO
+inputs, iterating over the prepared `hydrology` mapping now follows the
+modeled parcel table. A parcel-specific hydrology row takes precedence over
+its HUC row, followed by the domain default.
+
+`science.afo.excretion.animal_production` still calculates annual nutrient
+production. Scripts that use `science.random_streams.animal_rows` can import
+`animal_rows` from `science.afo.sampling`.
+
 ## Inspecting a scientific realization
 
 For scripts that inspected `AnnualScientificContext`, read current pathway

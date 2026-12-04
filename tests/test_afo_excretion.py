@@ -12,8 +12,8 @@ import pandas as pd
 import pytest
 
 from basin_bmp_sim.science.annual.state import AnnualResponseState
-from basin_bmp_sim.science.afo.excretion import animal_production, reference_excretion_factors
-from basin_bmp_sim.science.afo.inputs import load_afo_inputs
+from basin_bmp_sim.science.afo.excretion import animal_production
+from basin_bmp_sim.config.annual.afo import load_afo_inputs, reference_excretion_factors
 from basin_bmp_sim.science.afo.manure import mass_afo_realization
 from basin_bmp_sim.config.annual.inputs import load_and_validate_all
 from basin_bmp_sim.config.annual.settings import resolve_config_paths
@@ -305,7 +305,7 @@ def test_mass_realization_uses_loaded_reference_and_preserves_nutrients(tmp_path
     def unexpected_read(*args, **kwargs):
         pytest.fail("Reference CSV must not be read inside a realization")
 
-    monkeypatch.setattr("basin_bmp_sim.science.afo.inputs.reference_excretion_factors", unexpected_read)
+    monkeypatch.setattr("basin_bmp_sim.config.annual.afo.reference_excretion_factors", unexpected_read)
     _, ledger = mass_afo_realization(ctx, response_state=response, state=state)
     for generated, applied, retained in [
         ("animal_n_produced_kg", "tn_applied_kg", .8 * .9 * .7),
@@ -357,7 +357,7 @@ def test_concentration_increment_does_not_load_excretion_csv(tmp_path, monkeypat
     def unexpected_read(*args, **kwargs):
         pytest.fail("Concentration-increment mode does not use excretion rates")
 
-    monkeypatch.setattr("basin_bmp_sim.science.afo.inputs.reference_excretion_factors", unexpected_read)
+    monkeypatch.setattr("basin_bmp_sim.config.annual.afo.reference_excretion_factors", unexpected_read)
     load_afo_inputs(_package(tmp_path / "legacy.gpkg"), _parcels(), ["TN", "TP"])
 
 

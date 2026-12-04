@@ -1,57 +1,14 @@
-"""Animal nutrient excretion rates and production inventories."""
+"""Animal nutrient excretion and annual production inventories."""
 
 from __future__ import annotations
-from basin_bmp_sim.science.random_streams import scientific_stream, animal_rows
-from pathlib import Path
+
 from typing import Any
-import pandas as pd
-from basin_bmp_sim.common.distributions import sample_group_key, stats_from_row
-from basin_bmp_sim.domain.statistics_validation import validate_stats_rows, validate_unique_rows
-from basin_bmp_sim.common.io import read_csv_table
-from basin_bmp_sim.common.utils import normalize_columns
 
-_EXCRETION_PARAMETERS = (
-    "representative_mass_kg", "tn_kg_1000kg_day", "tp_kg_1000kg_day",
-)
+from basin_bmp_sim.common.distributions import sample_group_key
+from basin_bmp_sim.science.random_streams import scientific_stream
 
-from .shared import _animal_species, _need_columns, _finite, _draw
-
-
-def reference_excretion_factors(
-    path: str | Path | None = None,
-) -> dict[str, dict[str, dict[str, Any]]]:
-    """Load native D384.1 rate statistics and required representative masses."""
-    if path is None:
-        path = Path(__file__).resolve().parents[2] / "data" / "afo" / "manure_excretion_reference.csv"
-    label = f"manure excretion factors ({path})"
-    table = normalize_columns(read_csv_table(path))
-    _need_columns(table, label, ["species", "parameter"])
-    if table.empty:
-        raise ValueError(f"{label} requires at least one species")
-    for column in ("species", "parameter"):
-        if table[column].isna().any() or table[column].astype(str).str.strip().eq("").any():
-            raise ValueError(f"{label}.{column} must not be blank")
-        table[column] = table[column].astype(str).str.strip().str.lower()
-    table["species"] = table["species"].map(_animal_species)
-    unexpected = set(table["parameter"]) - set(_EXCRETION_PARAMETERS)
-    if unexpected:
-        raise ValueError(f"{label} contains unsupported parameters: {sorted(unexpected)}")
-    validate_unique_rows(table, ["species", "parameter"], label)
-    validate_stats_rows(table, label)
-    factors = {}
-    for species, rows in table.groupby("species", sort=False):
-        missing = set(_EXCRETION_PARAMETERS) - set(rows["parameter"])
-        if missing:
-            raise ValueError(f"{label} species {species!r} is missing parameters: {sorted(missing)}")
-        factors[species] = {}
-        for _, row in rows.iterrows():
-            stats = stats_from_row(row)
-            group = row.get("sample_group")
-            record: dict[str, Any] = dict(stats)
-            if group is not None and pd.notna(group) and str(group).strip():
-                record["sample_group"] = str(group).strip()
-            factors[species][row["parameter"]] = record
-    return factors
+from .parameters import _EXCRETION_PARAMETERS, _animal_species, _finite
+from .sampling import _draw, animal_rows
 
 
 def animal_production(

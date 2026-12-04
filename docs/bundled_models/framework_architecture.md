@@ -36,6 +36,7 @@ All paths below are relative to `src/basin_bmp_sim/`.
 | `config/annual/settings.py` | Normalize annual YAML, resolve file paths, apply defaults and validate settings. The fixed-inventory evaluator uses `scientific_config` to select its inputs. |
 | `config/annual/validation_report.py` | Format a diagnostic summary of loaded annual inputs for Python callers. |
 | `config/annual/assets.py` | Discover the formulation's nested assets before evaluator execution. |
+| `config/annual/afo.py` | Read AFO GeoPackage tables and excretion factors. Prepare operation, animal and receiving-field records for use across realizations. |
 | `config/annual/inputs.py` | Coordinate spatial, treatment and formulation inputs. Fixed-inventory evaluation loads science for the full modeled domain. |
 | `config/annual/spatial.py`, `config/annual/delivery.py` | Build the modeled parcel network and load outlet delivery ratios. Both use the same source parcel–outlet relationships, including when the modeled domain clips parcels. |
 | `config/annual/scopes.py`, `config/annual/tables.py`, `config/annual/geopackage_schema.py` | Resolve parcel, HUC and domain overrides, read input tables and check their declared schema. |

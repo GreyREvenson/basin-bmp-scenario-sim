@@ -18,6 +18,11 @@ from basin_bmp_sim.config.keys import CONFIG_PATH_KEYS, LOAD_GENERATION_PATH_KEY
 _INPUT_PATH_KEYS = tuple(key for key in CONFIG_PATH_KEYS if key != "outputs")
 
 
+def bundled_excretion_reference():
+    """Locate the manure nutrient reference CSV distributed with the framework."""
+    return files("basin_bmp_sim").joinpath("data", "afo", "manure_excretion_reference.csv")
+
+
 def _path_values(value: Any, label: str) -> Iterable[tuple[str, str]]:
     """Yield scalar/list native path references; inline mappings are not files."""
     if isinstance(value, (str, Path)):
@@ -52,7 +57,7 @@ def scientific_input_references(cfg: dict, base: Path,
         if (ci_get(cfg, "animal_operations") is not None and
                 str(ci_get(manure, "method") or "concentration_increment").lower() == "mass_based" and
                 ci_get(manure, "excretion_factors") is None):
-            reference = files("basin_bmp_sim").joinpath("data", "afo", "manure_excretion_reference.csv")
+            reference = bundled_excretion_reference()
             references.append(("bundled_afo_excretion_factors", Path(str(reference))))
     for index, path in enumerate(additional_files):
         references.append((f"additional_files[{index}]", path.resolve()))

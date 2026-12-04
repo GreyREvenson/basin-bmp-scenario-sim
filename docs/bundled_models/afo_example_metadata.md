@@ -50,14 +50,14 @@ conventions, and include methodological citations. For instance:
   (mass-based examples only). `0.05` means 5% of the specified mass, not 5 kg.
 - `afo_field_eligibility.notes`: whether a parcel is eligible for sampled
   receiving-field allocation (statistical example only).
-- `afo_hydrology.notes`: **mm/year** for precipitation and direct-feedlot
-  runoff, with `pid=NULL` identifying the domain-wide default (statistical
-  example only).
+- `afo_hydrology.notes` gives annual precipitation in **mm/year** for the
+  feedlot runoff calculation. A row with both `pid` and `huc12` unset supplies
+  the domain default in the statistical example.
 
 There are **no `input_column_guide`, `input_record_notes`, or other custom
 explanation tables**. Normal GeoPackage `gpkg_*` infrastructure tables remain
 because they are required by the file format. Explanatory columns are ignored
-by `basin_bmp_sim.science.afo.inputs`, including when loading the concentration-increment
+by `basin_bmp_sim.config.annual.afo`, including when loading the concentration-increment
 method, and do not change simulations.
 
 The methods documented in notes are primarily the

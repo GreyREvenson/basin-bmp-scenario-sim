@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from basin_bmp_sim.science.annual.state import AnnualResponseState
-from basin_bmp_sim.science.random_streams import scientific_stream, animal_rows
+from basin_bmp_sim.science.random_streams import scientific_stream
 from typing import Any, Mapping
 import numpy as np
 from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual_surface_runoff_in
 
-from .shared import _finite, _draw
+from .parameters import _finite
+from .sampling import _draw, animal_rows
 from .allocation import _select_manure_fields
 from .feedlot import _feedlot_runoff_kg, STAT_FEEDLOT_RAIN_DAYS, STAT_FEEDLOT_RAIN_CORRECTION, STAT_FEEDLOT_RUNOFF_DAY_FRACTION
 from .excretion import animal_production

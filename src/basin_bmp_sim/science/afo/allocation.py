@@ -6,7 +6,8 @@ from typing import Any, Mapping
 import numpy as np
 import pandas as pd
 
-from .shared import _draw, _finite
+from .parameters import _finite
+from .sampling import _draw
 
 
 def _select_manure_fields(ctx: Any, inputs: Mapping[str, Any], eligible_area: Mapping[str, float]) -> list[dict[str, Any]]:

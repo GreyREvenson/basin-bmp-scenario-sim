@@ -67,6 +67,7 @@ def test_low_level_science_has_no_loader_or_driver_dependency() -> None:
                                          "basin_bmp_sim.config.annual.settings")):
                         continue
                     assert not name.startswith((
+                        "basin_bmp_sim.config.annual.afo",
                         "basin_bmp_sim.config.annual.inputs",
                         "basin_bmp_sim.config.annual.tables",
                         "basin_bmp_sim.config.annual.settings",

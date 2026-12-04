@@ -9,7 +9,8 @@ from basin_bmp_sim.analysis.inventory_decisions import implementation_summary
 from basin_bmp_sim.domain.inventory import validate_inventory
 from basin_bmp_sim.science.annual import evaluator as adapter
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
-from basin_bmp_sim.science.random_streams import scientific_stream, animal_rows
+from basin_bmp_sim.science.afo.sampling import animal_rows
+from basin_bmp_sim.science.random_streams import scientific_stream
 from annual_input_fixtures import science_inputs
 from test_annual_inventory_evaluator import _inventory
 from test_phase2_scenario_generation import _case

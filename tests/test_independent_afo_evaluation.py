@@ -143,7 +143,7 @@ def test_feedlot_cannot_be_placed_on_receiving_field(tmp_path):
 def test_afo_sqlite_inputs_closed_and_read_only(tmp_path, monkeypatch):
     import sqlite3
     from test_afo_mass import _mass_package, _load
-    from basin_bmp_sim.science.afo import inputs
+    from basin_bmp_sim.config.annual import afo
 
     package = _mass_package(tmp_path)
     parcel_package = tmp_path / 'parcels.gpkg'
@@ -160,7 +160,7 @@ def test_afo_sqlite_inputs_closed_and_read_only(tmp_path, monkeypatch):
             conn.execute('CREATE TABLE forbidden (value INTEGER)')
         return conn
 
-    monkeypatch.setattr(inputs.sqlite3, 'connect', tracked)
+    monkeypatch.setattr(afo.sqlite3, 'connect', tracked)
     _load(package, mode='statistical', parcel_path=parcel_package)
     assert len(connections) == 2
     for conn in connections:

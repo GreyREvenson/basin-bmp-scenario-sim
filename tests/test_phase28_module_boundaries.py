@@ -10,7 +10,7 @@ import pandas as pd
 
 from basin_bmp_sim.science.formulations.plet_rusle.parameters import apply_plet_parameter_defaults
 from basin_bmp_sim.config.annual.settings import normalize_config, resolve_config_paths
-from basin_bmp_sim.science.afo.excretion import reference_excretion_factors
+from basin_bmp_sim.config.annual.afo import reference_excretion_factors
 from utils.create_plet_model_inputs import _sheet
 
 
@@ -20,7 +20,10 @@ def test_afo_submodules_have_single_canonical_owners() -> None:
     # These symbols must not be duplicated at a legacy import location.
     assert not hasattr(pkg, "mass_afo_realization")
     assert not hasattr(pkg, "load_afo_inputs")
-    for name in ("inputs", "shared", "allocation", "feedlot", "excretion", "manure", "recovery"):
+    assert reference_excretion_factors.__module__ == "basin_bmp_sim.config.annual.afo"
+    assert not hasattr(importlib.import_module("basin_bmp_sim.science.afo.excretion"),
+                       "reference_excretion_factors")
+    for name in ("parameters", "sampling", "allocation", "feedlot", "excretion", "manure", "recovery"):
         assert importlib.import_module(f"basin_bmp_sim.science.afo.{name}")
 
 

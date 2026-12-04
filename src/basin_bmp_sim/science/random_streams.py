@@ -19,13 +19,3 @@ def scientific_stream(ctx, process, *keys):
         yield
     finally:
         ctx.rng = previous
-
-
-def animal_rows(rows):
-    """Enumerate cohorts within each operation/species without merging their draws."""
-    counts = {}
-    for row in rows:
-        identity = (str(row["afo_id"]), str(row["species"]))
-        ordinal = counts.get(identity, 0)
-        counts[identity] = ordinal + 1
-        yield (*identity, ordinal), row

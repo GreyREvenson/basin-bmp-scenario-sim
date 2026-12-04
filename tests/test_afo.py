@@ -11,7 +11,7 @@ import pytest
 from shapely.geometry import box
 
 from basin_bmp_sim.science.annual.state import AnnualResponseState
-from basin_bmp_sim.science.afo.inputs import load_afo_inputs
+from basin_bmp_sim.config.annual.afo import load_afo_inputs
 from basin_bmp_sim.science.afo.feedlot import apply_afo_baseline, _feedlot_runoff_kg
 from basin_bmp_sim.science.bmp_response.pathway_efficiency import _get_pathway_load_rates, _apply_pathway_reduction
 from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual_surface_runoff_in
@@ -154,6 +154,22 @@ def test_old_absolute_manured_table_is_not_accepted(tmp_path):
         )
     with pytest.raises(ValueError, match="afo_manure_concentration_increments"):
         load_afo_inputs(package, _parcels(), ["TN", "TP"])
+
+
+@pytest.mark.filterwarnings(r"error:Setting a value on a DataFrame via \.at")
+def test_sampled_selection_defaults_when_optional_column_is_absent(tmp_path):
+    package = _package(tmp_path / "afo.gpkg")
+    with sqlite3.connect(package) as conn:
+        explicit = pd.read_sql_query("SELECT * FROM afo_operations", conn).drop(columns="selection")
+        sampled = explicit.assign(afo_id="A2", pid=2, allocation="sampled")
+        pd.concat([sampled, explicit]).to_sql("afo_operations", conn, if_exists="replace", index=False)
+        animals = pd.read_sql_query("SELECT * FROM afo_animals", conn)
+        animals.assign(afo_id="A2").to_sql("afo_animals", conn, if_exists="append", index=False)
+
+    prepared = load_afo_inputs(package, _parcels(), ["TN", "TP"])
+    sampled_op, explicit_op = prepared["operations"]
+    assert sampled_op["selection"] == "nearest"
+    assert pd.isna(explicit_op.get("selection"))
 
 
 def test_sampled_nearest_and_random_assignment(tmp_path):

@@ -10,7 +10,7 @@ from test_afo_mass import _mass_package, _load
 from test_afo_input_cost_validation import _alter
 from test_input_distribution_standardization import Ctx
 from basin_bmp_sim.science.annual.state import AnnualResponseState
-from basin_bmp_sim.science.afo.inputs import load_afo_inputs
+from basin_bmp_sim.config.annual.afo import load_afo_inputs
 from basin_bmp_sim.science.afo.feedlot import apply_afo_baseline
 from basin_bmp_sim.science.afo.manure import mass_afo_realization
 from basin_bmp_sim.science.afo.recovery import apply_afo_feedlot_manure_effect
@@ -110,12 +110,13 @@ def _run(root, mode, monkeypatch):
 
 def _forbid_reparsing(monkeypatch):
     """A prepared realization must not consult raw input statistics again."""
-    from basin_bmp_sim.science.afo import shared, excretion, inputs
+    from basin_bmp_sim.config.annual import afo
+    from basin_bmp_sim.science.afo import excretion, sampling
 
     def forbidden(*args, **kwargs):
         pytest.fail("Raw AFO input statistics were parsed or validated during a realization")
 
-    for module in (shared, excretion, inputs):
+    for module in (sampling, excretion, afo):
         for name in ("stats_from_row", "validate_named_parameter_stats"):
             monkeypatch.setattr(module, name, forbidden, raising=False)
 
@@ -133,7 +134,7 @@ def test_stochastic_afo_realization_matches_phase33(tmp_path, mode, monkeypatch)
 
 
 def test_prepared_named_parameters_preserve_fixed_and_distribution_forms():
-    from basin_bmp_sim.science.afo.inputs import _prepare_named
+    from basin_bmp_sim.config.annual.afo import _prepare_named
     raw = {"count": " ", "count_mean": 10, "count_std": 2, "other": "keep"}
     record = dict(raw)
     _prepare_named(record, raw, "count", "animals", required=True, low=0.)
@@ -149,7 +150,7 @@ def test_prepared_named_parameters_preserve_fixed_and_distribution_forms():
 
 
 def test_prepared_draw_keeps_runtime_physical_checks():
-    from basin_bmp_sim.science.afo.shared import _draw
+    from basin_bmp_sim.science.afo.sampling import _draw
     ctx = Ctx(seed=6)
     with pytest.raises(ValueError, match="n_fields"):
         _draw(ctx, {"n_fields": 3.}, "n_fields", minimum=1., maximum=2.)

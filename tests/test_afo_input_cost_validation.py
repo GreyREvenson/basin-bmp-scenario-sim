@@ -10,7 +10,7 @@ import pytest
 
 from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.bmp_generation.costs import feedlot_bmp_cost_quantities
-from basin_bmp_sim.science.afo.inputs import load_afo_inputs
+from basin_bmp_sim.config.annual.afo import load_afo_inputs
 from basin_bmp_sim.science.afo.excretion import animal_production
 from basin_bmp_sim.bmp_generation.costs import _estimate_costs_for_probabilities
 from basin_bmp_sim.bmp_generation.costs import _get_bmp_cost

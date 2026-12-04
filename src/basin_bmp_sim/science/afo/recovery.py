@@ -6,7 +6,8 @@ from basin_bmp_sim.science.annual.state import AnnualResponseState
 from typing import Any
 import numpy as np
 
-from .shared import _draw, _finite
+from .parameters import _finite
+from .sampling import _draw
 
 
 def apply_afo_feedlot_manure_effect(
