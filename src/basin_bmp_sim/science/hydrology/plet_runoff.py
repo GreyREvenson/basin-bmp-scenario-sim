@@ -89,43 +89,6 @@ def plet_avg_rain_runoff_depth_in(
     return _plet_event_runoff_depth_in(avg_rain_in, runoff_days, cn, ia_ratio)
 
 
-def _plet_corrected_annual_precip_in(parameters: Mapping[str, Any]) -> float:
-    """Return precipitation represented by runoff-producing events.
-
-    When ``avg_rain_in`` is supplied it is authoritative and the corrected
-    annual precipitation is reconstructed as AVG_RAIN times corrected rain
-    days. Otherwise the original annual-rainfall/correction-factor form is
-    used.
-    """
-    if parameters.get("avg_rain_in") is not None:
-        rain_days = validate_parameter_value("rain_days", parameters["rain_days"])
-        runoff_day_fraction = validate_parameter_value(
-            "runoff_day_fraction", parameters["runoff_day_fraction"]
-        )
-        runoff_days = rain_days * runoff_day_fraction
-        avg_rain = validate_parameter_value("avg_rain_in", parameters["avg_rain_in"])
-        return float(avg_rain * runoff_days)
-
-    missing = [
-        name
-        for name in ("annual_precip_in", "rain_correction_fraction")
-        if parameters.get(name) is None
-    ]
-    if missing:
-        raise ValueError(
-            "PLET precipitation inputs must provide avg_rain_in (PLET AVG_RAIN) "
-            "or both annual_precip_in and rain_correction_fraction; "
-            f"missing {missing}"
-        )
-    annual_precip = validate_parameter_value(
-        "annual_precip_in", parameters["annual_precip_in"]
-    )
-    rain_correction_fraction = validate_parameter_value(
-        "rain_correction_fraction", parameters["rain_correction_fraction"]
-    )
-    return float(annual_precip * rain_correction_fraction)
-
-
 def plet_annual_surface_runoff_in(
     parameters: Mapping[str, Any],
 ) -> Tuple[float, float, float, float]:
@@ -175,4 +138,3 @@ def plet_annual_surface_runoff_in(
     )
     annual_total_runoff = annual_storm_runoff * runoff_multiplier
     return event_rainfall, event_runoff, annual_storm_runoff, annual_total_runoff
-

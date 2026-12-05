@@ -29,6 +29,8 @@ def test_source_tree_has_single_package_and_no_legacy_alias_files():
         "domain/constants.py", "config/schema.py", "science/afo/inputs.py", "science/afo/shared.py",
         "science/afo/allocation.py", "science/afo/manure.py", "science/afo/recovery.py",
         "science/accounting/afo_accounting.py",
+        "science/process_method_registry.py", "science/hydrology/runoff_plet_curve_number.py",
+        "science/hydrology/infiltration_plet_balance.py", "science/sediment/soil_loss_rusle.py",
     ):
         assert not (package / relative).exists(), relative
     # Internal package migrations must not leave competing Python owners.
@@ -50,6 +52,10 @@ def test_internal_python_imports_use_canonical_package_name():
         "basin_bmp_sim.science.afo.shared", "basin_bmp_sim.science.afo.allocation",
         "basin_bmp_sim.science.afo.manure", "basin_bmp_sim.science.afo.recovery",
         "basin_bmp_sim.science.accounting.afo_accounting",
+        "basin_bmp_sim.science.process_method_registry",
+        "basin_bmp_sim.science.hydrology.runoff_plet_curve_number",
+        "basin_bmp_sim.science.hydrology.infiltration_plet_balance",
+        "basin_bmp_sim.science.sediment.soil_loss_rusle",
         "basin_bmp_sim.science.formulations.formulation_registry",
         "basin_bmp_sim.science.formulations.formulation_builder",
         "basin_bmp_sim.reporting", "basin_bmp_sim.certification",

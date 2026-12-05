@@ -1,16 +1,15 @@
 """Approved process implementations used by annual watershed formulations.
 
-This is a *runtime* registry: each identifier resolves to the actual scientific
-callable executed by the PLET/RUSLE formulation. It does not authorize mixing
-algorithms; allowed combinations remain defined in the formulation registry.
+Each identifier resolves to a scientific callable. The formulation registry
+declares which combinations an annual model can use.
 """
 from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Mapping
 
-from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual_surface_runoff_in
-from basin_bmp_sim.science.hydrology.infiltration_plet_balance import plet_annual_infiltration_in
-from basin_bmp_sim.science.sediment.soil_loss_rusle import rusle_sediment_load_rate_kg_ha_yr
+from basin_bmp_sim.science.hydrology.plet_runoff import plet_annual_surface_runoff_in
+from basin_bmp_sim.science.hydrology.plet_infiltration import plet_annual_infiltration_in
+from basin_bmp_sim.science.sediment.rusle_delivery import rusle_sediment_load_rate_kg_ha_yr
 from basin_bmp_sim.science.formulations.plet_rusle.pathway_loads import calculate_plet_pathway_load_rates
 
 
@@ -74,15 +73,28 @@ class PletProcessMethods:
     nutrients: Callable
 
 
-def resolve_plet_process_methods(methods: Mapping[str, str]) -> PletProcessMethods:
-    """Resolve and validate every required PLET/RUSLE process algorithm."""
-    required = {"runoff", "infiltration", "sediment", "nutrients"}
-    if set(methods) != required:
+_PLET_PROCESSES = ("runoff", "infiltration", "sediment", "nutrients")
+
+
+def validate_plet_process_set(methods: Mapping[str, object]) -> None:
+    """Require one entry for each process used by the PLET/RUSLE equations."""
+    if set(methods) != set(_PLET_PROCESSES):
         raise ValueError(
             "PLET/RUSLE formulation process set must contain exactly "
-            f"{sorted(required)}; got {sorted(methods)}"
+            f"{sorted(_PLET_PROCESSES)}; got {sorted(methods)}"
         )
-    return PletProcessMethods(**{
-        name: resolve_process_method(name, methods[name]).compute
-        for name in ("runoff", "infiltration", "sediment", "nutrients")
-    })
+
+
+def resolve_process_kernels(methods: Mapping[str, str]) -> dict[str, Callable]:
+    """Bind each configured process to its registered scientific function."""
+    return {
+        process: resolve_process_method(process, identifier).compute
+        for process, identifier in methods.items()
+    }
+
+
+def resolve_plet_process_methods(methods: Mapping[str, str]) -> PletProcessMethods:
+    """Resolve a complete PLET/RUSLE process selection."""
+    validate_plet_process_set(methods)
+    ordered = {name: methods[name] for name in _PLET_PROCESSES}
+    return PletProcessMethods(**resolve_process_kernels(ordered))

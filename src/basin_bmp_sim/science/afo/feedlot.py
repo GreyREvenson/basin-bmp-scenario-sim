@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Mapping, Sequence
 
 from basin_bmp_sim.common.units import INCH_OVER_HA_TO_LITERS
-from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual_surface_runoff_in
+from basin_bmp_sim.science.hydrology.plet_runoff import plet_annual_surface_runoff_in
 
 from .parameters import (
     AFO_FEEDLOT_CURVE_NUMBERS as _FEEDLOT_CN,

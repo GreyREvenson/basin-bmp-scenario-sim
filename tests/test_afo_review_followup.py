@@ -9,7 +9,7 @@ from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.science.afo.feedlot import STAT_FEEDLOT_RAIN_DAYS, STAT_FEEDLOT_RAIN_CORRECTION, STAT_FEEDLOT_RUNOFF_DAY_FRACTION, _feedlot_runoff_kg
 from basin_bmp_sim.config.annual.afo import load_afo_inputs
 from basin_bmp_sim.science.afo.mass_balance import initialize_mass_balance
-from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual_surface_runoff_in
+from basin_bmp_sim.science.hydrology.plet_runoff import plet_annual_surface_runoff_in
 from test_afo import _ctx, _package, _parcels
 from test_afo_mass import _mass_package, _load
 

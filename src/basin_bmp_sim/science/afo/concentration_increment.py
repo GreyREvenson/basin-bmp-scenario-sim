@@ -8,7 +8,7 @@ import numpy as np
 
 from basin_bmp_sim.common.units import INCH_OVER_HA_TO_LITERS
 from basin_bmp_sim.science.annual.state import AnnualResponseState
-from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual_surface_runoff_in
+from basin_bmp_sim.science.hydrology.plet_runoff import plet_annual_surface_runoff_in
 from basin_bmp_sim.science.random_streams import scientific_stream
 
 from .feedlot import _feedlot_runoff_kg

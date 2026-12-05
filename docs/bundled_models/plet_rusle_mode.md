@@ -223,9 +223,10 @@ implementation, not calibrated behavior for a given basin. The later
 parcel-to-outlet delivery coefficients are separate from the sediment-generation
 SDR.
 
-The runoff and infiltration equations live in `science/hydrology/` and the
-RUSLE sediment equation in `science/sediment/`. The PLET/RUSLE formulation
-combines their results in `science/formulations/plet_rusle/pathway_loads.py`.
+The `plet_curve_number` method computes runoff in `science/hydrology/plet_runoff.py`.
+The `plet_balance` method computes infiltration in `science/hydrology/plet_infiltration.py`.
+The `rusle` method applies the sediment delivery ratio in `science/sediment/rusle_delivery.py`.
+The PLET/RUSLE formulation combines their results in `science/formulations/plet_rusle/pathway_loads.py`.
 Its `diagnostics.py` uses the same resolved runoff, infiltration and sediment
 methods to report the initial and final values for each parcel.
 

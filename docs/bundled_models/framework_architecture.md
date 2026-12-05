@@ -48,10 +48,13 @@ All paths below are relative to `src/basin_bmp_sim/`.
 | `science/annual/state.py` | Current pathway loads and the AFO source components, recovery records and hydrology draws for one realization. |
 | `science/annual/realization.py` | `AnnualModelRealization`: baseline, sequential response, AFO changes, mass accounting and delivery. |
 | `science/annual/evaluator.py` | Interpret a fixed physical inventory for annual science and extract declared metrics/attribution. |
-| `science/formulations/` | Supported formulation registry, method-plan builder and statistical baseline. |
+| `science/formulations/registry.py`, `methods.py` and `builder.py` | The registry declares which process and BMP response IDs each formulation supports. The builder binds those IDs to callables for the annual realization. Process implementations are registered in `methods.py` and BMP responses in `science/bmp_response/registry.py`. |
+| `science/formulations/statistical.py` | Sample statistical pathway loads for the annual baseline. |
 | `science/formulations/plet_rusle/` | Parcel parameters and sampling, PLET/RUSLE state and baseline, surface/subsurface load assembly and parcel diagnostics. |
 | `science/bmp_response/` | Sample efficiencies and failures, dispatch the in-field, grassed-waterway and wetland methods, and apply their effects to current pathway loads. |
-| `science/hydrology/`, `science/sediment/`, `science/afo/`, `science/routing/`, `science/accounting/` | Hydrologic processes, sediment loss, animal feeding operations, outlet delivery and mass accounting. |
+| `science/hydrology/plet_runoff.py`, `science/hydrology/plet_infiltration.py` | Compute surface runoff and infiltration in inches for the PLET/RUSLE formulation. |
+| `science/sediment/rusle_delivery.py` | Convert RUSLE soil loss to delivered sediment in kg/ha/year using the parcel sediment delivery ratio and configured multipliers. |
+| `science/afo/`, `science/routing/`, `science/accounting/` | Animal feeding operations, outlet delivery and mass accounting. |
 | `bmp_generation/` | Reusable physical selection, eligibility, design and cost algorithms. |
 | `bmp_generation/annual_inputs.py` | Prepare eligible hosts, ordered practice weights and native cost inputs in `PreparedPlacementInputs`. |
 | `execution/annual/context.py` | Detached native placement/configuration data, excluding scientific load arrays. |

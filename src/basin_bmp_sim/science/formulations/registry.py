@@ -35,12 +35,8 @@ FORMULATIONS: dict[str, Formulation] = {
 }
 
 
-def validate_formulation_selection(cfg: Mapping[str, Any]) -> Formulation:
-    """Fail fast for incompatible/unsupported model methods in YAML.
-
-    Absence of an explicit formulation preserves the existing load_generation
-    behavior for backwards compatibility.
-    """
+def select_formulation(cfg: Mapping[str, Any]) -> Formulation:
+    """Choose the registered definition compatible with the configuration."""
     simulation = cfg.get("simulation") or {}
     if not isinstance(simulation, dict):
         raise ValueError("simulation must be a mapping")
@@ -77,8 +73,12 @@ def validate_formulation_selection(cfg: Mapping[str, Any]) -> Formulation:
                 f"Unapproved BMP response method {method!r} for {kind!r} "
                 f"in formulation {requested!r}; currently approved: {approved!r}"
             )
-    # Reject approved-looking method identifiers that have no registered
-    # executable implementation, before any Monte Carlo realizations begin.
+    return form
+
+
+def validate_formulation_selection(cfg: Mapping[str, Any]) -> Formulation:
+    """Check configuration and verify every selected implementation before a run."""
+    form = select_formulation(cfg)
     from basin_bmp_sim.science.formulations.builder import validate_registered_formulation
     validate_registered_formulation(form)
     return form

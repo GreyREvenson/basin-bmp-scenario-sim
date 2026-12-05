@@ -8,13 +8,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
 
-from basin_bmp_sim.science.formulations.registry import Formulation, validate_formulation_selection
+from basin_bmp_sim.science.formulations.registry import Formulation, select_formulation
 from basin_bmp_sim.science.bmp_response.registry import (
     BMPResponseMethod, resolve_response_method,
 )
 from basin_bmp_sim.domain.practices import design_family
-from basin_bmp_sim.science.process_method_registry import (
-    PletProcessMethods, resolve_process_method, resolve_plet_process_methods,
+from basin_bmp_sim.science.formulations.methods import (
+    PletProcessMethods, resolve_process_kernels, validate_plet_process_set,
 )
 
 
@@ -33,19 +33,28 @@ class ScientificMethodPlan:
         return self.responses[family]
 
 
-def validate_registered_formulation(formulation: Formulation) -> None:
-    """Ensure approved methods have concrete, compatible implementations."""
-    for process, identifier in formulation.process_methods.items():
-        resolve_process_method(process, identifier)
-    for family, identifier in formulation.bmp_response_methods.items():
-        resolve_response_method(family, identifier)
-    if formulation.baseline_mode == "plet_rusle":
-        resolve_plet_process_methods(formulation.process_methods)
-    elif formulation.baseline_mode == "statistical":
-        if dict(formulation.process_methods) != {"baseline_loads": "statistical_pathway_loads"}:
+def _resolve_registered_methods(
+    form: Formulation,
+) -> tuple[dict[str, Callable], dict[str, BMPResponseMethod]]:
+    """Bind the registered implementations and verify the baseline's process set."""
+    kernels = resolve_process_kernels(form.process_methods)
+    responses = {
+        family: resolve_response_method(family, identifier)
+        for family, identifier in form.bmp_response_methods.items()
+    }
+    if form.baseline_mode == "plet_rusle":
+        validate_plet_process_set(kernels)
+    elif form.baseline_mode == "statistical":
+        if dict(form.process_methods) != {"baseline_loads": "statistical_pathway_loads"}:
             raise ValueError("Statistical formulation requires statistical pathway baseline method")
     else:
-        raise ValueError(f"Unsupported formulation baseline mode {formulation.baseline_mode!r}")
+        raise ValueError(f"Unsupported formulation baseline mode {form.baseline_mode!r}")
+    return kernels, responses
+
+
+def validate_registered_formulation(formulation: Formulation) -> None:
+    """Ensure approved methods have concrete, compatible implementations."""
+    _resolve_registered_methods(formulation)
 
 
 def build_method_plan(cfg: Mapping[str, Any], mode: str) -> ScientificMethodPlan:
@@ -61,15 +70,15 @@ def build_method_plan(cfg: Mapping[str, Any], mode: str) -> ScientificMethodPlan
     loading = dict(selection_cfg.get("load_generation") or {})
     loading.setdefault("mode", mode)
     selection_cfg["load_generation"] = loading
-    form = validate_formulation_selection(selection_cfg)
+    form = select_formulation(selection_cfg)
+    kernels, responses = _resolve_registered_methods(form)
     if form.baseline_mode != mode:
         raise ValueError(
             f"Formulation {form.identifier!r} does not match worker baseline mode {mode!r}"
         )
-    # Selection already validates the approved formulation.
     if mode == "plet_rusle":
         from basin_bmp_sim.science.formulations.plet_rusle.baseline import initialize_plet_rusle_baseline
-        methods = resolve_plet_process_methods(form.process_methods)
+        methods = PletProcessMethods(**kernels)
 
         def initialize(ctx, logger, *, response_state):
             return initialize_plet_rusle_baseline(
@@ -77,10 +86,5 @@ def build_method_plan(cfg: Mapping[str, Any], mode: str) -> ScientificMethodPlan
             )
     else:
         methods = None
-        initialize = resolve_process_method(
-            "baseline_loads", "statistical_pathway_loads"
-        ).compute
-    return ScientificMethodPlan(form, initialize, methods, {
-        family: resolve_response_method(family, identifier)
-        for family, identifier in form.bmp_response_methods.items()
-    })
+        initialize = kernels["baseline_loads"]
+    return ScientificMethodPlan(form, initialize, methods, responses)

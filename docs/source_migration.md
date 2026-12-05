@@ -92,6 +92,21 @@ use the following modules. Paths in the first column are relative to
 | `nutrients.surface_load_plet_emc` | `diagnostics` | `calculate_load_diagnostics`. |
 | `diagnostics.load_parameter_records` | `diagnostics` | `model_parameter_records` is now `build_parameter_diagnostics`. |
 
+For scripts that call a process directly, use the module paths below. Both
+columns are relative to `basin_bmp_sim.science`.
+
+| Previous module | Current module | What to import |
+|---|---|---|
+| `process_method_registry` | `formulations.methods` | `resolve_process_method`, `resolve_plet_process_methods`, `ProcessImplementation` and `PletProcessMethods` |
+| `hydrology.runoff_plet_curve_number` | `hydrology.plet_runoff` | `plet_annual_surface_runoff_in` and the two public runoff-depth helpers |
+| `hydrology.infiltration_plet_balance` | `hydrology.plet_infiltration` | `plet_annual_infiltration_in` |
+| `sediment.soil_loss_rusle` | `sediment.rusle_delivery` | `rusle_sediment_load_rate_kg_ha_yr` |
+
+Existing YAML files keep the formulation IDs `plet_rusle_annual_v1` and
+`statistical_annual_v1`. The corresponding process IDs also retain their
+spellings: `plet_curve_number`, `plet_balance`, `rusle`, `plet_emc` and
+`statistical_pathway_loads`.
+
 ## Imports from the former constants module
 
 For scripts that imported `basin_bmp_sim.domain.constants`, select the module

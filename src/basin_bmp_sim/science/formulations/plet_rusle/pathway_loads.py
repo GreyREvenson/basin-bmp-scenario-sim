@@ -15,9 +15,9 @@ from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
     apply_plet_parameter_defaults,
 )
 from basin_bmp_sim.science.annual.parameters import validate_parameter_value
-from basin_bmp_sim.science.hydrology.infiltration_plet_balance import plet_annual_infiltration_in
-from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual_surface_runoff_in
-from basin_bmp_sim.science.sediment.soil_loss_rusle import rusle_sediment_load_rate_kg_ha_yr
+from basin_bmp_sim.science.hydrology.plet_infiltration import plet_annual_infiltration_in
+from basin_bmp_sim.science.hydrology.plet_runoff import plet_annual_surface_runoff_in
+from basin_bmp_sim.science.sediment.rusle_delivery import rusle_sediment_load_rate_kg_ha_yr
 
 
 def calculate_plet_pathway_load_rates(

@@ -10,7 +10,7 @@ from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.science.bmp_response.infield import _simulate_infield
 from basin_bmp_sim.science.bmp_response.records import OUTPUT_REMOVED, OUTPUT_TREATED
 from basin_bmp_sim.common.units import INCH_OVER_HA_TO_LITERS
-from basin_bmp_sim.science.hydrology.infiltration_plet_balance import plet_annual_infiltration_in
+from basin_bmp_sim.science.hydrology.plet_infiltration import plet_annual_infiltration_in
 
 
 def _plet_parameters() -> dict[str, float]:

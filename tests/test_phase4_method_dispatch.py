@@ -1,6 +1,7 @@
 """Phase 4: approved formulation methods are genuinely used at runtime."""
 from __future__ import annotations
 
+from collections import Counter, UserDict
 from dataclasses import replace
 import logging
 
@@ -13,7 +14,7 @@ from basin_bmp_sim.science.formulations.builder import (
     build_method_plan, validate_registered_formulation,
 )
 from basin_bmp_sim.science.formulations.registry import FORMULATIONS, validate_formulation_selection
-from basin_bmp_sim.science.process_method_registry import (
+from basin_bmp_sim.science.formulations.methods import (
     PROCESS_IMPLEMENTATIONS, ProcessImplementation,
     resolve_process_method, resolve_plet_process_methods,
 )
@@ -47,6 +48,29 @@ def test_approved_formulations_bind_existing_kernels():
         assert (method.family, method.identifier) == (family, "plet_pathway_efficiency")
         assert plet.bmp_response(cps) is method
         assert statistical.bmp_response(cps) is method
+
+
+@pytest.mark.parametrize("identifier", ["plet_rusle_annual_v1", "statistical_annual_v1"])
+def test_plan_reads_each_selected_implementation_once(identifier, monkeypatch):
+    formulation = FORMULATIONS[identifier]
+    reads = Counter()
+
+    class ObservedMethods(UserDict):
+        def __init__(self, family, methods):
+            super().__init__(methods)
+            self.family = family
+
+        def __getitem__(self, method):
+            reads[(self.family, method)] += 1
+            return super().__getitem__(method)
+
+    for registry in (PROCESS_IMPLEMENTATIONS, RESPONSE_IMPLEMENTATIONS):
+        for family, methods in registry.items():
+            monkeypatch.setitem(registry, family, ObservedMethods(family, methods))
+
+    build_method_plan({}, formulation.baseline_mode)
+    expected = {**formulation.process_methods, **formulation.bmp_response_methods}
+    assert reads == {entry: 1 for entry in expected.items()}
 
 
 def test_runoff_and_nutrient_registry_dispatch_actually_executed(tmp_path, monkeypatch):
@@ -141,6 +165,21 @@ def test_incomplete_or_unregistered_formulations_rejected_preflight(monkeypatch)
     monkeypatch.setitem(FORMULATIONS, original.identifier, unregistered)
     with pytest.raises(ValueError, match="Unregistered scientific process method"):
         validate_formulation_selection({"load_generation": {"mode": "plet_rusle"}})
+
+
+def test_selection_rejects_an_approved_bmp_with_no_implementation(monkeypatch):
+    monkeypatch.delitem(RESPONSE_IMPLEMENTATIONS["wetland"], "plet_pathway_efficiency")
+    with pytest.raises(ValueError, match="Unregistered BMP response method wetland"):
+        validate_formulation_selection({})
+
+
+def test_direct_plet_resolution_reports_runoff_first_when_multiple_ids_are_invalid():
+    methods = {
+        "nutrients": "unknown_nutrient", "sediment": "rusle",
+        "infiltration": "plet_balance", "runoff": "unknown_runoff",
+    }
+    with pytest.raises(ValueError, match="runoff='unknown_runoff'"):
+        resolve_plet_process_methods(methods)
 
 
 def test_explicit_incompatible_model_and_unknown_methods_fail():

@@ -15,7 +15,7 @@ from basin_bmp_sim.config.annual.afo import load_afo_inputs
 from basin_bmp_sim.science.afo.concentration_increment import initialize_concentration_increment_baseline
 from basin_bmp_sim.science.afo.feedlot import _feedlot_runoff_kg
 from basin_bmp_sim.science.bmp_response.pathway_efficiency import _get_pathway_load_rates, _apply_pathway_reduction
-from basin_bmp_sim.science.hydrology.runoff_plet_curve_number import plet_annual_surface_runoff_in
+from basin_bmp_sim.science.hydrology.plet_runoff import plet_annual_surface_runoff_in
 
 
 def _parcels():
