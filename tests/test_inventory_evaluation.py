@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import yaml
 
-from basin_bmp_sim.analysis.inventory_summary import summarize_evaluations
+from basin_bmp_sim.analysis.evaluation_summaries import summarize_evaluations
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.contracts.evaluation import parse_metrics

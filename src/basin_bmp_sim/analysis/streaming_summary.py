@@ -14,7 +14,7 @@ import numpy as np
 
 from basin_bmp_sim.common.validation import finite
 from basin_bmp_sim.analysis.objectives import metric_value, signed_benefit, target_attained
-from basin_bmp_sim.analysis.inventory_summary import distribution
+from basin_bmp_sim.analysis.evaluation_summaries import distribution
 
 
 def _add(moment, value):

@@ -1,7 +1,7 @@
 """Model-independent implementation frequencies and decision statistics."""
 from collections import Counter, defaultdict
 
-from basin_bmp_sim.analysis.inventory_summary import statistics, summarize_inventory_attributes
+from basin_bmp_sim.analysis.evaluation_summaries import statistics, summarize_inventory_attributes
 from basin_bmp_sim.analysis.objectives import metric_value, signed_benefit, target_attained
 from basin_bmp_sim.common.validation import finite
 from basin_bmp_sim.domain.inventory import validate_inventory

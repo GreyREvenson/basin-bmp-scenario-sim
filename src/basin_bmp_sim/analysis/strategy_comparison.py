@@ -2,9 +2,9 @@
 from collections import defaultdict
 from dataclasses import asdict
 
-from basin_bmp_sim.analysis.inventory_decisions import decision_summary, implementation_summary
-from basin_bmp_sim.analysis.inventory_summary import distribution, statistics, summarize_metric_values
-from basin_bmp_sim.analysis.objectives import metric_value, signed_benefit
+from basin_bmp_sim.analysis.decision_support import decision_summary, implementation_summary
+from basin_bmp_sim.analysis.evaluation_summaries import distribution, summarize_metric_values
+from basin_bmp_sim.analysis.objectives import signed_benefit
 from basin_bmp_sim.analysis.pareto import pareto_flags
 from basin_bmp_sim.common.validation import finite
 
@@ -71,7 +71,8 @@ def retained_evaluation_fields(evaluation_dir, manifest_sha256, inventories, str
             for parameter_set in sorted(by_parameter_set)
         }
     row['objective_means'] = [
-        statistics([metric_value(result, spec) for result in results])['mean'] for spec in objectives
+        row['metrics'][spec['metric']][spec['location']][spec['quantity']]['mean']
+        for spec in objectives
     ]
     return row
 

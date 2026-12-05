@@ -10,7 +10,7 @@ import sys
 
 import yaml
 
-from basin_bmp_sim.analysis import streaming_summary, trajectories
+from basin_bmp_sim.analysis import attributed_trajectories, streaming_summary
 from basin_bmp_sim.analysis.objectives import validate_objective
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy, SEED_POLICY
 from basin_bmp_sim.common.io import decode_yaml
@@ -127,7 +127,7 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
             state, resolved, metrics, targets, budget, spatial, experiment, effectiveness,
         )
         if trajectory_config is not None:
-            summary['trajectories'] = trajectories.report(state['trajectories'], trajectory_config, targets)
+            summary['trajectories'] = attributed_trajectories.report(state['trajectories'], trajectory_config, targets)
         return summary
 
     with open_stream_store(out, identity, copies, streaming_summary.new_state(), resume=resume) as store:
@@ -150,7 +150,7 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
                             )
                             if trajectory_config is not None:
                                 for row in rows:
-                                    trajectories.update(
+                                    attributed_trajectories.update(
                                         batch.state.setdefault('trajectories', {}),
                                         trajectory_config, inventory, row, targets,
                                     )

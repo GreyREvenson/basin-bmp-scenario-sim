@@ -40,6 +40,11 @@ def test_removed_monoliths_have_no_compatibility_stubs() -> None:
 
     # Validate canonical imports rather than relying on old re-export modules.
     names = (
+        "analysis.attributed_response_grids",
+        "analysis.attributed_trajectories",
+        "analysis.decision_support",
+        "analysis.evaluation_summaries",
+        "analysis.experiment_analysis",
         "domain.parameter_validation",
         "domain.statistics_validation",
         "config.annual.settings",

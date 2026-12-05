@@ -12,9 +12,9 @@ import yaml
 
 from basin_bmp_sim.config.evaluation import parse_evaluation
 from basin_bmp_sim.common.provenance import snapshot_assets
-from basin_bmp_sim.analysis import trajectories
-from basin_bmp_sim.analysis.inventory_summary import summarize_evaluations
-from basin_bmp_sim.analysis.uncertainty_experiment import summarize_experiment, summarize_targets
+from basin_bmp_sim.analysis import attributed_trajectories
+from basin_bmp_sim.analysis.evaluation_summaries import summarize_evaluations
+from basin_bmp_sim.analysis.experiment_analysis import summarize_experiment, summarize_targets
 from basin_bmp_sim.common.random_streams import EXPERIMENT_SEED_POLICY
 from basin_bmp_sim.execution.experiments import draw_parameter_set
 from basin_bmp_sim.common.random_streams import experiment_evaluation_seed
@@ -132,7 +132,7 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
                         result = evaluate_inventory(inventory, evaluator, metrics, seed,
                                                     attributed_impacts=trajectory_config is not None)
                         path = out / f"evaluation_{i}.json"
-                    trajectories.update(trajectory_state, trajectory_config, inventory, result, targets)
+                    attributed_trajectories.update(trajectory_state, trajectory_config, inventory, result, targets)
                     result["inventory_sha256"] = hashes[filename]
                     write_json(path, result)
                     result_hashes[path.name] = _file_content_sha256(path)
@@ -144,7 +144,7 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
         if targets:
             summary["targets"] = summarize_targets(results, targets)
     if trajectory_config is not None:
-        summary["trajectories"] = trajectories.report(trajectory_state, trajectory_config, targets)
+        summary["trajectories"] = attributed_trajectories.report(trajectory_state, trajectory_config, targets)
     summary["metrics_schema"] = manifest["metrics"]
     write_json(out / "summary.json", summary)
     summary_hash = _file_content_sha256(out / "summary.json")

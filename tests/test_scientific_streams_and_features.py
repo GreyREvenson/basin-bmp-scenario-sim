@@ -5,7 +5,7 @@ import logging
 import numpy as np
 import pytest
 
-from basin_bmp_sim.analysis.inventory_decisions import implementation_summary
+from basin_bmp_sim.analysis.decision_support import implementation_summary
 from basin_bmp_sim.domain.inventory import validate_inventory
 from basin_bmp_sim.science.annual import evaluator as adapter
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import yaml
 
-from basin_bmp_sim.analysis import trajectories
+from basin_bmp_sim.analysis import attributed_trajectories
 from basin_bmp_sim.execution import stream_inventory as runner
 from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
@@ -97,12 +97,12 @@ def test_trajectory_signed_and_unknown_cost():
     t = [{'name':'target','metric':'m','location':'L','quantity':'scenario','operator':'<=','threshold':92.}]
     cfg = {'budgets_usd':[0.,10.,30.], 'sample_size':1}
     state = {}
-    trajectories.update(state,cfg,inv,row,t)
-    assert trajectories.trajectory(inv,row)['changes']['m']['L'] == [0.,-10.,-5.]
-    assert [r['attained'] for r in trajectories.report(state,cfg,t)['budget_attainment']['target']] == [0,1,0]
+    attributed_trajectories.update(state,cfg,inv,row,t)
+    assert attributed_trajectories.trajectory(inv,row)['changes']['m']['L'] == [0.,-10.,-5.]
+    assert [r['attained'] for r in attributed_trajectories.report(state,cfg,t)['budget_attainment']['target']] == [0,1,0]
     inv['placements'][1]['cost_usd'] = None
-    trajectories.update(state,cfg,inv,{**row,'realization_id':2},t)
-    result = trajectories.report(state,cfg,t)
+    attributed_trajectories.update(state,cfg,inv,{**row,'realization_id':2},t)
+    result = attributed_trajectories.report(state,cfg,t)
     assert len(result['sample']) == 1
     assert all(r['unknown'] == 1 for r in result['budget_attainment']['target'])
 
@@ -143,24 +143,24 @@ def test_summary_only_and_decoupled_reporting(tmp_path):
 def test_normalized_response_grid_counts_and_missing_values():
     metrics = (MetricSpec('m', 'kg/yr', 'outlet', ('L',), 'annual', True),)
     targets = [{'name':'goal','metric':'m','location':'L','quantity':'change','operator':'<=','threshold':-10.}]
-    cfg = trajectories.parse_trajectory({'budgets_usd':[0,10,30], 'sample_size':0, 'envelope_sample_size':10,
+    cfg = attributed_trajectories.parse_trajectory({'budgets_usd':[0,10,30], 'sample_size':0, 'envelope_sample_size':10,
         'response_grids':[{'metric':'m','location':'L','direction':'decrease','bmp_counts':[0,1,2,3],
                            'thresholds_percent':[0,5,10], 'target':'goal'}]}, metrics, targets)
     inv = {'placements':[{'cost_usd':10.}, {'cost_usd':20.}]}
     row = {'realization_id':1,'values':{'m':{'L':{'baseline':100.,'scenario':95.,'change':-5.}}},
            'bmp_impacts':[{'changes':{'m':{'L':-10.}}},{'changes':{'m':{'L':5.}}}]}
     state = {}
-    trajectories.update(state,cfg,inv,row,targets)
+    attributed_trajectories.update(state,cfg,inv,row,targets)
     # Zero baseline makes relative change undefined; the absolute response is still valid.
     zero = copy.deepcopy(row)
     zero['realization_id'] = 2
     zero['values']['m']['L'].update(baseline=0., scenario=-5.)
-    trajectories.update(state,cfg,inv,zero,targets)
+    attributed_trajectories.update(state,cfg,inv,zero,targets)
     # Unknown total cost means we cannot infer the affordable prefix.
     unknown = copy.deepcopy(inv)
     unknown['placements'][1]['cost_usd'] = None
-    trajectories.update(state,cfg,unknown,{**row,'realization_id':3},targets)
-    result = trajectories.report(state,cfg,targets)
+    attributed_trajectories.update(state,cfg,unknown,{**row,'realization_id':3},targets)
+    result = attributed_trajectories.report(state,cfg,targets)
     assert not result['sample']
     grid = result['response_grids'][0]
     assert grid['envelope_method'] == 'exact'
@@ -178,23 +178,23 @@ def test_normalized_response_grid_counts_and_missing_values():
     entries = [(inv,row),(inv,zero),(unknown,{**row,'realization_id':3})]
     for st, seq in zip(states,(entries, reversed(entries))):
         for i,r in seq:
-            trajectories.update(st,cfg,i,r,targets)
-    assert trajectories.report(states[0],cfg,targets) == trajectories.report(states[1],cfg,targets)
+            attributed_trajectories.update(st,cfg,i,r,targets)
+    assert attributed_trajectories.report(states[0],cfg,targets) == attributed_trajectories.report(states[1],cfg,targets)
     assert len(states[0]['response_grids']['0']['sample']) == 1
-    assert trajectories.report(states[0],cfg,targets)['response_grids'][0]['budget_attainment'] == grid['budget_attainment']
+    assert attributed_trajectories.report(states[0],cfg,targets)['response_grids'][0]['budget_attainment'] == grid['budget_attainment']
 
 
 @pytest.mark.parametrize('override', [{'direction':'unknown'}, {'bmp_counts':[1,0]}, {'thresholds_percent':[5,5]}, {'target':'missing'}, {'metric':'wrong'}])
 def test_response_grid_rejects_invalid_specification(override):
     metrics = (MetricSpec('m','kg/yr','outlet',('L',),'annual',True),)
     with pytest.raises(ValueError):
-        trajectories.parse_trajectory({'budgets_usd':[0,10], 'response_grids':[{
+        attributed_trajectories.parse_trajectory({'budgets_usd':[0,10], 'response_grids':[{
             'metric':'m','location':'L','direction':'decrease', **override}]}, metrics, [])
 
 
 def test_plot_index_explains_degenerate_and_small_sample_outputs(tmp_path):
     pytest.importorskip('matplotlib')
-    from basin_bmp_sim.analysis.inventory_summary import distribution
+    from basin_bmp_sim.analysis.evaluation_summaries import distribution
     target = {'name':'goal','metric':'m','location':'L','quantity':'change','operator':'>=','threshold':1.}
     row = {'name':'only_strategy','metrics_schema':[{'name':'m','unit':'kg/yr'}],
            'distributions':{'m':{'L':{'baseline':distribution([10.,10.,10.],method='exact'),

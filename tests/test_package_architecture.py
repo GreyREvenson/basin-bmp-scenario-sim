@@ -26,6 +26,8 @@ def test_source_tree_has_single_package_and_no_legacy_alias_files():
     assert not (package / "plotting.py").exists()
     assert not (package / "summaries.py").exists()
     for relative in (
+        "analysis/inventory_decisions.py", "analysis/inventory_summary.py", "analysis/response_grids.py",
+        "analysis/trajectories.py", "analysis/uncertainty_experiment.py",
         "domain/constants.py", "config/schema.py", "science/afo/inputs.py", "science/afo/shared.py",
         "science/afo/allocation.py", "science/afo/manure.py", "science/afo/recovery.py",
         "science/accounting/afo_accounting.py",
@@ -44,6 +46,9 @@ def test_source_tree_has_single_package_and_no_legacy_alias_files():
 def test_internal_python_imports_use_canonical_package_name():
     package = Path(basin_bmp_sim.__file__).parent
     retired = (
+        "basin_bmp_sim.analysis.inventory_decisions", "basin_bmp_sim.analysis.inventory_summary",
+        "basin_bmp_sim.analysis.response_grids", "basin_bmp_sim.analysis.trajectories",
+        "basin_bmp_sim.analysis.uncertainty_experiment",
         "src", "basin_bmp_sim.scenarios", "basin_bmp_sim.results",
         "basin_bmp_sim.domain.constants", "basin_bmp_sim.bmp",
         "basin_bmp_sim.config.schema", "basin_bmp_sim.config.validation",
@@ -71,7 +76,7 @@ def test_internal_python_imports_use_canonical_package_name():
             if isinstance(node, ast.Import):
                 modules = [alias.name for alias in node.names]
             elif isinstance(node, ast.ImportFrom) and node.module is not None:
-                modules = [node.module]
+                modules = [node.module, *(f"{node.module}.{alias.name}" for alias in node.names)]
             else:
                 continue
             assert not any(module == prefix or module.startswith(prefix + ".")

@@ -5,7 +5,7 @@ from hashlib import sha256
 import pytest
 import yaml
 
-from basin_bmp_sim.analysis.inventory_decisions import implementation_summary, decision_summary
+from basin_bmp_sim.analysis.decision_support import implementation_summary, decision_summary
 from basin_bmp_sim.analysis.pareto import pareto_flags
 from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
@@ -131,10 +131,12 @@ def test_strategy_comparison(tmp_path,runs):
 def test_pareto_near_tie_preserves_unrounded_objective_means(tmp_path):
     physical = dict(strategy(), n_realizations=1)
     physical['practices'][0]['cost_components'] = [{'unit': 'usd/project', 'statistics': {'value': 50}}]
+    physical['parcels'][1]['weight'] = 0  # Parcel b stays untreated.
     source = dump(tmp_path / 'strategy.yaml', physical)
     inventories = tmp_path / 'inventories'
     generate_inventories(source, inventories)
     selector = dict(objective(), quantity='baseline')
+    untreated = dict(metric='treated_area_proxy', location='b', quantity='scenario', direction='increase')
     threshold = dict(target(), quantity='baseline', threshold=50)
     targets = [threshold, dict(threshold, name='cap', operator='<=')]
     for name, baseline_mm in [('low', 1), ('high', 1.0000000000001)]:
@@ -153,13 +155,13 @@ def test_pareto_near_tie_preserves_unrounded_objective_means(tmp_path):
     ]
     for label, low_source, digits, low_nondominated in cases:
         options = dict(schema_version=1, strategies=[low_source, high], targets=targets,
-                       scientific_comparability_confirmed=True, objectives=[selector])
+                       scientific_comparability_confirmed=True, objectives=[untreated, selector, untreated])
         plan = dump(tmp_path / 'analysis.yaml', options)
         report = read(analyze_strategies(plan, tmp_path / f'{label}.json'))
         lower, higher = report['strategies']
         # Recharge volume is 10 times the baseline depth across five hectares.
-        assert lower['objective_means'] == [50.]
-        assert higher['objective_means'] == [10 * 1.0000000000001 * 5]
+        assert lower['objective_means'] == [0., 50., 0.]
+        assert higher['objective_means'] == [0., 10 * 1.0000000000001 * 5, 0.]
         assert lower['decisions']['all_targets']['attained'] == 1
         assert higher['decisions']['all_targets']['attained'] == 0
         assert report['pareto_significant_digits'] == digits

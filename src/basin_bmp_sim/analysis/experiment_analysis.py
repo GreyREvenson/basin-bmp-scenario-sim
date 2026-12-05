@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from basin_bmp_sim.analysis.inventory_summary import statistics, summarize_inventory_attributes
+from basin_bmp_sim.analysis.evaluation_summaries import statistics, summarize_inventory_attributes
 from basin_bmp_sim.analysis.objectives import metric_value, target_attained
 from basin_bmp_sim.common.validation import finite
 

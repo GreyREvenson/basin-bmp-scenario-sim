@@ -1,6 +1,6 @@
 """Bounded reporting of attributed changes, not partial-model simulations."""
 from bisect import bisect_right
-from basin_bmp_sim.analysis import response_grids
+from basin_bmp_sim.analysis import attributed_response_grids
 from basin_bmp_sim.analysis.objectives import metric_value, target_attained
 from basin_bmp_sim.common.validation import fields, finite, integer, list_value
 
@@ -19,7 +19,7 @@ def parse_trajectory(config, metrics, targets):
                     not next(m.paired_baseline for m in metrics if m.name == t['metric']) for t in targets)):
         raise ValueError('Trajectory budgets require targets on paired scenario/change metrics')
     return {'budgets_usd': budgets, 'sample_size': integer(config.get('sample_size', 20), 'trajectory sample size', 0, 1000),
-            'response_grids': response_grids.parse_grids(config, metrics, targets, budgets),
+            'response_grids': attributed_response_grids.parse_grids(config, metrics, targets, budgets),
             'envelope_sample_size': integer(config.get('envelope_sample_size', 1000), 'envelope sample size', 1, 10000)}
 
 
@@ -44,7 +44,7 @@ def update(state, config, inventory, row, targets):
     path = trajectory(inventory, row)
     state['n'] = state.get('n', 0) + 1
     if config.get('response_grids'):
-        response_grids.update(state.setdefault('response_grids', {}), config, path, row)
+        attributed_response_grids.update(state.setdefault('response_grids', {}), config, path, row)
     sample = state.setdefault('sample', [])
     # Keep the lexicographically earliest IDs regardless of loop order or workers.
     key = lambda p: (p['realization_id'], p['parameter_set_id'], p['replicate_id'])
@@ -76,5 +76,5 @@ def report(state, config, targets):
     return {'kind': 'attributed_trajectories', 'ordering': 'inventory_generation_order',
             'interpretation': 'Attributed changes, not independently simulated partial inventories; budget uses last affordable prefix.',
             'n_evaluations': n, 'sample': state['sample'], 'budgets_usd': config['budgets_usd'],
-            'targets': targets, **({'response_grids': response_grids.report(state['response_grids'], config)} if config.get('response_grids') else {}), 'budget_attainment': {name: [dict(attained=y, unknown=u, fraction_lower=y/n,
+            'targets': targets, **({'response_grids': attributed_response_grids.report(state['response_grids'], config)} if config.get('response_grids') else {}), 'budget_attainment': {name: [dict(attained=y, unknown=u, fraction_lower=y/n,
                   fraction_upper=(y+u)/n) for y,u in counts] for name,counts in state['budget_counts'].items()}}

@@ -211,7 +211,7 @@ assumptions and model; they are not unconditional probabilities of success.
 No automatic favorable direction is assumed.
 
 For a matched comparison of alternative models on the same inventories, the
-Python function `basin_bmp_sim.analysis.uncertainty_experiment.compare_matched_evaluations`
+Python function `basin_bmp_sim.analysis.experiment_analysis.compare_matched_evaluations`
 accepts two lists of verified result records and the metric declarations from
 each run (parsed with `parse_metrics`). It checks matching metric definitions,
 experiment IDs, inventory hashes and evaluation seeds, and summarizes

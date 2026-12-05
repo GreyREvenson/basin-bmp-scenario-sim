@@ -15,7 +15,7 @@ from basin_bmp_sim.execution.stream_workers import InventoryWorker
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
-from basin_bmp_sim.analysis.inventory_decisions import decision_summary
+from basin_bmp_sim.analysis.decision_support import decision_summary
 from test_inventory_evaluation import strategy, config
 
 

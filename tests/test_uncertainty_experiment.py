@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 from basin_bmp_sim.analysis.objectives import parse_targets, validate_objective
-from basin_bmp_sim.analysis.uncertainty_experiment import (
+from basin_bmp_sim.analysis.experiment_analysis import (
     compare_matched_evaluations, crossed_variance, summarize_experiment,
 )
 from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble

@@ -74,6 +74,21 @@ shared module. Both accept the metric declarations for the evaluation.
 from basin_bmp_sim.analysis.objectives import parse_targets, validate_objective
 ```
 
+For direct callers of the analysis modules, the paths below are relative to
+`basin_bmp_sim.analysis`.
+
+| Previous module | Current module | Examples |
+|---|---|---|
+| `inventory_summary` | `evaluation_summaries` | `summarize_evaluations`, `summarize_metric_values` |
+| `inventory_decisions` | `decision_support` | `implementation_summary`, `decision_summary` |
+| `trajectories` | `attributed_trajectories` | `trajectory`, `parse_trajectory` |
+| `response_grids` | `attributed_response_grids` | `parse_grids`, `report` |
+| `uncertainty_experiment` | `experiment_analysis` | `summarize_experiment`, `compare_matched_evaluations` |
+
+The `attributed` modules use the evaluator’s ordered contributions to the
+completed inventory. Existing study YAML and report readers keep their
+current field names, including `trajectories` and `response_grids`.
+
 ## PLET/RUSLE Python imports
 
 The annual evaluator factory and the `plet_rusle_annual_v1` formulation ID

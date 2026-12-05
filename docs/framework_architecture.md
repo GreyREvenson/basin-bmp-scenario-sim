@@ -63,7 +63,10 @@ Paths in this table are relative to `basin_bmp_sim`.
 | `config.annual.spatial`, `scopes`, `delivery` | Prepare the modeled parcel network, resolve parcel/HUC/domain input values, and assign delivery ratios to parcel–outlet pairs. |
 | `analysis.objectives` | Validate metric, location and quantity choices, test inclusive thresholds and orient changes toward the specified benefit. |
 | `analysis.strategy_comparison` | Assemble decision-report rows from verified data and classify strategies on the cost and environmental objectives. |
-| `analysis.inventory_decisions`, `analysis.streaming_summary` | Summarize physical implementation and scientific outcomes from retained records or bounded streaming accumulators. |
+| `analysis.evaluation_summaries`, `analysis.decision_support` | Summarize declared metric responses, practice deployment, target attainment and budget feasibility from retained records. |
+| `analysis.attributed_trajectories`, `analysis.attributed_response_grids` | Accumulate evaluator-supplied changes in placement order and summarize those paths at count or cost thresholds. |
+| `analysis.experiment_analysis` | Summarize crossed inventory, parameter-set and replicate results and compare paired evaluations. |
+| `analysis.streaming_summary` | Accumulate decision and metric summaries as evaluations finish. |
 | `analysis.reporting` | All plot renderers and plot indexes. CLI orchestration remains in `execution`. |
 | `analysis.annual`, `outputs.annual_ensemble`, `outputs.annual_trajectories` | Analyze/read completed annual results and maintain their persisted formats. |
 | `science.formulations` | Supported annual formulation definitions, registry and method-plan construction. |
