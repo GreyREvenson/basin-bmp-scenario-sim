@@ -60,7 +60,7 @@ def test_fixed_afo_matches_coupled_delivered_reductions(mode, feedlot, tmp_path,
     snapshot = deepcopy(inventory)
     declaration = [340] if feedlot else []
     written = {}
-    monkeypatch.setattr('basin_bmp_sim.execution.annual.runner._write_parquet_atomic',
+    monkeypatch.setattr('basin_bmp_sim.common.io._write_parquet_atomic',
                         lambda df, path, logger: written.setdefault((path.parent.name, path.name), df.copy()))
     coupled = _run_one_scenario(native_inputs(shared), cfg, 0, 1234, tmp_path)
     result = evaluate_annual_inventory(cfg, science_inputs(shared), inventory, np.random.default_rng(1234), LOGGER,

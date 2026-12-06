@@ -54,11 +54,13 @@ Paths in this table are relative to `basin_bmp_sim`.
 | `execution.experiments`, `common.random_streams` | Parameter-set realization, scientific repetition and stable seed derivation. |
 | `config.study.prepare_study` | Expand strategies, validate options and fingerprint the configuration, assets and software for a proposed run. |
 | `execution.study` | Run or resume each strategy, publish the completed study manifest and coordinate reporting. |
-| `outputs.studies.load_completed_study` | Read a saved study plan and verify its configuration snapshots, inline strategies and child manifest hashes. |
+| `outputs.studies` | Write or reopen a study checkpoint, verify saved configuration snapshots and child manifest hashes, and publish study and report manifests. |
 | `execution.generate_inventory`, `evaluate_inventory`, `stream_inventory` | Coordinate generation, evaluation and streaming. The streaming command checks live inputs at batch boundaries and accumulates results in inventory order. |
 | `execution.stream_workers` | Prepare evaluators per parameter set, run serial or spawned worker sessions, and close them before a study strategy completes. |
 | `outputs.stream_store` | Commit streaming progress, summary state and retained rows in one SQLite transaction per batch. Publish the completed run after worker cleanup. |
-| `outputs.inventories`, `evaluations`, `streaming` | Read and verify persisted run artifacts and retained observations. |
+| `outputs.inventories` | Write and verify physical inventories, strategy snapshots and optional placement and treatment CSVs. |
+| `outputs.evaluations` | Write and verify evaluation records, the evaluation configuration, summary and completed manifest for ordinary and crossed experiments. |
+| `outputs.streaming` | Verify completed streaming runs and read retained inventories, evaluations and summaries. |
 | `common.provenance` | Shared input/software fingerprints and file integrity primitives. |
 | `config.annual.assets` | Discover known nested dependencies of the bundled annual formulation without invoking its evaluator. |
 | `config.annual.inputs` | Load validated annual inputs for the native runner or a fixed-inventory evaluator. The native runner also requests physical selection and cost inputs. |
@@ -75,6 +77,7 @@ Paths in this table are relative to `basin_bmp_sim`.
 | `science.annual` | Annual preparation, scientific state, sequential effects/accounting and fixed-inventory evaluation. |
 | `science.bmp_response` | Draw efficiencies and failures, resolve each practice family's response method, and apply its effects to annual pathway loads. |
 | `execution.annual` | Optional native annual runner and direct placement/science/cost orchestration. |
+| `outputs.native_annual` | Reserve the native run directory, write each scenario’s replay and diagnostic tables, and publish the run manifest. |
 | `outputs.annual_replay` | Versioned completed records for exact annual replay. |
 | `verification` | Software acceptance, process portability and release evidence for the maintained workflows. |
 

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from basin_bmp_sim.common import paths
-from basin_bmp_sim.common.json_io import publish_json, write_json_atomic
+from basin_bmp_sim.common.json_io import publish_json, replace_reserved_json, write_json, write_json_atomic
 from basin_bmp_sim.execution import stream_inventory
 from basin_bmp_sim.execution.stream_workers import InventoryWorker
 from test_streaming_ensemble import _write
@@ -24,6 +24,34 @@ def _publish(destination: Path) -> None:
 
 def _assert_no_temporary_files(tmp_path: Path) -> None:
     assert list(tmp_path.glob(".*.tmp")) == []
+
+
+def test_failed_completion_preserves_reservation_and_can_retry(tmp_path):
+    manifest = tmp_path / "run_manifest.json"
+    write_json(manifest, {"status": "incomplete"})
+    original = manifest.read_bytes()
+    mode = manifest.stat().st_mode
+    with pytest.raises(ValueError):
+        replace_reserved_json(manifest, {"value": float("nan")})
+    assert manifest.read_bytes() == original
+    assert not (tmp_path / "run_manifest.json.tmp").exists()
+    replace_reserved_json(manifest, {"status": "complete"})
+    expected = tmp_path / "expected.json"
+    write_json(expected, {"status": "complete"})
+    assert manifest.read_bytes() == expected.read_bytes()
+    assert manifest.stat().st_mode == mode
+
+
+def test_manifest_completion_respects_existing_staging_file(tmp_path):
+    manifest = tmp_path / "run_manifest.json"
+    write_json(manifest, {"status": "incomplete"})
+    original = manifest.read_bytes()
+    staged = tmp_path / "run_manifest.json.tmp"
+    staged.write_bytes(b"another writer")
+    with pytest.raises(FileExistsError):
+        replace_reserved_json(manifest, {"status": "complete"})
+    assert staged.read_bytes() == b"another writer"
+    assert manifest.read_bytes() == original
 
 
 def test_identical_completed_resume_does_not_replace_existing_result(tmp_path, monkeypatch):

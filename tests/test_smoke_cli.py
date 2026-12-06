@@ -8,6 +8,7 @@ normalized in-memory inputs.
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 
@@ -25,8 +26,28 @@ def _capture_model_writes(monkeypatch):
         del logger
         written[Path(path).relative_to(Path(path).parents[1])] = df.copy()
 
-    monkeypatch.setattr("basin_bmp_sim.execution.annual.runner._write_parquet_atomic", capture)
+    monkeypatch.setattr("basin_bmp_sim.common.io._write_parquet_atomic", capture)
     return written
+
+
+def test_failed_scenario_table_keeps_native_run_incomplete(tmp_path, monkeypatch):
+    output = tmp_path / "outputs"
+    cfg, data = make_statistical_case(
+        output, n_jobs=1, n_scenarios=1, random_seed=31001, bmp_limit_n=2,
+    )
+    def fail_table(df, path, *, logger):
+        raise OSError("scenario table unavailable")
+
+    monkeypatch.setattr("basin_bmp_sim.common.io._write_parquet_atomic", fail_table)
+    runner = AnnualEnsembleRunner(cfg, data, logging.getLogger(__name__))
+    with pytest.raises(OSError, match="scenario table unavailable"):
+        runner.run_all_scenarios()
+    assert (output / "scenario_definitions" / "s1.json").is_file()
+    assert json.loads((output / "run_manifest.json").read_bytes()) == {
+        "schema_version": 1, "status": "incomplete", "requested_scenarios": 1,
+    }
+    with pytest.raises(ValueError, match="not empty"):
+        runner.run_all_scenarios()
 
 
 def test_synthetic_statistical_case_runs_end_to_end(tmp_path, monkeypatch) -> None:

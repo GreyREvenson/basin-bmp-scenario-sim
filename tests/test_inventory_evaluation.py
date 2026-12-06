@@ -196,6 +196,25 @@ def factory(parameters, input_files):
         sys.modules.pop("changing_model", None)
 
 
+@pytest.mark.parametrize("filename", ["evaluation.yaml", "evaluation_1.json", "evaluation_extra.json", "summary.json"])
+def test_tampered_evaluation_output_stays_incomplete(files, tmp_path, monkeypatch, filename):
+    from basin_bmp_sim.execution import evaluate_inventory as runner
+
+    config_path, inventories = files
+    output = tmp_path / "evaluations"
+    verify_inventories = runner.inventory_source
+
+    def change_output_during_input_recheck(root):
+        if (output / "summary.json").exists():
+            (output / filename).write_bytes(b"changed")
+        return verify_inventories(root)
+
+    monkeypatch.setattr(runner, "inventory_source", change_output_during_input_recheck)
+    with pytest.raises(ValueError, match="Exported evaluation files changed"):
+        evaluate_ensemble(config_path, inventories, output)
+    assert json.loads((output / "run_manifest.json").read_bytes())["status"] == "incomplete"
+
+
 def test_evaluator_import_independent_of_native_science_and_generator():
     import basin_bmp_sim
     env = dict(os.environ, PYTHONPATH=str(Path(basin_bmp_sim.__file__).resolve().parents[1]))

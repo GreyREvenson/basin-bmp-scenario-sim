@@ -138,6 +138,27 @@ def test_run_and_report_study(tmp_path, workflow):
     assert study.report_study(out, tmp_path / 'other_report').is_file()
 
 
+def test_partial_snapshot_copy_leaves_no_resumable_study(tmp_path, monkeypatch):
+    config, _, _ = _study(tmp_path)
+    out = tmp_path / 'out'
+    replace = Path.replace
+
+    def interrupt(source, destination):
+        if destination == out / 'analysis.yaml':
+            raise OSError('analysis snapshot interrupted')
+        return replace(source, destination)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, 'replace', interrupt)
+        with pytest.raises(OSError, match='analysis snapshot interrupted'):
+            study.run_study(config, out)
+    assert (out / 'study.yaml').read_bytes() == config.read_bytes()
+    assert not (out / 'study_plan.json').exists()
+    assert not (out / 'runs').exists()
+    with pytest.raises(ValueError, match='No study checkpoint to resume'):
+        study.run_study(config, out, resume=True)
+
+
 def test_resume_partial_study(tmp_path, monkeypatch):
     config, _, _ = _study(tmp_path)
     original = InventoryWorker.evaluate

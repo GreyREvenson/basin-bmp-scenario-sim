@@ -144,6 +144,29 @@ def test_mutation_invalidates_completion(source, tmp_path, monkeypatch):
     assert json.loads((tmp_path / 'run/run_manifest.json').read_text())['status'] == 'incomplete'
 
 
+@pytest.mark.parametrize('filename,message', [
+    ('treatments.csv', 'Exported inventory files changed'),
+    ('resolved_strategy.yaml', 'Resolved strategy changed'),
+])
+def test_changed_staged_files_prevent_publication(source, tmp_path, monkeypatch, filename, message):
+    from basin_bmp_sim.execution import generate_inventory
+
+    _, config, _ = source
+    output = tmp_path / 'run'
+    stage = generate_inventory.stage_inventory_ensemble
+
+    def alter_staged_file(*args, **kwargs):
+        staged = stage(*args, **kwargs)
+        with (output / filename).open('ab') as file:
+            file.write(b'changed\n')
+        return staged
+
+    monkeypatch.setattr(generate_inventory, 'stage_inventory_ensemble', alter_staged_file)
+    with pytest.raises(ValueError, match=message):
+        generate_inventories(config, output, gis_tables=True)
+    assert json.loads((output / 'run_manifest.json').read_bytes())['status'] == 'incomplete'
+
+
 @pytest.mark.filterwarnings("error::DeprecationWarning")
 @pytest.mark.parametrize("source_crs,text_pid", [
     ("EPSG:26917", None), ("EPSG:4326", None), ("EPSG:26917", "0002"),

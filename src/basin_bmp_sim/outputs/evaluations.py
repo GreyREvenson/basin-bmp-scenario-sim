@@ -1,16 +1,92 @@
-"""Verify persisted inventory evaluation records without executing a model."""
+"""Write and verify materialized inventory evaluation ensembles."""
 from dataclasses import asdict
+from hashlib import sha256
+from pathlib import Path
 import json
 
 from basin_bmp_sim.common.io import decode_yaml
-from basin_bmp_sim.common.json_io import decode_json
-from basin_bmp_sim.common.provenance import read_bytes_with_sha256, read_verified_bytes
+from basin_bmp_sim.common.json_io import decode_json, replace_reserved_json, write_json
+from basin_bmp_sim.common.provenance import _file_content_sha256, read_bytes_with_sha256, read_verified_bytes
 from basin_bmp_sim.common.random_streams import (
     evaluation_seed, EVALUATION_SEED_POLICY, experiment_evaluation_seed, EXPERIMENT_SEED_POLICY,
 )
 from basin_bmp_sim.common.validation import fields, finite, integer
 from basin_bmp_sim.config.experiments import parse_experiment
-from basin_bmp_sim.contracts.evaluation import parse_metrics, validate_impacts
+from basin_bmp_sim.contracts.evaluation import EVALUATION_SCHEMA_VERSION, parse_metrics, validate_impacts
+from basin_bmp_sim.outputs.inventories import inventory_filename
+
+
+def _evaluation_filename(inventory_id, parameter_set_id=None, replicate_id=None):
+    if parameter_set_id is None:
+        return f"evaluation_{inventory_id}.json"
+    return f"evaluation_{inventory_id}_{parameter_set_id}_{replicate_id}.json"
+
+
+class EvaluationWriter:
+    """Keep the run incomplete until its snapshots, result files and summary are verified."""
+
+    def __init__(self, root, config_bytes, plan, inventory_ids, *, inventory_dir,
+                 inventory_manifest_hash, parameter_draws, asset_snapshot, software):
+        self.root = root
+        self._hashes = {}
+        experiment = plan.experiment
+        self._manifest = {
+            "schema_version": EVALUATION_SCHEMA_VERSION, "kind": "bmp_inventory_evaluation_ensemble",
+            "status": "incomplete", "requested_realizations": len(inventory_ids),
+            "inventory_dir": str(inventory_dir), "inventory_manifest_sha256": inventory_manifest_hash,
+            "evaluation_config_sha256": sha256(config_bytes).hexdigest(), "evaluation_base_seed": plan.base_seed,
+            "seed_policy": EVALUATION_SEED_POLICY, "factory": plan.factory,
+            "metrics": [asdict(m) for m in plan.metrics], "input_files": asset_snapshot, "software": software,
+        }
+        if experiment:
+            self._manifest.update(
+                experiment={"design": asdict(experiment), "inventory_ids": list(inventory_ids),
+                            "sampled_parameters": {str(o): v for o, v in parameter_draws.items()}},
+                seed_policy=EXPERIMENT_SEED_POLICY,
+                requested_evaluations=len(inventory_ids) * experiment.parameter_sets * experiment.replicates,
+            )
+        if plan.targets:
+            self._manifest["targets"] = plan.targets
+        root.mkdir(parents=True, exist_ok=True)
+        write_json(root / "run_manifest.json", self._manifest)
+        with (root / "evaluation.yaml").open("xb") as stream:
+            stream.write(config_bytes)
+
+    def write_result(self, result):
+        name = _evaluation_filename(result["realization_id"], result.get("parameter_set_id"), result.get("replicate_id"))
+        path = self.root / name
+        write_json(path, result)
+        self._hashes[name] = _file_content_sha256(path)
+
+    def write_summary(self, summary):
+        path = self.root / "summary.json"
+        write_json(path, {**summary, "metrics_schema": self._manifest["metrics"]})
+        return _file_content_sha256(path)
+
+    def complete(self, summary_hash, rng_policy) -> Path:
+        """Verify the published bytes before replacing the incomplete run manifest."""
+        manifest = self._manifest
+        requested = manifest["requested_realizations"]
+        if (len(self._hashes) != manifest.get("requested_evaluations", requested)
+                or _file_content_sha256(self.root / "evaluation.yaml") != manifest["evaluation_config_sha256"]
+                or {p.name for p in self.root.glob("evaluation_*.json")} != set(self._hashes)
+                or any(_file_content_sha256(self.root / name) != digest for name, digest in self._hashes.items())
+                or _file_content_sha256(self.root / "summary.json") != summary_hash):
+            raise ValueError("Exported evaluation files changed during execution")
+        if rng_policy is not None:
+            manifest["evaluator_rng_policy"] = rng_policy
+        if "experiment" in manifest:
+            manifest["completed_evaluations"] = len(self._hashes)
+        manifest.update(status="complete", completed_realizations=requested,
+                        evaluation_sha256=self._hashes, summary_sha256=summary_hash)
+        path = self.root / "run_manifest.json"
+        replace_reserved_json(path, manifest)
+        return path
+
+
+def read_evaluation_summary(root: Path, manifest: dict) -> dict:
+    """Load the summary bound to a completed evaluation manifest."""
+    return decode_json(read_verified_bytes(root / "summary.json", manifest["summary_sha256"]))
 
 
 def recheck_evaluation_files(root, manifest, manifest_digest):
@@ -62,7 +138,7 @@ def load_evaluations(root, inventories, hashes, inventory_digest):
                 finite(value, 'sampled parameter')
     elif 'experiment' in m:
         raise ValueError('Unexpected experiment manifest')
-    grid = {f'evaluation_{i}_{o}_{r}.json' if exp else f'evaluation_{i}.json': (i,o,r)
+    grid = {(_evaluation_filename(i, o, r) if exp else _evaluation_filename(i)): (i,o,r)
             for o in range(1, outer+1) for i in ids for r in range(1, repeats+1)}
     file_hashes = m.get('evaluation_sha256')
     if not isinstance(file_hashes, dict) or set(file_hashes) != set(grid) or {p.name for p in root.glob('evaluation_*.json')} != set(grid):
@@ -77,7 +153,7 @@ def load_evaluations(root, inventories, hashes, inventory_digest):
         expected_seed = experiment_evaluation_seed(seed,o,i,r) if exp else evaluation_seed(seed,i)
         if (integer(row['schema_version'], 'schema') != 1 or row['kind'] != 'bmp_inventory_evaluation'
                 or integer(row['realization_id'], 'realization ID', 1) != i
-                or row['inventory_sha256'] != hashes[f'inventory_{i}.json']
+                or row['inventory_sha256'] != hashes[inventory_filename(i)]
                 or integer(row['inventory_seed'], 'inventory seed') != inv['seed']
                 or integer(row['evaluation_seed'], 'evaluation seed') != expected_seed
                 or integer(row['bmp_count'], 'BMP count') != inv['bmp_count']

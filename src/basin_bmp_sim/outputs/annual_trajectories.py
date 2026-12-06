@@ -13,7 +13,7 @@ from typing import Any, Callable, Dict, List, Tuple, Union
 import numpy as np
 import pandas as pd
 
-from basin_bmp_sim.common.io import read_parquet_table
+from basin_bmp_sim.common import io
 
 DIR_OUTLET_TRAJECTORIES = "outlet_trajectories"
 FILE_ALL_SCENARIOS_PARQUET = "all_scenarios.parquet"
@@ -124,7 +124,7 @@ def load_trajectory_records(
     Dict[Tuple[str, str, str, str], List[Tuple[int, float, float]]]
         Trajectory records keyed by pollutant, outlet, x-axis, and y-axis definitions.
     """
-    df = read_parquet_table(path)
+    df = io.read_parquet_table(path)
     validate_trajectory_table(df)
 
     for column in ("scenario", "step", "x_value", "y_value"):
@@ -140,18 +140,19 @@ def load_trajectory_records(
 
 def collect_and_write_trajectories(
     results: list[dict], outputs_dir: Path, logger: Any,
-    *, write_parquet: Callable,
+    *, write_parquet: Callable | None = None,
 ) -> Dict[Tuple[str, str, str, str], List[Tuple[int, float, float]]]:
     """Merge worker results in scenario order and persist the canonical table.
 
-    ``write_parquet`` is injected so existing CLI and test harnesses can
-    intercept model writes without modifying the output manager.
+    Callers may supply a Parquet writer to capture the canonical table.
     """
     merged = defaultdict(list)
     for recs in results:
         for key, values in recs.items():
             merged[key].extend(values)
     trajectory_path = Path(outputs_dir) / DIR_OUTLET_TRAJECTORIES / FILE_ALL_SCENARIOS_PARQUET
+    if write_parquet is None:
+        write_parquet = io._write_parquet_atomic
     write_parquet(_flatten_plot_records(merged), trajectory_path, logger=logger)
     logger.info(f"Wrote canonical outlet trajectories parquet: {trajectory_path}")
     return merged

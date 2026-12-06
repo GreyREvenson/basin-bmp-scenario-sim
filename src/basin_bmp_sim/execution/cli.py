@@ -105,7 +105,7 @@ def run_from_config(
 
     validate_config(cfg)
 
-    from basin_bmp_sim.execution.output_safety import validate_native_output
+    from basin_bmp_sim.outputs.native_annual import validate_native_output
     outputs_dir = validate_native_output(cfg, config_path=cfg_path, replay_dir=scenario_replay_dir)
     outputs_dir.mkdir(parents=True, exist_ok=True)
 

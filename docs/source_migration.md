@@ -202,6 +202,14 @@ The on-disk drainage table still records the immediate downstream parcel in
 `domain.parcel_graph.immediate_upstream_indices` to index those links across
 the full modeled landscape, including parcels ineligible for BMP placement.
 
+### Native run directories
+
+Python scripts that imported `validate_native_output`, `reserve_native_output`
+or `finish_native_output` from `basin_bmp_sim.execution.output_safety` can now
+import them from `basin_bmp_sim.outputs.native_annual`. The native runner uses
+these functions to reserve a fresh output directory and record completion
+after the scenario files and ensemble trajectories have been written.
+
 ### Physical practice definitions
 
 Import `PracticeDefinition` (formerly in `bmp.practice_definition`) and

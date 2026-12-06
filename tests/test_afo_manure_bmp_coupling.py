@@ -118,7 +118,7 @@ def test_duplicate_effects_and_legacy_mode_rejected(tmp_path):
 def test_scenario_recovery_offsets_feedlot_removal_and_updates_budgets(
         tmp_path, monkeypatch, statistical):
     written = {}
-    monkeypatch.setattr('basin_bmp_sim.execution.annual.runner._write_parquet_atomic',
+    monkeypatch.setattr('basin_bmp_sim.common.io._write_parquet_atomic',
                         lambda df, path, logger: written.setdefault((path.parent.name, path.name), df.copy()))
     payload = _single_mass_afo_payload(statistical=statistical)
     payload['afo_inputs']['management'][0]['collection_fraction'] = 0.5
@@ -153,7 +153,7 @@ def test_recovery_field_load_is_delivered_from_receiver_not_host(tmp_path, monke
         COL_SDR_S_TO_O,
     )
     written = {}
-    monkeypatch.setattr('basin_bmp_sim.execution.annual.runner._write_parquet_atomic',
+    monkeypatch.setattr('basin_bmp_sim.common.io._write_parquet_atomic',
                         lambda df, path, logger: written.setdefault((path.parent.name, path.name), df.copy()))
     payload = _single_mass_afo_payload(statistical=True)
     payload['afo_inputs']['management'][0]['collection_fraction'] = 0.5

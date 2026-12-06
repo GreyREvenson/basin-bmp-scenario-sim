@@ -7,10 +7,29 @@ from typing import Any
 from basin_bmp_sim.common.paths import replace_with_windows_retry
 
 
+def _dump_json(stream, payload):
+    json.dump(payload, stream, indent=2, allow_nan=False)
+    stream.write("\n")
+
+
 def write_json(path, payload):
     with path.open("x", encoding="utf-8") as stream:
-        json.dump(payload, stream, indent=2, allow_nan=False)
-        stream.write("\n")
+        _dump_json(stream, payload)
+
+
+def replace_reserved_json(path: Path, payload: Any) -> None:
+    """Complete a reserved manifest using the same file mode as its initial write."""
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    stream = temporary.open("x", encoding="utf-8")
+    try:
+        with stream:
+            _dump_json(stream, payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        replace_with_windows_retry(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def decode_json(raw):
@@ -70,8 +89,7 @@ def write_json_atomic(path: Path, value: Any) -> None:
         with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
                                 prefix=f".{path.name}.", suffix=".tmp", delete=False) as file:
             temporary = Path(file.name)
-            json.dump(value, file, indent=2, allow_nan=False)
-            file.write("\n")
+            _dump_json(file, value)
             file.flush()
             os.fsync(file.fileno())
         replace_with_windows_retry(temporary, path)

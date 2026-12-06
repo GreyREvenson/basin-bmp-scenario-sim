@@ -2,49 +2,28 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
-import re
 import sys
 
 import yaml
 
-from basin_bmp_sim.config.evaluation import parse_evaluation
-from basin_bmp_sim.common.provenance import snapshot_assets
 from basin_bmp_sim.analysis import attributed_trajectories
 from basin_bmp_sim.analysis.evaluation_summaries import summarize_evaluations
 from basin_bmp_sim.analysis.experiment_analysis import summarize_experiment, summarize_targets
-from basin_bmp_sim.common.random_streams import EXPERIMENT_SEED_POLICY
-from basin_bmp_sim.execution.experiments import draw_parameter_set
-from basin_bmp_sim.common.random_streams import experiment_evaluation_seed
-from basin_bmp_sim.config.experiments import parse_experiment
-from basin_bmp_sim.common.io import _UniqueConfigLoader
-from basin_bmp_sim.common.json_io import decode_json, write_json
-from basin_bmp_sim.common.paths import replace_with_windows_retry, validate_output_paths
-from basin_bmp_sim.common.provenance import _file_content_sha256
-from basin_bmp_sim.common.provenance import _files_for_path
-from basin_bmp_sim.common.provenance import _require_stable_database
-from basin_bmp_sim.common.provenance import scientific_software_manifest
-from basin_bmp_sim.common.provenance import external_factory_source
-from basin_bmp_sim.common.provenance import sqlite_companions
-from basin_bmp_sim.config.evaluation import evaluation_input_paths
-from basin_bmp_sim.common.validation import fields, integer, text
-from basin_bmp_sim.outputs.inventories import inventory_source
-from basin_bmp_sim.contracts.evaluation import (
-    EVALUATION_SCHEMA_VERSION, evaluator_rng_policy, parse_metrics,
+from basin_bmp_sim.common.io import decode_yaml
+from basin_bmp_sim.common.paths import validate_output_paths
+from basin_bmp_sim.common.provenance import (
+    _file_content_sha256, external_factory_source, scientific_software_manifest, snapshot_assets,
+    sqlite_companions,
 )
-from basin_bmp_sim.common.random_streams import EVALUATION_SEED_POLICY
-from basin_bmp_sim.execution.evaluation import evaluate_inventory
-from basin_bmp_sim.execution.evaluation import load_evaluator_factory
-from basin_bmp_sim.execution.evaluation import open_evaluator
-
-
-def _digest(raw):
-    return sha256(raw).hexdigest()
-
-
-
+from basin_bmp_sim.common.random_streams import experiment_evaluation_seed
+from basin_bmp_sim.config.evaluation import evaluation_input_paths, parse_evaluation
+from basin_bmp_sim.contracts.evaluation import evaluator_rng_policy
+from basin_bmp_sim.execution.evaluation import evaluate_inventory, load_evaluator_factory, open_evaluator
+from basin_bmp_sim.execution.experiments import draw_parameter_set
+from basin_bmp_sim.outputs.evaluations import EvaluationWriter
+from basin_bmp_sim.outputs.inventories import inventory_source, read_inventory
 
 
 def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output_dir: str | Path) -> Path:
@@ -56,7 +35,7 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
     """
     source = Path(config_path).resolve(strict=True)
     raw = source.read_bytes()
-    config = yaml.load(raw.decode("utf-8-sig"), Loader=_UniqueConfigLoader)
+    config = decode_yaml(raw)
     plan = parse_evaluation(config)
     seed, metrics, factory_name = plan.base_seed, plan.metrics, plan.factory
     parameters, experiment = plan.parameters, plan.experiment
@@ -85,57 +64,34 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
     factory_source = external_factory_source(factory_name)
     validate_output_paths([out], [factory_source, *(Path(f["path"]) for rows in asset_snapshot.values() for f in rows)])
     software = scientific_software_manifest(factory_name)
-    out.mkdir(parents=True, exist_ok=True)
-    manifest_path = out / "run_manifest.json"
-    manifest = {"schema_version": EVALUATION_SCHEMA_VERSION, "kind": "bmp_inventory_evaluation_ensemble",
-                "status": "incomplete", "requested_realizations": len(ids),
-                "inventory_dir": str(root), "inventory_manifest_sha256": inventory_manifest_hash,
-                "evaluation_config_sha256": _digest(raw), "evaluation_base_seed": seed,
-                "seed_policy": EVALUATION_SEED_POLICY, "factory": factory_name,
-                "metrics": [asdict(m) for m in metrics], "input_files": asset_snapshot, "software": software}
-    if experiment:
-        manifest.update(experiment={"design": asdict(experiment), "inventory_ids": list(ids),
-                                    "sampled_parameters": {str(o): v for o, v in draws.items()}},
-                        seed_policy=EXPERIMENT_SEED_POLICY,
-                        requested_evaluations=len(ids)*parameter_sets*replicates)
-    if targets:
-        manifest["targets"] = targets
-    write_json(manifest_path, manifest)
-    with (out / "evaluation.yaml").open("xb") as stream:
-        stream.write(raw)
+    writer = EvaluationWriter(
+        out, raw, plan, ids, inventory_dir=root, inventory_manifest_hash=inventory_manifest_hash,
+        parameter_draws=draws, asset_snapshot=asset_snapshot, software=software,
+    )
     factory = load_evaluator_factory(factory_name)
-    results, result_hashes = [], {}
+    results = []
+    rng_policy = None
     for o in range(1, parameter_sets + 1):
         with open_evaluator(factory, {**parameters, **draws[o]}, assets, metrics,
                             attributed_impacts=trajectory_config is not None) as evaluator:
             policy = evaluator_rng_policy(evaluator)
-            if policy is not None and o == 1:
-                manifest["evaluator_rng_policy"] = policy
-            if manifest.get("evaluator_rng_policy") != policy:
+            if o == 1:
+                rng_policy = policy
+            elif policy != rng_policy:
                 raise ValueError("Evaluator RNG policy changed across parameter sets")
             for i in ids:
-                filename = f"inventory_{i}.json"
-                data = (root / filename).read_bytes()
-                if _digest(data) != hashes[filename]:
-                    raise ValueError(f"Inventory changed during evaluation: {filename}")
-                inventory = decode_json(data)
-                if not isinstance(inventory, dict) or inventory.get("realization_id") != i:
-                    raise ValueError(f"Inventory realization ID mismatch: {filename}")
+                inventory, inventory_hash = read_inventory(root, i, hashes)
                 for r in range(1, replicates + 1):
+                    result = evaluate_inventory(
+                        inventory, evaluator, metrics, seed,
+                        seed_override=experiment_evaluation_seed(seed, o, i, r) if experiment else None,
+                        attributed_impacts=trajectory_config is not None,
+                    )
                     if experiment:
-                        result = evaluate_inventory(inventory, evaluator, metrics, seed,
-                                                    seed_override=experiment_evaluation_seed(seed, o, i, r),
-                                                    attributed_impacts=trajectory_config is not None)
                         result.update(parameter_set_id=o, replicate_id=r)
-                        path = out / f"evaluation_{i}_{o}_{r}.json"
-                    else:
-                        result = evaluate_inventory(inventory, evaluator, metrics, seed,
-                                                    attributed_impacts=trajectory_config is not None)
-                        path = out / f"evaluation_{i}.json"
                     attributed_trajectories.update(trajectory_state, trajectory_config, inventory, result, targets)
-                    result["inventory_sha256"] = hashes[filename]
-                    write_json(path, result)
-                    result_hashes[path.name] = _file_content_sha256(path)
+                    result["inventory_sha256"] = inventory_hash
+                    writer.write_result(result)
                     results.append(result)
     if experiment:
         summary = summarize_experiment(results, metrics, ids, parameter_sets, replicates, targets)
@@ -145,28 +101,14 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
             summary["targets"] = summarize_targets(results, targets)
     if trajectory_config is not None:
         summary["trajectories"] = attributed_trajectories.report(trajectory_state, trajectory_config, targets)
-    summary["metrics_schema"] = manifest["metrics"]
-    write_json(out / "summary.json", summary)
-    summary_hash = _file_content_sha256(out / "summary.json")
+    summary_hash = writer.write_summary(summary)
     if (inventory_source(root) != (n, hashes, inventory_manifest_hash)
-            or _file_content_sha256(source) != _digest(raw)
+            or _file_content_sha256(source) != sha256(raw).hexdigest()
             or evaluation_input_paths(config, source.parent) != assets
             or snapshot_assets(assets) != asset_snapshot
             or scientific_software_manifest(factory_name) != software):
         raise ValueError("Evaluation inputs or software changed during execution")
-    if (_file_content_sha256(out / "evaluation.yaml") != _digest(raw)
-            or {p.name for p in out.glob("evaluation_*.json")} != set(result_hashes)
-            or any(_file_content_sha256(out / name) != digest for name, digest in result_hashes.items())
-            or _file_content_sha256(out / "summary.json") != summary_hash):
-        raise ValueError("Exported evaluation files changed during execution")
-    if experiment:
-        manifest["completed_evaluations"] = len(results)
-    manifest.update(status="complete", completed_realizations=len(ids), evaluation_sha256=result_hashes,
-                    summary_sha256=summary_hash)
-    temp = out / "run_manifest.json.tmp"
-    write_json(temp, manifest)
-    replace_with_windows_retry(temp, manifest_path)
-    return manifest_path
+    return writer.complete(summary_hash, rng_policy)
 
 
 def main(argv=None):

@@ -13,12 +13,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-import pandas as pd
 from joblib import Parallel, delayed
 from numpy.random import SeedSequence
 
 from basin_bmp_sim.outputs.annual_replay import AnnualReplayRecord
-from basin_bmp_sim.common.io import _write_parquet_atomic
+from basin_bmp_sim.outputs.native_annual import finish_native_output, reserve_native_output, write_annual_scenario
 from basin_bmp_sim.common.logging import make_worker_logger, log_scope
 from basin_bmp_sim.analysis.annual.bmp_summaries import BMPSummaryCollector
 from basin_bmp_sim.bmp_generation.annual_inputs import PreparedPlacementInputs
@@ -34,13 +33,8 @@ from basin_bmp_sim.outputs.annual_trajectories import (
 )
 from basin_bmp_sim.science.annual.context import AnnualScientificContext
 from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
-from basin_bmp_sim.science.accounting.afo import (
-    build_operation_budget_rows, build_load_component_rows,
-)
-from basin_bmp_sim.science.formulations.plet_rusle.diagnostics import build_parameter_diagnostics
 from basin_bmp_sim.config.keys import CFG_BMP_COST, CFG_PARALLEL, CFG_VERBOSE
 from basin_bmp_sim.domain.annual_input_keys import DATA_N_SCENARIOS, DATA_RANDOM_SEED
-from basin_bmp_sim.outputs.annual_records import DIR_SCENARIO_METRICS
 
 
 @dataclass(frozen=True)
@@ -94,7 +88,6 @@ class AnnualEnsembleRunner:
                 AnnualReplayRecord.load(replay_root / f"s{sidx + 1}.json")
                 for sidx in range(n_scenarios)
             ]
-        from basin_bmp_sim.execution.output_safety import reserve_native_output, finish_native_output
         outputs_dir = reserve_native_output(self.cfg, n_scenarios=n_scenarios, replay_dir=replay_dir)
         self.logger.info(f"Running {n_scenarios} scenario(s) with n_jobs={n_jobs}")
         func = delayed(_run_one_scenario)
@@ -104,10 +97,7 @@ class AnnualEnsembleRunner:
             for sidx in range(n_scenarios)
         )
 
-        # Results are collected and written by the driver's output manager.
-        trajectories = collect_and_write_trajectories(
-            results, outputs_dir, self.logger, write_parquet=_write_parquet_atomic
-        )
+        trajectories = collect_and_write_trajectories(results, outputs_dir, self.logger)
         finish_native_output(outputs_dir, requested=n_scenarios, completed=len(results))
         return trajectories
 
@@ -155,12 +145,7 @@ def _run_one_scenario(
         run = AnnualRunCoordinator.start(
             ctx, generation, cfg, logger, scenario_id=sid, seed=seed, replay=scenario_definition,
         )
-        scientific_model = run.model
-        baseline_load_rates = scientific_model.baseline_load_rates.copy()
-        load_state = scientific_model.load_state
-        response_state = scientific_model.response_state
-        afo_assignments = scientific_model.afo_assignments
-        manure_mass_ledger = scientific_model.manure_mass_ledger
+        baseline_load_rates = run.model.baseline_load_rates.copy()
 
         # Limits
         limit_n = cfg.get("bmp_limit_n",None)
@@ -183,7 +168,6 @@ def _run_one_scenario(
 
         records: Dict[Tuple[str, str, str, str], List[Tuple[int, float, float]]] = defaultdict(list)
         scenario_bmps: List[Dict[str, Any]] = []
-        scenario_parcels: List[Dict[str, Any]] = []
 
         # Initialize summary collector once per scenario
         collector = BMPSummaryCollector(ctx.pollutants, scenario_id=sid)
@@ -233,93 +217,8 @@ def _run_one_scenario(
                                     yval = 0.0
                                 records[(pol, oid, xax, yax)].append((sid, xval, yval))
 
-        # Native replay records contain physical choices and scientific draws;
-        # writing them never samples RNGs or modifies modeled loads.
-        run.completed_replay().save(
-            outputs_dir / "scenario_definitions" / f"s{sid}.json"
+        write_annual_scenario(
+            outputs_dir, run.completed_replay(), run.model, baseline_load_rates, scenario_bmps, collector, logger,
         )
-
-        # Realized operation-to-field allocations, independently auditable for
-        # deterministic and stochastic location assumptions.
-        if afo_assignments:
-            allocation_dir = outputs_dir / "afo_manure_assignments"
-            allocation_dir.mkdir(parents=True, exist_ok=True)
-            _write_parquet_atomic(
-                pd.DataFrame([dict(scenario=sid, **rec) for rec in afo_assignments]),
-                allocation_dir / f"s{sid}.parquet", logger=logger,
-            )
-
-        if manure_mass_ledger:
-            manure_dir = outputs_dir / "afo_mass_ledger"
-            manure_dir.mkdir(parents=True, exist_ok=True)
-            manure_df = pd.DataFrame([dict(scenario=sid, **rec) for rec in manure_mass_ledger])
-            _write_parquet_atomic(manure_df, manure_dir / f"s{sid}.parquet", logger=logger)
-            budget_rows = build_operation_budget_rows(ctx, sid, manure_df, response_state=response_state)
-            budgets_dir = outputs_dir / "afo_operation_budgets"
-            budgets_dir.mkdir(parents=True, exist_ok=True)
-            _write_parquet_atomic(pd.DataFrame(budget_rows), budgets_dir / f"s{sid}.parquet", logger=logger)
-            effects = response_state.afo.effect_records
-            if effects:
-                effects_dir = outputs_dir / "afo_manure_bmp_effects"
-                effects_dir.mkdir(parents=True, exist_ok=True)
-                _write_parquet_atomic(pd.DataFrame([dict(scenario=sid, **rec) for rec in effects]),
-                                      effects_dir / f"s{sid}.parquet", logger=logger)
-
-        # Direct feedlot and manure-field components retained independently
-        # through BMP application (kg/year) to enable source-specific auditing.
-        if afo_assignments:
-            component_rows = build_load_component_rows(ctx, sid, response_state=response_state)
-            component_dir = outputs_dir / "afo_load_components"
-            component_dir.mkdir(parents=True, exist_ok=True)
-            _write_parquet_atomic(pd.DataFrame(component_rows), component_dir / f"s{sid}.parquet", logger=logger)
-
-        # Copy completed scientific values for stable parcel output records.
-        load_rates = scientific_model.load_rates.copy()
-        # Parcel-level before/after
-        for parcel_idx, pid_i in enumerate(ctx.parcel_ids):
-            row = dict(scenario=sid, pid=str(pid_i))
-            for pol_idx, pol in enumerate(ctx.pollutants):
-                # Explicit areal-load-rate columns are canonical.
-                row[f"baseline_load_rate_{pol}_kg_ha_yr"] = float(baseline_load_rates[parcel_idx, pol_idx])
-                row[f"final_load_rate_{pol}_kg_ha_yr"] = float(load_rates[parcel_idx, pol_idx])
-            scenario_parcels.append(row)
-
-        # The scientific model owns derived load diagnostics; the driver
-        # merely collects and persists the model-supplied records.
-        scenario_load_parameters = build_parameter_diagnostics(
-            ctx, sid, load_state, process_methods=run.model.method_plan.process_methods,
-        )
-
-        # Build summary tables once, then write parquet outputs.
-        summary_df = collector.generate_summary_dataframe()
-        rollup = collector.generate_rollup_summary()
-        summary_with_rollup = pd.concat([summary_df, pd.DataFrame([rollup])], ignore_index=True)
-
-        # Write per-scenario parquet tables.
-        bmps_dir = outputs_dir / "bmps"
-        parcels_dir = outputs_dir / "parcels"
-        load_parameters_dir = outputs_dir / "load_parameters"
-        metrics_dir = outputs_dir / DIR_SCENARIO_METRICS
-        output_dirs = [bmps_dir, parcels_dir, metrics_dir]
-        if scenario_load_parameters:
-            output_dirs.append(load_parameters_dir)
-        for d in output_dirs:
-            d.mkdir(parents=True, exist_ok=True)
-
-        bmps_parquet = bmps_dir / f"s{sid}.parquet"
-        parcels_parquet = parcels_dir / f"s{sid}.parquet"
-        metrics_parquet = metrics_dir / f"s{sid}.parquet"
-        _write_parquet_atomic(pd.DataFrame(scenario_bmps), bmps_parquet, logger=logger)
-        _write_parquet_atomic(pd.DataFrame(scenario_parcels), parcels_parquet, logger=logger)
-        _write_parquet_atomic(summary_with_rollup, metrics_parquet, logger=logger)
-        if scenario_load_parameters:
-            load_parameters_parquet = load_parameters_dir / f"s{sid}.parquet"
-            _write_parquet_atomic(pd.DataFrame(scenario_load_parameters), load_parameters_parquet, logger=logger)
-
-        logger.info(f"Wrote per-scenario BMPs parquet: {bmps_parquet}")
-        logger.info(f"Wrote per-scenario parcels parquet: {parcels_parquet}")
-        if scenario_load_parameters:
-            logger.info(f"Wrote realized PLET/RUSLE parameters parquet: {load_parameters_parquet}")
-        logger.info(f"Wrote canonical scenario metrics parquet: {metrics_parquet}")
         logger.info(f"=== scenario {sid} end (cost={total_cost:.2f}, bmp={total_bmp}) ===")
     return records

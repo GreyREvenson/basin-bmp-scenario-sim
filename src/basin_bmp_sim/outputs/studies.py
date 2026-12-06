@@ -4,7 +4,7 @@ from __future__ import annotations
 from hashlib import sha256
 from pathlib import Path
 
-from basin_bmp_sim.common.json_io import decode_json, publish_json
+from basin_bmp_sim.common.json_io import decode_json, publish_bytes, publish_json
 from basin_bmp_sim.common.paths import confined_child
 from basin_bmp_sim.common.provenance import _file_content_sha256
 
@@ -23,6 +23,32 @@ def study_snapshots_match(root: Path, plan: dict, study_raw: bytes, analysis_raw
     return (decode_json(confined_child(root, 'study_plan.json').read_bytes()) == plan
             and confined_child(root, 'study.yaml').read_bytes() == study_raw
             and confined_child(root, 'analysis.yaml').read_bytes() == analysis_raw)
+
+
+def open_study_checkpoint(
+    root: Path, plan: dict, study_raw: bytes, analysis_raw: bytes, *, resume: bool,
+) -> None:
+    """Publish the plan after all snapshots exist, or verify the saved plan on resume."""
+    if resume:
+        if not root.is_dir() or not confined_child(root, 'study_plan.json').is_file():
+            raise ValueError('No study checkpoint to resume')
+        if confined_child(root, 'study_manifest.json').exists():
+            load_completed_study(root)
+        if not study_snapshots_match(root, plan, study_raw, analysis_raw):
+            raise ValueError('Study plan or inputs differ; use a new output directory')
+    else:
+        if root.exists() and (not root.is_dir() or any(root.iterdir())):
+            raise ValueError('Study output directory must be new or empty')
+        root.mkdir(parents=True, exist_ok=True)
+        publish_bytes(confined_child(root, 'study.yaml'), study_raw)
+        publish_bytes(confined_child(root, 'analysis.yaml'), analysis_raw)
+        for row in plan['strategies']:
+            if 'inline_path' in row:
+                path = confined_child(root, row['inline_path'])
+                path.parent.mkdir(parents=True, exist_ok=True)
+                publish_bytes(path, row['inline_strategy'].encode('utf-8'))
+        publish_json(confined_child(root, 'study_plan.json'), plan)
+    check_inline_strategies(root, plan)
 
 
 def strategy_manifest_digests(root: Path, workflow: str, strategy: dict) -> dict[str, str]:

@@ -12,14 +12,13 @@ from basin_bmp_sim.common.logging import make_logger
 from basin_bmp_sim.execution import cli, stream_inventory
 from basin_bmp_sim.execution.stream_workers import InventoryWorker
 from basin_bmp_sim.config.annual.assets import scientific_input_manifest
-from basin_bmp_sim.execution.output_safety import validate_native_output
+from basin_bmp_sim.outputs.native_annual import validate_native_output
 from model_test_cases import make_statistical_case
 from test_streaming_ensemble import _write
 
 
 def test_file_initialized_native_run_with_real_logger(tmp_path, monkeypatch):
     from basin_bmp_sim.config.annual import inputs, settings
-    import basin_bmp_sim.execution.annual.runner as driver
     output = tmp_path / 'out'
     cfg, data = make_statistical_case(output, n_jobs=1, n_scenarios=1,
                                       random_seed=42, bmp_limit_n=1)
@@ -35,7 +34,6 @@ def test_file_initialized_native_run_with_real_logger(tmp_path, monkeypatch):
     def write(frame, path, *, logger):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('captured table', encoding='utf-8')
-    monkeypatch.setattr(driver, '_write_parquet_atomic', write)
     monkeypatch.setattr(io, '_write_parquet_atomic', write)
     try:
         assert cli.run_from_config(config, console=False, make_plots=False) == output

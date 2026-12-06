@@ -60,7 +60,8 @@ All paths below are relative to `src/basin_bmp_sim/`.
 | `execution/annual/context.py` | Detached native placement/configuration data, excluding scientific load arrays. |
 | `execution/annual/generation.py` | Assemble native response inputs and complete placement cost/replay after scientific recovery. |
 | `execution/annual/coordinator.py` | Direct sequencing, domain checks, completed response publication and failure handling. |
-| `execution/annual/runner.py` | Native ensemble scheduling, stopping policy, output collection and diagnostics. |
+| `execution/annual/runner.py` | Schedule native realizations, apply the stopping policy and collect their trajectories. |
+| `outputs/native_annual.py` | Reserve the run directory, write per-scenario replay and Parquet tables, and publish the manifest after trajectory collection. |
 | `outputs/annual_replay.py` | Completed version-1 placement and annual replay records. |
 | `outputs/annual_trajectories.py`, `analysis/annual/`, `analysis/reporting/` | Persisted trajectories, numerical annual summaries and figure rendering. |
 

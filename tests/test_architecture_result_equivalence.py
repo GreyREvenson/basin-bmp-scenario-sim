@@ -65,7 +65,7 @@ def _capture_case(monkeypatch, tmp_path: Path, case: str) -> dict:
             str(col): [_normalize(v) for v in df[col].tolist()] for col in df.columns
         }
 
-    monkeypatch.setattr(model, "_write_parquet_atomic", capture)
+    monkeypatch.setattr("basin_bmp_sim.common.io._write_parquet_atomic", capture)
     records = model._run_one_scenario(
         native_inputs(base), cfg, sidx=0, seed=(123 if case == "afo_mass_plet" else 12345),
         outputs_dir=Path(cfg["outputs"]),

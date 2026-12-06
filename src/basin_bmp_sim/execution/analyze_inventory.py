@@ -13,12 +13,12 @@ from basin_bmp_sim.analysis.strategy_comparison import (
     pareto_comparison, physical_strategy_row, retained_evaluation_fields, streaming_strategy_row,
 )
 from basin_bmp_sim.common.io import decode_yaml
-from basin_bmp_sim.common.json_io import decode_json, write_json
+from basin_bmp_sim.common.json_io import write_json
 from basin_bmp_sim.common.paths import validate_output_paths
 from basin_bmp_sim.common.provenance import read_bytes_with_sha256, read_verified_bytes
 from basin_bmp_sim.common.validation import fields, finite, integer, list_value, text
 from basin_bmp_sim.contracts.evaluation import parse_metrics
-from basin_bmp_sim.outputs.evaluations import load_evaluations, recheck_evaluation_files
+from basin_bmp_sim.outputs.evaluations import load_evaluations, read_evaluation_summary, recheck_evaluation_files
 from basin_bmp_sim.outputs.inventories import inventory_source, load_inventories
 from basin_bmp_sim.outputs.streaming import load_streaming_summary
 
@@ -85,7 +85,7 @@ def analyze_strategies(config_path, output_path):
                 rows.append(row)
                 continue
             results, metrics, digest, manifest = load_evaluations(ev_dir, inventories, hashes, digest)
-            summary = decode_json(read_verified_bytes(ev_dir / 'summary.json', manifest['summary_sha256']))
+            summary = read_evaluation_summary(ev_dir, manifest)
             verified_evaluations.append((ev_dir, manifest, digest))
 
         if common_metrics is None:

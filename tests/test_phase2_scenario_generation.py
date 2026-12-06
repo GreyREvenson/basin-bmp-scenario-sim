@@ -97,7 +97,7 @@ def _capture(monkeypatch, output: Path, case: str, scenario: AnnualReplayRecord 
         }
 
     with monkeypatch.context() as scope:
-        scope.setattr(model, "_write_parquet_atomic", record)
+        scope.setattr("basin_bmp_sim.common.io._write_parquet_atomic", record)
         trajectory = model._run_one_scenario(
             native_inputs(payload), cfg, 0, seed, output, scenario_definition=scenario
         )

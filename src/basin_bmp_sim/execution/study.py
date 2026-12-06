@@ -13,13 +13,12 @@ import sys
 import yaml
 
 from basin_bmp_sim.common.io import decode_yaml
-from basin_bmp_sim.common.json_io import publish_bytes, publish_json
 from basin_bmp_sim.common.paths import confined_child, validate_output_paths
 from basin_bmp_sim.common.validation import integer
 from basin_bmp_sim.config.study import check_study_inputs, prepare_study
 from basin_bmp_sim.outputs.studies import (
-    check_inline_strategies, load_completed_study, publish_completed_study, publish_study_report,
-    strategy_manifest_digests, study_snapshots_match,
+    check_inline_strategies, load_completed_study, open_study_checkpoint,
+    publish_completed_study, publish_study_report, strategy_manifest_digests,
 )
 
 
@@ -33,26 +32,7 @@ def run_study(study_path, output_dir, *, resume=False, workers=None):
         raise ValueError('Resume and worker overrides are available for streaming studies only')
     if workers is not None:
         integer(workers, 'workers', 1)
-    if resume:
-        if not root.is_dir() or not confined_child(root, 'study_plan.json').is_file():
-            raise ValueError('No study checkpoint to resume')
-        if confined_child(root, 'study_manifest.json').exists():
-            load_completed_study(root)
-        if not study_snapshots_match(root, plan, raw, analysis_raw):
-            raise ValueError('Study plan or inputs differ; use a new output directory')
-    else:
-        if root.exists() and (not root.is_dir() or any(root.iterdir())):
-            raise ValueError('Study output directory must be new or empty')
-        root.mkdir(parents=True, exist_ok=True)
-        publish_bytes(confined_child(root, 'study.yaml'), raw)
-        publish_bytes(confined_child(root, 'analysis.yaml'), analysis_raw)
-        for row in plan['strategies']:
-            if 'inline_path' in row:
-                path = confined_child(root, row['inline_path'])
-                path.parent.mkdir(parents=True, exist_ok=True)
-                publish_bytes(path, row['inline_strategy'].encode('utf-8'))
-        publish_json(confined_child(root, 'study_plan.json'), plan)
-    check_inline_strategies(root, plan)
+    open_study_checkpoint(root, plan, raw, analysis_raw, resume=resume)
     analysis = decode_yaml(analysis_raw)
     runs = {}
     for row in plan['strategies']:

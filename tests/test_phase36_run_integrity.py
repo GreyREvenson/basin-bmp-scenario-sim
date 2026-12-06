@@ -13,7 +13,7 @@ from basin_bmp_sim.common.io import read_config
 from basin_bmp_sim.config.annual.settings import normalize_config, resolve_config_paths
 import basin_bmp_sim.common.provenance as provenance
 from basin_bmp_sim.execution import stream_inventory as runner, stream_workers
-from basin_bmp_sim.execution.output_safety import (
+from basin_bmp_sim.outputs.native_annual import (
     reserve_native_output, finish_native_output, validate_native_output,
 )
 from test_streaming_ensemble import _write

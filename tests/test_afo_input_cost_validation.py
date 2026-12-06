@@ -197,7 +197,6 @@ def test_scenario_bmp_record_uses_feedlot_cost_area_not_host_parcel(inputs, tmp_
     import logging
     from pathlib import Path
     from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner, _run_one_scenario
-    import basin_bmp_sim.execution.annual.runner as model_module
 
     cfg, paths, parcels, _ = inputs
     cfg.pop('huc_parameters')
@@ -220,7 +219,7 @@ def test_scenario_bmp_record_uses_feedlot_cost_area_not_host_parcel(inputs, tmp_
     def record(df, path, *, logger):
         written[path.parent.name] = df.copy()
 
-    monkeypatch.setattr(model_module, '_write_parquet_atomic', record)
+    monkeypatch.setattr('basin_bmp_sim.common.io._write_parquet_atomic', record)
     _run_one_scenario(runner.prepared, cfg, 0, 7, tmp_path/'output')
     records = written['bmps']
     assert len(records) == 1
