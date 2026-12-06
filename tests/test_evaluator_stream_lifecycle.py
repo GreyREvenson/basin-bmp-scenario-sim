@@ -6,9 +6,11 @@ import json
 import multiprocessing
 import os
 from pathlib import Path
+import signal
 import sqlite3
 import subprocess
 import sys
+import time
 
 import pytest
 import yaml
@@ -160,42 +162,88 @@ def test_cleanup_failure_does_not_replace_evaluation_failure(tmp_path, workers):
     assert not (output / 'run_manifest.json').exists()
 
 
-@pytest.mark.parametrize('stage', ['startup', 'evaluation'])
-def test_abrupt_worker_exit_does_not_deadlock_streaming_shutdown(tmp_path, stage):
-    source, evaluation, _ = _inputs(tmp_path, **({'die_at': 2} if stage == 'evaluation' else {}))
-    output = tmp_path / 'output'
+def _kill_controller_tree(process, log):
+    try:
+        if os.name == 'nt':
+            # Child workers may be blocked on the executor if the controller is killed alone.
+            stopped = subprocess.run(
+                ['taskkill', '/PID', str(process.pid), '/T', '/F'], timeout=15,
+                stdout=log, stderr=subprocess.STDOUT,
+            )
+            if stopped.returncode and process.poll() is None:
+                raise RuntimeError(f'Could not terminate the process tree for PID {process.pid}')
+        else:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    finally:
+        process.kill()
+        process.wait(timeout=15)
+
+
+def _run_failure_case(code, args, failure_marker, shutdown_timeout):
+    """Time shutdown from fault injection, independently of imports and output-pipe EOF."""
     repo = Path(__file__).resolve().parents[1]
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(repo / 'src'), str(repo / 'tests')]))
+    failure_marker.parent.mkdir(parents=True, exist_ok=True)
+    log_path = failure_marker.parent.parent / 'controller.log'
+    command = [sys.executable, '-c', code, *map(str, args)]
+    with log_path.open('wb') as log:
+        process = subprocess.Popen(
+            command, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+            start_new_session=os.name != 'nt',
+        )
+        try:
+            startup_deadline = time.monotonic() + 120
+            while not failure_marker.exists() and process.poll() is None:
+                if time.monotonic() >= startup_deadline:
+                    pytest.fail(f'Failure fixture did not reach {failure_marker.name} in 120s. '
+                                f'Controller output:\n{log_path.read_text(errors="replace")}')
+                time.sleep(0.05)
+            try:
+                process.wait(timeout=shutdown_timeout)
+            except subprocess.TimeoutExpired:
+                pytest.fail(f'Controller failed to exit within {shutdown_timeout}s after '
+                            f'{failure_marker.name}. Controller output:\n{log_path.read_text(errors="replace")}')
+        finally:
+            if process.poll() is None:
+                _kill_controller_tree(process, log)
+    output = log_path.read_text(errors='replace')
+    assert failure_marker.exists(), f'Controller exited before {failure_marker.name}:\n{output}'
+    assert process.returncode != 0, output
+    return output
+
+
+@pytest.mark.parametrize('stage', ['startup', 'evaluation'])
+def test_abrupt_worker_exit_does_not_deadlock_streaming_shutdown(tmp_path, stage):
+    source, evaluation, markers = _inputs(tmp_path, **({'die_at': 2} if stage == 'evaluation' else {}))
+    output = tmp_path / 'output'
     code = (
         'import sys\n'
-        'from basin_bmp_sim.execution import stream_inventory, stream_workers\n'
+        'from basin_bmp_sim.execution import stream_workers\n'
+        'from stream_lifecycle_evaluator import run_stream_failure_case\n'
         'if __name__ == "__main__":\n'
         '    if sys.argv[4] == "startup":\n'
         '        from stream_lifecycle_evaluator import exit_during_session_startup\n'
         '        stream_workers._run_worker_session = exit_during_session_startup\n'
-        '    stream_inventory.stream_ensemble(*sys.argv[1:4], workers=2, batch_size=2)\n'
+        '    run_stream_failure_case(sys.argv[1:4])\n'
     )
-    result = subprocess.run(
-        [sys.executable, '-c', code, str(source), str(evaluation), str(output), stage],
-        env=env, capture_output=True, text=True, timeout=25,
-    )
-    assert result.returncode != 0
-    assert 'BrokenProcessPool' in result.stderr
+    diagnostics = _run_failure_case(code, (source, evaluation, output, stage), markers / 'worker-exiting', 25)
+    assert 'BrokenProcessPool' in diagnostics, diagnostics
     assert not (output / 'run_manifest.json').exists()
 
 
 def test_parent_failure_drains_large_pending_reply_and_closes_sessions(tmp_path):
     source, evaluation, markers = _inputs(tmp_path, location_count=20000, wait_for_release_at=2)
     output = tmp_path / 'output'
-    repo = Path(__file__).resolve().parents[1]
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(repo / 'src'), str(repo / 'tests')]))
     # Worker 2 cannot produce its reply until the parent consumes worker 1's
     # reply and fails. Shutdown must drain the large reply before joining it.
     code = (
         'import pickle, sys\n'
         'from pathlib import Path\n'
         'from basin_bmp_sim.analysis import streaming_summary\n'
-        'from basin_bmp_sim.execution.stream_inventory import stream_ensemble\n'
+        'from stream_lifecycle_evaluator import run_stream_failure_case\n'
         'def fail_update(state, inventory, rows, *args, **kwargs):\n'
         '    assert inventory["realization_id"] == 1\n'
         '    assert len(pickle.dumps(rows)) > 500000\n'
@@ -203,14 +251,10 @@ def test_parent_failure_drains_large_pending_reply_and_closes_sessions(tmp_path)
         '    raise RuntimeError("parent analysis failed")\n'
         'if __name__ == "__main__":\n'
         '    streaming_summary.update = fail_update\n'
-        '    stream_ensemble(*sys.argv[1:4], workers=2, batch_size=2)\n'
+        '    run_stream_failure_case(sys.argv[1:4])\n'
     )
-    result = subprocess.run(
-        [sys.executable, '-c', code, str(source), str(evaluation), str(output), str(markers)],
-        env=env, capture_output=True, text=True, timeout=30,
-    )
-    assert result.returncode != 0
-    assert 'parent analysis failed' in result.stderr
+    diagnostics = _run_failure_case(code, (source, evaluation, output, markers), markers / 'release', 30)
+    assert 'RuntimeError: parent analysis failed' in diagnostics, diagnostics
     records = _resource_records(markers)
     assert len(records) == 2
     _assert_closed(records)

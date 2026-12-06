@@ -52,14 +52,14 @@ class ResourceEvaluator:
         self.handle.flush()
         if realization_id == self.parameters.get('wait_for_release_at'):
             release = Path(self.parameters['marker_dir']) / 'release'
-            deadline = time.monotonic() + 10
+            deadline = time.monotonic() + 120
             while not release.exists():
                 if time.monotonic() > deadline:
                     raise RuntimeError('fixture release timed out')
                 time.sleep(0.01)
             self._record('released', realization_id=realization_id)
         if realization_id == self.parameters.get('die_at'):
-            os._exit(17)
+            _exit_abruptly(self.parameters['marker_dir'])
         if realization_id == self.parameters.get('fail_at'):
             raise RuntimeError('fixture evaluation failed')
         value = inventory['bmp_count'] + self.parameters.get('offset', 0) + float(rng.random())
@@ -81,9 +81,31 @@ def create_evaluator(parameters, input_files):
     return ResourceEvaluator(parameters)
 
 
+def run_stream_failure_case(paths):
+    """Let the original stream error escape only after the executor releases its workers."""
+    import faulthandler
+    from multiprocessing import active_children
+    from basin_bmp_sim.execution.stream_inventory import stream_ensemble
+
+    # Put the controller's thread stacks in its log if the fault or shutdown stalls.
+    faulthandler.dump_traceback_later(15, repeat=True)
+    try:
+        stream_ensemble(*paths, workers=2, batch_size=2)
+    finally:
+        faulthandler.cancel_dump_traceback_later()
+        live = [p.pid for p in active_children()]
+        if live:
+            raise AssertionError(f'Stream returned with live worker processes: {live}') from None
+
+
+def _exit_abruptly(marker_dir):
+    (Path(marker_dir) / 'worker-exiting').touch()
+    os._exit(17)
+
+
 def exit_during_session_startup(index, args):
     """Abruptly fail before the pipe-transfer acknowledgement can be sent."""
     if index == 1:
-        os._exit(17)
+        _exit_abruptly(args[1]['parameters']['marker_dir'])
     from basin_bmp_sim.execution.stream_workers import _run_worker_session
     return _run_worker_session(index, args)
