@@ -1,7 +1,9 @@
-"""Canonical optional GIS preparation shared by physical and scientific workflows."""
+"""Read, project and measure spatial inputs for physical strategies and annual formulations."""
+import logging
 from pathlib import Path
 
 from basin_bmp_sim.common.io import list_geopackage_tables, read_geodataframe, read_geopackage_integer_ids
+from basin_bmp_sim.domain.landscape import normalize_landscape_id
 
 
 def reproject_geometry(gdf, target_crs):
@@ -120,3 +122,61 @@ def read_parcel_layer(parcels_path, layer, *, reader=read_geodataframe):
             parcels = parcels.reset_index(drop=True)
             parcels.insert(0, "pid", feature_ids)
     return parcels
+
+
+def clipped_parcel_dimensions(path, layer, domain_path, source_ids):
+    """Measure the intersection of each source parcel with the domain boundary."""
+    domain = read_domain(domain_path, logging.getLogger(__name__))
+    parcels = read_parcel_layer(path, layer)
+    parcels["pid"] = parcels["pid"].map(lambda value: normalize_landscape_id(str(value)))
+    if set(parcels.pid) != source_ids or parcels.pid.duplicated().any():
+        raise ValueError("Geometry and attribute parcel IDs do not match")
+    result = prepare_parcel_geometry(parcels, domain)
+    if result.empty or result.pid.duplicated().any() or result.geometry.is_empty.any() or not result.geometry.is_valid.all():
+        raise ValueError("Invalid or duplicate parcel geometries after domain clipping")
+    return {r.pid: (float(r.area_ha), float(r.perim_m)) for r in result.itertuples()}
+
+
+def projected_parcel_dimensions(path, layer, target_crs, *, pid_is_fid):
+    """Measure unclipped polygons after projecting into the requested metric CRS."""
+    try:
+        import fiona
+        from pyproj import CRS, Transformer
+        from shapely.geometry import shape
+        from shapely import transform
+    except ImportError as exc:
+        raise ValueError("Geometry-derived dimensions require Fiona, Shapely >= 2.1 and pyproj; install .[native] or these GIS packages") from exc
+    try:
+        crs = CRS.from_user_input(target_crs)
+        if not crs.is_projected or len(crs.axis_info) != 2 or any(
+                axis.unit_conversion_factor != 1.0 for axis in crs.axis_info):
+            raise ValueError("geometry_crs must be a two-dimensional projected CRS with metre units")
+        dimensions = {}
+        with fiona.open(str(path), layer=layer) as collection:
+            if not collection.crs:
+                raise ValueError("Parcel geometries must declare a CRS")
+            project = Transformer.from_crs(collection.crs, crs, always_xy=True).transform
+            for feature in collection:
+                props = feature.properties
+                if "pid" in props:
+                    pid = normalize_landscape_id(props["pid"])
+                elif pid_is_fid:
+                    pid = normalize_landscape_id(feature.id)
+                else:
+                    raise ValueError("Cannot identify parcel geometry by pid")
+                if pid in dimensions:
+                    raise ValueError(f"Duplicate geometry pid {pid}")
+                if feature.geometry is None:
+                    raise ValueError(f"Parcel {pid}: missing geometry")
+                geom = shape(feature.geometry)
+                if geom.geom_type not in ("Polygon", "MultiPolygon") or geom.is_empty or not geom.is_valid:
+                    raise ValueError(f"Parcel {pid}: expected valid nonempty polygon geometry")
+                geom = transform(geom, project, interleaved=False)
+                if geom.is_empty or not geom.is_valid:
+                    raise ValueError(f"Parcel {pid}: invalid projected geometry")
+                dimensions[pid] = (float(geom.area / 10000), float(geom.length))
+        return dimensions
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"Cannot measure GeoPackage parcel geometry: {exc}") from exc

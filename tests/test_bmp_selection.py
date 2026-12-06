@@ -9,7 +9,7 @@ import pytest
 
 from basin_bmp_sim.bmp_generation.eligibility import BMPEligibilityPool
 from basin_bmp_sim.config.keys import CFG_DETERMINISTIC_PARCEL_ORDER
-from basin_bmp_sim.domain.parcel import _sample_parcel_index
+from basin_bmp_sim.bmp_generation.selection import PhysicalPlacementSelector, sample_parcel_index
 
 
 class _Logger:
@@ -44,7 +44,7 @@ def test_sparse_afo_host_is_selected_without_retry_exhaustion() -> None:
                  parcel_probs=(0.001,) * 1000, hosts=("999",))
     ctx = _context(pool)
     assert pool.active_selection_indices().tolist() == [999]
-    selection_idx = _sample_parcel_index(ctx, pool.active_selection_indices())
+    selection_idx = sample_parcel_index(ctx, pool.active_selection_indices())
     assert selection_idx == 999
     cps, _ = pool.select_bmp(pids[selection_idx], ctx.rng, 0)
     assert cps == 313
@@ -69,7 +69,7 @@ def test_selection_modes_share_host_and_nonduplicate_rules(
     pool.record_placement("2", cps)
     assert pool.eligible_indices("2") == []
     assert pool.active_selection_indices().tolist() == [0]
-    assert _sample_parcel_index(ctx, pool.active_selection_indices()) == 0
+    assert sample_parcel_index(ctx, pool.active_selection_indices()) == 0
     cps, cursor = pool.select_bmp("1", ctx.rng, cursor)
     pool.record_placement("1", cps)
     assert cps not in {pool.bmp_cps[i] for i in pool.eligible_indices("1")}
@@ -82,7 +82,7 @@ def test_stochastic_parcel_probabilities_are_conditional_on_active_pool() -> Non
                  hosts=(), parcel_probs=(0.5, 0.3, 0.2))
     pool.record_placement("1", 590)
     ctx = _context(pool, seed=5)
-    draws = [_sample_parcel_index(ctx, pool.active_selection_indices()) for _ in range(8000)]
+    draws = [sample_parcel_index(ctx, pool.active_selection_indices()) for _ in range(8000)]
     assert set(draws) == {1, 2}
     assert abs(draws.count(1) / len(draws) - 0.6) < 0.03
 
@@ -101,13 +101,13 @@ def test_deterministic_parcel_cursor_skips_exhausted_without_skipping_next() -> 
     pool = _pool(pids=("10", "2", "3"), cps=(590,), bmp_probs=(1.0,),
                  parcel_probs=(0.4, 0.3, 0.3), deterministic_parcels=True)
     ctx = _context(pool)
-    first = _sample_parcel_index(ctx, pool.active_selection_indices())
+    first = sample_parcel_index(ctx, pool.active_selection_indices())
     assert first == 1  # pid 2
     pool.record_placement("2", 590)
-    second = _sample_parcel_index(ctx, pool.active_selection_indices())
+    second = sample_parcel_index(ctx, pool.active_selection_indices())
     assert second == 2  # pid 3, not pid 10
     pool.record_placement("3", 590)
-    assert _sample_parcel_index(ctx, pool.active_selection_indices()) == 0
+    assert sample_parcel_index(ctx, pool.active_selection_indices()) == 0
 
 
 def test_zero_weight_bmp_excluded_only_from_stochastic_selection() -> None:
@@ -130,22 +130,22 @@ def test_zero_weight_parcel_ignored_stochastically_but_not_deterministically() -
     assert deterministic.active_selection_indices().tolist() == [0, 1]
 
 
-def test_same_seed_reproduces_selection_sequence() -> None:
-    def simulate(seed: int) -> list[tuple[str, int]]:
-        pool = _pool(pids=("1", "2", "3"), cps=(313, 590),
-                     bmp_probs=(0.5, 0.5), parcel_probs=(0.2, 0.3, 0.5))
-        ctx = _context(pool, seed=seed)
-        results = []
-        cursor = 0
-        while pool.active_selection_indices().size:
-            selection_idx = _sample_parcel_index(ctx, pool.active_selection_indices())
-            pid = pool.selection_pids[selection_idx]
-            cps, cursor = pool.select_bmp(pid, ctx.rng, cursor)
-            results.append((pid, cps))
-            pool.record_placement(pid, cps)
-        return results
-    assert simulate(11) == simulate(11)
-    assert len(simulate(11)) == 4  # 2 practices on host 1; one each on 2 and 3
+def test_seeded_placement_order_includes_each_eligible_pair() -> None:
+    pool = _pool(pids=("1", "2", "3"), cps=(313, 590),
+                 bmp_probs=(0.5, 0.5), parcel_probs=(0.2, 0.3, 0.5))
+    ctx = _context(pool, seed=11)
+    ctx.bmp_cps = pool.bmp_cps
+    ctx.bmp_selection_probs = pool.bmp_probabilities
+    ctx.parcel_ids = ctx.parcel_selection_ids
+    ctx.selection_source_idxs = range(len(ctx.parcel_ids))
+    selector = PhysicalPlacementSelector(
+        ctx, ctx.cfg, feedlot_bmp_cps=pool.feedlot_bmp_cps, afo_host_pids=pool.afo_host_pids,
+    )
+    placements = []
+    while (choice := selector.next_placement(ctx)) is not None:
+        placements.append((choice.pid, choice.cps))
+        selector.mark_applied(choice)
+    assert placements == [("1", 313), ("3", 590), ("1", 590), ("2", 590)]
 
 
 def test_no_repeated_or_nonhost_feedlot_application() -> None:
@@ -154,7 +154,7 @@ def test_no_repeated_or_nonhost_feedlot_application() -> None:
     cursor = 0
     placements = []
     while pool.active_selection_indices().size:
-        idx = _sample_parcel_index(ctx, pool.active_selection_indices())
+        idx = sample_parcel_index(ctx, pool.active_selection_indices())
         pid = pool.selection_pids[idx]
         cps, cursor = pool.select_bmp(pid, ctx.rng, cursor)
         placements.append((pid, cps))

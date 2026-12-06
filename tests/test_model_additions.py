@@ -12,7 +12,7 @@ from basin_bmp_sim.config.keys import (
 from basin_bmp_sim.domain.placement import OUTPUT_IMPACTED_PIDS
 from basin_bmp_sim.science.accounting.bmp_mass import _add_mass_metrics_to_bmp_record, _baseline_mass_before_bmp_kg, _bmp_impacted_parcel_indices
 from basin_bmp_sim.bmp_generation.deterministic_selection import _next_deterministic_bmp_type
-from basin_bmp_sim.domain.parcel import _sample_parcel_index
+from basin_bmp_sim.bmp_generation.selection import sample_parcel_index
 
 
 def test_bmp_impacted_parcel_indices_defaults_to_focal_parcel_when_field_missing() -> None:
@@ -39,7 +39,7 @@ def test_deterministic_parcel_selection_sorts_unique_ids_and_repeats() -> None:
         logger=Logger(),
     )
 
-    assert [_sample_parcel_index(ctx) for _ in range(5)] == [1, 2, 0, 1, 2]
+    assert [sample_parcel_index(ctx) for _ in range(5)] == [1, 2, 0, 1, 2]
 
 
 def test_deterministic_bmp_type_selection_cycles_and_skips_applied_types() -> None:

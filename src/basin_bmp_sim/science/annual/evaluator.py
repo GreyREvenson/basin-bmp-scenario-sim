@@ -19,7 +19,6 @@ from basin_bmp_sim.config.annual.settings import (
     normalize_config, resolve_config_paths, scientific_config, validate_config,
 )
 from basin_bmp_sim.domain.inventory import validate_inventory, validate_design_dimensions
-from basin_bmp_sim.domain.landscape import fingerprint_upstream
 from basin_bmp_sim.config.annual.assets import scientific_input_references
 from basin_bmp_sim.domain.placement import BMPDesign, PlacementChoice
 from basin_bmp_sim.science.bmp_response.sampling import sample_bmp_response
@@ -100,8 +99,7 @@ def evaluate_annual_inventory(cfg, prepared: PreparedAnnualInputs, inventory, rn
     """Evaluate one fixed inventory with a newly initialized scientific context."""
     validate_inventory(inventory)
     ctx = AnnualScientificContext(deepcopy(cfg), prepared, logger, seed=0)
-    if "landscape_sha256" in inventory and inventory["landscape_sha256"] != fingerprint_upstream(
-            ctx.parcel_ids, ctx.parcel_area_ha, ctx.parcel_perim_m, ctx.parcel_up_idxs):
+    if "landscape_sha256" in inventory and inventory["landscape_sha256"] != prepared.landscape_sha256:
         raise ValueError("Inventory landscape fingerprint does not match the annual model")
     ctx.rng = rng
     ctx.scientific_seed = int(rng.integers(0, 2**64, dtype=np.uint64))

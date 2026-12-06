@@ -1,9 +1,4 @@
-"""Graph helpers for normalized parcel-to-upstream drainage relationships.
-
-The ``parcel_down`` table records each source parcel (`pid`) and its immediate
-downstream parcel (`pid_down`). The model reverses its direction in memory; it is
-preserved: watershed traversal follows those links away from a wetland host.
-"""
+"""Parcel drainage connectivity and upstream traversal for wetland catchments."""
 
 from __future__ import annotations
 
@@ -16,6 +11,21 @@ def pid_sort_key(pid: object) -> tuple[int, int | str, str]:
     if text.lstrip("-").isdigit():
         return (0, int(text), text)
     return (1, text, text)
+
+
+def immediate_upstream_indices(
+    downstream: Mapping[str, str | None], pid_to_index: Mapping[str, int],
+) -> tuple[tuple[int, ...], ...]:
+    """Reverse modeled parcel_down links, retaining source order within each group.
+
+    The index maps the full modeled parcel domain to contiguous positions.
+    Terminal links and edges outside that domain contribute no upstream index.
+    """
+    upstream: list[list[int]] = [[] for _ in pid_to_index]
+    for source, target in downstream.items():
+        if target is not None and source in pid_to_index and target in pid_to_index:
+            upstream[pid_to_index[target]].append(pid_to_index[source])
+    return tuple(tuple(neighbors) for neighbors in upstream)
 
 
 def validate_acyclic_upstream_map(upstream_by_pid: Mapping[str, Sequence[str]]) -> None:

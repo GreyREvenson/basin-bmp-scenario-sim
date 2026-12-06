@@ -15,7 +15,6 @@ from basin_bmp_sim.common.sampling import (
 from basin_bmp_sim.domain.annual_input_keys import (
     DATA_AVG_AREA_HA, DATA_AVG_PERIM_M, DATA_BMP_COST,
 )
-from basin_bmp_sim.domain.parcel import _sample_parcel_index
 from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
 from basin_bmp_sim.science.bmp_response.sampling import _sample_efficiency_map
 
@@ -28,7 +27,6 @@ class AnnualPlacementContext:
     _trunc_normal = _trunc_normal
     _sample_efficiency_map = _sample_efficiency_map
     _get_bmp_cost = _get_bmp_cost
-    _sample_parcel_index = _sample_parcel_index
 
     def __init__(
         self, cfg: Mapping[str, Any], scientific_inputs: PreparedAnnualInputs,

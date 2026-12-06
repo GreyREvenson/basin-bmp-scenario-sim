@@ -187,6 +187,21 @@ otherwise identical seed-cost rows count once. Different prices for the same
 practice and component raise a validation error. Distinct components such as
 seed and labor still add together in file order.
 
+### Parcel inputs and host selection
+
+Custom Python code that imports parcel functions can use these paths relative
+to `basin_bmp_sim`.
+
+| Previous import | Current import |
+|---|---|
+| `common.landscape_geometry` | `config.parcel_geometry` for `read_domain`, `read_parcel_layer`, `prepare_parcel_geometry`, `ensure_metric_crs` and `reproject_geometry` |
+| `domain.parcel._sample_parcel_index` | `bmp_generation.selection.sample_parcel_index` |
+
+The on-disk drainage table still records the immediate downstream parcel in
+`pid_down`. Both generation and annual science use
+`domain.parcel_graph.immediate_upstream_indices` to index those links across
+the full modeled landscape, including parcels ineligible for BMP placement.
+
 ### Physical practice definitions
 
 Import `PracticeDefinition` (formerly in `bmp.practice_definition`) and

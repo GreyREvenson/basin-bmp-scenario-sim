@@ -145,8 +145,10 @@ def test_mutation_invalidates_completion(source, tmp_path, monkeypatch):
 
 
 @pytest.mark.filterwarnings("error::DeprecationWarning")
-@pytest.mark.parametrize("source_crs", ["EPSG:26917", "EPSG:4326"])
-def test_geometry_dimensions_and_fid(tmp_path, source_crs):
+@pytest.mark.parametrize("source_crs,text_pid", [
+    ("EPSG:26917", None), ("EPSG:4326", None), ("EPSG:26917", "0002"),
+])
+def test_geometry_dimensions_and_pid(tmp_path, source_crs, text_pid):
     fiona = pytest.importorskip('fiona')
     pyproj = pytest.importorskip('pyproj')
     pytest.importorskip('shapely')
@@ -155,13 +157,24 @@ def test_geometry_dimensions_and_fid(tmp_path, source_crs):
             (500000, 4300100), (500000, 4300000)]
     to_source = pyproj.Transformer.from_crs('EPSG:26917', source_crs, always_xy=True)
     ring = [to_source.transform(x, y) for x, y in ring]
-    # GeoPackage primary key exposed as FID, not a normal property.
+    # A single surviving feature has FID 2, or carries a distinct text PID.
+    schema = {'geometry': 'Polygon', 'properties': {'pid': 'str'} if text_pid else {}}
     with fiona.open(path, 'w', driver='GPKG', layer='parcels', crs=source_crs,
-                    schema={'geometry': 'Polygon', 'properties': {}}, FID='pid') as layer:
-        layer.write({'geometry': {'type': 'Polygon', 'coordinates': [ring]}, 'properties': {}})
+                    schema=schema, FID='fid' if text_pid else 'pid') as layer:
+        polygon = {'type': 'Polygon', 'coordinates': [ring]}
+        if text_pid:
+            layer.write({'geometry': polygon, 'properties': {'pid': text_pid}})
+        else:
+            layer.write({'geometry': polygon, 'properties': {}})
+            layer.write({'geometry': polygon, 'properties': {}})
+    if text_pid is None:
+        with closing(sqlite3.connect(path)) as db:
+            db.execute('DELETE FROM parcels WHERE pid = 1')
+            db.commit()
     cfg = {'parcel_source': {'path': path.name, 'geometry_crs': 'EPSG:26917', 'default_eligible_cps': [340]}}
     row, = resolve_parcel_source(cfg, tmp_path)['parcels']
-    assert row['pid'] == '1' and row['area_ha'] == pytest.approx(1) and row['perim_m'] == pytest.approx(400)
+    assert row['pid'] == (text_pid or '2')
+    assert row['area_ha'] == pytest.approx(1) and row['perim_m'] == pytest.approx(400)
     cfg['parcel_source']['geometry_crs'] = 'EPSG:4326'
     with pytest.raises(ValueError, match='projected CRS'):
         resolve_parcel_source(cfg, tmp_path)

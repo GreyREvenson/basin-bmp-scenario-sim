@@ -8,14 +8,10 @@ from __future__ import annotations
 from contextlib import closing
 from pathlib import Path
 import sqlite3
-import logging
 
 from basin_bmp_sim.common.validation import fields, integer, list_value, text
+from basin_bmp_sim.domain.landscape import normalize_landscape_id
 from basin_bmp_sim.domain.parcel_graph import pid_sort_key
-
-
-def _pid(value):
-    return str(value) if type(value) is int else text(value, "parcel pid")
 
 
 def parcel_source_path(config: dict, base: Path) -> Path | None:
@@ -50,19 +46,6 @@ def domain_source_path(config, base):
     return path
 
 
-def _clipped_dimensions(path, layer, domain_path, source_ids):
-    from basin_bmp_sim.common.landscape_geometry import read_domain, prepare_parcel_geometry, read_parcel_layer
-    domain = read_domain(domain_path, logging.getLogger(__name__))
-    parcels = read_parcel_layer(path, layer)
-    parcels["pid"] = parcels["pid"].map(lambda value: _pid(str(value)))
-    if set(parcels.pid) != source_ids or parcels.pid.duplicated().any():
-        raise ValueError("Geometry and attribute parcel IDs do not match")
-    result = prepare_parcel_geometry(parcels, domain)
-    if result.empty or result.pid.duplicated().any() or result.geometry.is_empty.any() or not result.geometry.is_valid.all():
-        raise ValueError("Invalid or duplicate parcel geometries after domain clipping")
-    return {r.pid: (float(r.area_ha), float(r.perim_m)) for r in result.itertuples()}
-
-
 def _quote(name):
     return '"' + name.replace('"', '""') + '"'
 
@@ -77,54 +60,6 @@ def _table_rows(conn, table, columns):
     if missing:
         raise ValueError(f"GeoPackage table {table}: missing columns {sorted(missing)}")
     return conn.execute(f"SELECT {', '.join(map(_quote, columns))} FROM {_quote(table)}").fetchall(), info
-
-
-def _measure_geometry(path, layer, target_crs, info):
-    try:
-        import fiona
-        from pyproj import CRS, Transformer
-        from shapely.geometry import shape
-        from shapely import transform
-    except ImportError as exc:
-        raise ValueError("Geometry-derived dimensions require Fiona, Shapely >= 2.1 and pyproj; install .[native] or these GIS packages") from exc
-    try:
-        crs = CRS.from_user_input(target_crs)
-        if not crs.is_projected or len(crs.axis_info) != 2 or any(
-                axis.unit_conversion_factor != 1.0 for axis in crs.axis_info):
-            raise ValueError("geometry_crs must be a two-dimensional projected CRS with metre units")
-        # A GeoPackage integer primary key is the feature ID, not necessarily
-        # included among feature properties. Never substitute row position.
-        pid_is_fid = any(row[1] == "pid" and row[2].upper() == "INTEGER" and row[5] == 1
-                         for row in info) and sum(bool(row[5]) for row in info) == 1
-        dimensions = {}
-        with fiona.open(str(path), layer=layer) as collection:
-            if not collection.crs:
-                raise ValueError("Parcel geometries must declare a CRS")
-            project = Transformer.from_crs(collection.crs, crs, always_xy=True).transform
-            for feature in collection:
-                props = feature.properties
-                if "pid" in props:
-                    pid = _pid(props["pid"])
-                elif pid_is_fid:
-                    pid = _pid(feature.id)
-                else:
-                    raise ValueError("Cannot identify parcel geometry by pid")
-                if pid in dimensions:
-                    raise ValueError(f"Duplicate geometry pid {pid}")
-                if feature.geometry is None:
-                    raise ValueError(f"Parcel {pid}: missing geometry")
-                geom = shape(feature.geometry)
-                if geom.geom_type not in ("Polygon", "MultiPolygon") or geom.is_empty or not geom.is_valid:
-                    raise ValueError(f"Parcel {pid}: expected valid nonempty polygon geometry")
-                geom = transform(geom, project, interleaved=False)
-                if geom.is_empty or not geom.is_valid:
-                    raise ValueError(f"Parcel {pid}: invalid projected geometry")
-                dimensions[pid] = (float(geom.area / 10000), float(geom.length))
-        return dimensions
-    except ValueError:
-        raise
-    except Exception as exc:
-        raise ValueError(f"Cannot measure GeoPackage parcel geometry: {exc}") from exc
 
 
 def resolve_parcel_source(config: dict, base: Path) -> dict:
@@ -148,7 +83,7 @@ def resolve_parcel_source(config: dict, base: Path) -> dict:
             _table_rows(conn, "gpkg_contents", ("table_name", "data_type"))
             rows, info = _table_rows(conn, layer, columns)
             for row in rows:
-                pid = _pid(row[0])
+                pid = normalize_landscape_id(row[0])
                 if pid in parcels:
                     raise ValueError(f"Duplicate parcel ID {pid}")
                 parcels[pid] = {"pid": pid, "weight": 1.0, "eligible_cps": []}
@@ -158,7 +93,7 @@ def resolve_parcel_source(config: dict, base: Path) -> dict:
                 raise ValueError("GeoPackage parcel table must not be empty")
 
             def known(raw, table):
-                pid = _pid(raw)
+                pid = normalize_landscape_id(raw)
                 if pid not in parcels:
                     raise ValueError(f"{table}: unknown parcel pid {pid}")
                 return pid
@@ -202,14 +137,22 @@ def resolve_parcel_source(config: dict, base: Path) -> dict:
                     seen.add(pid)
                     parcels[pid]["downstream_pid"] = None if raw_down is None else known(raw_down, table)
             if domain_path is not None:
-                dimensions = _clipped_dimensions(path, layer, domain_path, set(parcels))
+                from basin_bmp_sim.config.parcel_geometry import clipped_parcel_dimensions
+                dimensions = clipped_parcel_dimensions(path, layer, domain_path, set(parcels))
                 parcels = {pid: row for pid, row in parcels.items() if pid in dimensions}
                 for pid, row in parcels.items():
                     row["area_ha"], row["perim_m"] = dimensions[pid]
                     if row["downstream_pid"] not in parcels:
                         row["downstream_pid"] = None
             elif measure:
-                dimensions = _measure_geometry(path, layer, text(source["geometry_crs"], "geometry_crs"), info)
+                from basin_bmp_sim.config.parcel_geometry import projected_parcel_dimensions
+                # OGR exposes a sole INTEGER PRIMARY KEY as the feature ID.
+                primary_key = [(name, declared_type.upper(), position)
+                               for _, name, declared_type, _, _, position in info if position]
+                dimensions = projected_parcel_dimensions(
+                    path, layer, text(source["geometry_crs"], "geometry_crs"),
+                    pid_is_fid=(primary_key == [("pid", "INTEGER", 1)]),
+                )
                 if dimensions.keys() != parcels.keys():
                     raise ValueError("Geometry and attribute parcel IDs do not match")
                 for pid, (area, perimeter) in dimensions.items():

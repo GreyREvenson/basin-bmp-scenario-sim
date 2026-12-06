@@ -16,7 +16,7 @@ from basin_bmp_sim.domain.placement import OUTPUT_CATCHMENT_RATIO, OUTPUT_IMPACT
 from basin_bmp_sim.science.bmp_response.records import OUTPUT_REMOVED, OUTPUT_TREATED
 from basin_bmp_sim.config.annual.spatial import _build_parcel_down_map
 from basin_bmp_sim.science.annual.context import AnnualScientificContext
-from basin_bmp_sim.domain.parcel_graph import iter_full_upstream_by_distance
+from basin_bmp_sim.domain.parcel_graph import immediate_upstream_indices, iter_full_upstream_by_distance
 from test_hydrologic_parcel_universe import _model_with_nonselectable_upstream_parcels
 
 
@@ -137,6 +137,15 @@ def test_valid_many_upstream_one_downstream_network():
     ])
     downstream = _build_parcel_down_map(rows, ['1', '10', '20', '100'])
     assert downstream == {'1': None, '10': '1', '20': '10', '100': '10'}
+
+
+def test_upstream_index_preserves_branch_order_and_omits_clipped_edges():
+    pid_to_index = {"20": 2, "3": 1, "host": 0, "terminal": 3}
+    downstream = {
+        "20": "host", "clipped_headwater": "host", "3": "host",
+        "host": "clipped_outlet", "terminal": None,
+    }
+    assert immediate_upstream_indices(downstream, pid_to_index) == ((2, 1), (), (), ())
 
 
 def test_multiple_downstream_rows_are_rejected():

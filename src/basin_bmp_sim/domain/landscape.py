@@ -1,6 +1,13 @@
-"""Order-independent identity of prepared physical parcel attributes and connectivity."""
+"""Physical identifiers and order-independent fingerprints of prepared parcel landscapes."""
 from hashlib import sha256
 import json
+
+from basin_bmp_sim.common.validation import text
+
+
+def normalize_landscape_id(value, label="parcel pid") -> str:
+    """Preserve textual identifiers, including leading zeros, and stringify integer IDs."""
+    return str(value) if type(value) is int else text(value, label)
 
 
 def landscape_fingerprint(ids, areas, perimeters, downstream):

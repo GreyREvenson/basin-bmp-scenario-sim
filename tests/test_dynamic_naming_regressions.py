@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+import logging
 
 import numpy as np
 import pytest
@@ -10,7 +11,7 @@ from basin_bmp_sim.science.bmp_response.pathway_efficiency import _apply_pathway
 from basin_bmp_sim.science.bmp_response.infield import _simulate_infield
 from basin_bmp_sim.science.bmp_response.records import OUTPUT_REMOVED, OUTPUT_TREATED
 from basin_bmp_sim.science.formulations.plet_rusle.pathway_loads import calculate_plet_pathway_load_rates
-from basin_bmp_sim.domain.parcel import _sample_load_rate
+from basin_bmp_sim.science.formulations.statistical import initialize_statistical_baseline
 from basin_bmp_sim.common.sampling import _sample_from_stats
 
 
@@ -54,12 +55,23 @@ def test_load_generation_helpers_use_only_load_rate_names() -> None:
     assert callable(calculate_plet_pathway_load_rates)
 
 
-def test_parcel_sampler_uses_only_load_rate_name() -> None:
+def test_statistical_parcel_baseline_samples_areal_load_rate() -> None:
+    def sample(stats, *, kind):
+        assert kind == "load_rate"
+        return float(stats["value"])
+
     ctx = SimpleNamespace(
-        pollutant_load_rate_stats=[[{"value": 12.5}]], parcel_ids=["p1"], pollutants=["TN"],
-        _sample_from_stats=lambda stats, kind=None: float(stats["value"]),
+        parcel_ids=["p1"], pollutants=["TN"], pathway_names=["surface", "subsurface"],
+        pollutant_load_rate_stats=[[{"value": 12.5}]], pollutant_load_rate_is_aggregate=True,
+        pollutant_load_rate_pathway_fractions={"surface": 0.8, "subsurface": 0.2},
+        _sample_from_stats=sample, afo_inputs=None,
     )
-    assert _sample_load_rate(ctx, 0, 0) == pytest.approx(12.5)
+    state = AnnualResponseState()
+    rates, _, _, _ = initialize_statistical_baseline(
+        ctx, 1, logging.getLogger(__name__), response_state=state,
+    )
+    assert rates[0, 0] == pytest.approx(12.5)
+    assert state.pathway_load_rates[0, 0].tolist() == pytest.approx([10.0, 2.5])
 
 
 def test_sampling_hint_rejects_negative_load_rate() -> None:

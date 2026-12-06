@@ -11,7 +11,7 @@ import pytest
 from shapely.geometry import Point, box
 
 import basin_bmp_sim.config.annual.tables as input_tables
-from basin_bmp_sim.common.landscape_geometry import ensure_metric_crs, reproject_geometry
+from basin_bmp_sim.config.parcel_geometry import ensure_metric_crs, reproject_geometry
 from basin_bmp_sim.config.annual.tables import _merge_csvs, _normalize_integer_identifier_value
 from basin_bmp_sim.config.annual.geopackage_schema import _validate_input_package_schema
 from basin_bmp_sim.config.annual.inputs import _load_cps

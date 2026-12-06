@@ -44,7 +44,9 @@ Paths in this table are relative to `basin_bmp_sim`.
 |---|---|
 | `bmp_generation.strategy.BMPStrategy` | Validate a physical strategy and generate each inventory with fresh realization state. |
 | `bmp_generation.eligibility`, `selection`, `designs`, `costs` | Physical host/practice eligibility, placement, dimensions and cost rules. |
-| `config.strategy`, `config.parcel_source` | Resolve physical strategy assets, costs, landscape attributes and optional projected geometry. |
+| `config.strategy`, `config.parcel_source` | Resolve physical strategy assets and costs, and read parcel attributes, eligibility, weights and downstream IDs from the GeoPackage. |
+| `config.parcel_geometry` | Read parcel features by ID, clip them to the study domain and measure area and perimeter. Strategy inputs can also specify a projected CRS for measurement. |
+| `domain.parcel_graph` | Build immediate upstream indices from downstream links and traverse wetland catchments in distance and parcel-ID order. |
 | `domain.inventory`, `domain.landscape`, `domain.placement` | Physical exchange contracts, landscape identity and placement/design value records. |
 | `config.evaluation`, `config.analysis`, `config.experiments` | Parse evaluation, analysis and controlled-experiment definitions without running a model. |
 | `contracts.evaluation` | Evaluator protocol, metric declarations and pure response/attribution validation. |

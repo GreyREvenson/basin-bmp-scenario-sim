@@ -1,5 +1,5 @@
 """Shared physical host/practice selection for native annual and independent generation."""
-from typing import Any
+from typing import Any, Sequence
 
 import numpy as np
 import pandas as pd
@@ -35,6 +35,51 @@ def _get_bmp_selection_probs(self: Any) -> pd.DataFrame:
     return pd.DataFrame({COL_CPS: cps, COL_PROBABILITY: np.full(len(cps), 1.0 / len(cps))})
 
 
+def sample_parcel_index(
+    ctx: Any, eligible_indices: Sequence[int] | None = None,
+) -> int:
+    """Choose a BMP-placement parcel, excluding any exhausted selection indices.
+
+    Stochastic selection retains the original parcel probabilities,
+    renormalized only over active parcels. Deterministic selection scans the
+    original ascending-PID order, skipping inactive parcels without losing
+    its position in the cycle. With no filter, use the full selection universe.
+    """
+    active = None if eligible_indices is None else {int(i) for i in eligible_indices}
+    if active is not None and not active:
+        raise ValueError("Cannot select a parcel: no eligible parcels remain")
+    if ctx.cfg.get(CFG_DETERMINISTIC_PARCEL_ORDER, False):
+        order = getattr(ctx, "_deterministic_parcel_selection_indices", None)
+        if order is None:
+            selection_index_by_pid: dict[str, int] = {}
+            for selection_index, pid in enumerate(ctx.parcel_selection_ids):
+                selection_index_by_pid.setdefault(str(pid), selection_index)
+            ordered_pids = sorted(selection_index_by_pid, key=int)
+            order = [selection_index_by_pid[pid] for pid in ordered_pids]
+            ctx._deterministic_parcel_selection_indices = order
+        if not order:
+            raise ValueError("Cannot select a parcel: the parcel-selection universe is empty")
+        cursor = getattr(ctx, "_deterministic_parcel_cursor", 0)
+        for offset in range(len(order)):
+            idx = order[(cursor + offset) % len(order)]
+            if active is None or idx in active:
+                ctx._deterministic_parcel_cursor = cursor + offset + 1
+                break
+        else:
+            raise ValueError("Cannot select a parcel: no eligible parcels remain")
+    elif active is None:
+        idx = ctx.rng.choice(len(ctx.parcel_selection_ids), p=ctx.parcel_selection_probs)
+    else:
+        indices = np.asarray(sorted(active), dtype=int)
+        probabilities = np.asarray(ctx.parcel_selection_probs, dtype=float)[indices]
+        total = float(probabilities.sum())
+        if not np.isfinite(total) or total <= 0.0:
+            raise ValueError("Cannot select a parcel: active parcel weights sum to zero")
+        idx = int(ctx.rng.choice(indices, p=probabilities / total))
+    ctx.logger.verbose(f"selected parcel idx={idx} with pid={ctx.parcel_selection_ids[idx]}")
+    return int(idx)
+
+
 class PhysicalPlacementSelector:
     """Own the eligibility pool and selection cursor, not scientific state."""
 
@@ -57,7 +102,7 @@ class PhysicalPlacementSelector:
         indices = self._pool.active_selection_indices()
         if len(indices) == 0:
             return None
-        selection_index = ctx._sample_parcel_index(eligible_indices=indices)
+        selection_index = sample_parcel_index(ctx, indices)
         parcel_index = int(ctx.selection_source_idxs[selection_index])
         pid = str(ctx.parcel_ids[parcel_index])
         cps, self._cursor = self._pool.select_bmp(pid, ctx.rng, self._cursor)

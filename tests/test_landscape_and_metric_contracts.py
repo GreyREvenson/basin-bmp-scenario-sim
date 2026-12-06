@@ -46,7 +46,10 @@ def test_zero_dimension_grassed_design_rejected(field):
         validate_inventory(inventory)
 
 
-def test_complete_landscape_hash_prevents_hidden_geometry_change(tmp_path):
+def test_complete_landscape_hash_prevents_hidden_geometry_change(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+    from basin_bmp_sim.science.annual import inputs as annual_inputs
+
     shared, cfg, _ = _case('statistical_multi', tmp_path)
     ids = ['P1']
     strategy = BMPStrategy({'schema_version':1, 'base_seed':1, 'n_realizations':1,
@@ -55,10 +58,16 @@ def test_complete_landscape_hash_prevents_hidden_geometry_change(tmp_path):
                     'eligible_cps':[340],'downstream_pid':None}]})
     inventory = strategy.generate(1, 1)
     logger = logging.getLogger(__name__)
-    evaluate_annual_inventory(cfg, science_inputs(shared), inventory, np.random.default_rng(1), logger)
+    fingerprint = Mock(wraps=annual_inputs.fingerprint_upstream)
+    monkeypatch.setattr(annual_inputs, 'fingerprint_upstream', fingerprint)
+    prepared = science_inputs(shared)
+    for seed in (1, 2):
+        evaluate_annual_inventory(cfg, prepared, inventory, np.random.default_rng(seed), logger)
+    assert fingerprint.call_count == 1
     shared['parcel_perim_m'] = np.array([101.])
     with pytest.raises(ValueError, match='landscape fingerprint'):
         evaluate_annual_inventory(cfg, science_inputs(shared), inventory, np.random.default_rng(1), logger)
+    assert fingerprint.call_count == 2
     assert strategy.landscape_sha256 == landscape_fingerprint(ids, [1], [100], {'P1':None})
 
 

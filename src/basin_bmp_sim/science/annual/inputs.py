@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass, field
+from functools import cached_property
 import logging
 from typing import Any, Mapping
 
@@ -19,16 +20,10 @@ from basin_bmp_sim.domain.annual_input_keys import (
     DATA_POLLUTANT_LOAD_RATE, DATA_POLLUTANT_LOAD_RATE_IS_AGGREGATE,
     DATA_POLLUTANT_LOAD_RATE_PATHWAY_FRACTIONS, DATA_POLLUTANTS, DATA_RUSLE_INPUTS,
 )
+from basin_bmp_sim.domain.landscape import fingerprint_upstream
+from basin_bmp_sim.domain.parcel_graph import immediate_upstream_indices
 from basin_bmp_sim.science.formulations.plet_rusle.parameters import PLET_PATHWAY_VALUES
 from basin_bmp_sim.science.formulations.registry import validate_formulation_selection
-
-
-def _upstream_indices(downstream, pid_to_index):
-    upstream = [[] for _ in pid_to_index]
-    for pid, downstream_pid in downstream.items():
-        if pid in pid_to_index and downstream_pid in pid_to_index:
-            upstream[pid_to_index[downstream_pid]].append(pid_to_index[pid])
-    return tuple(tuple(indices) for indices in upstream)
 
 
 def _outlet_values(table, column):
@@ -123,6 +118,13 @@ class PreparedAnnualInputs:
     afo_inputs: Mapping[str, Any] | None = None
     feedlot_bmp_cps: frozenset[int] = frozenset()
 
+    @cached_property
+    def landscape_sha256(self) -> str:
+        """Hash this snapshot's immutable parcel dimensions and links on first use."""
+        return fingerprint_upstream(
+            self.parcel_ids, self.parcel_area_ha, self.parcel_perim_m, self.parcel_up_idxs
+        )
+
     @classmethod
     def from_loaded(cls, cfg: Mapping[str, Any], data: Mapping[str, Any],
                     logger: logging.Logger) -> PreparedAnnualInputs:
@@ -157,7 +159,7 @@ class PreparedAnnualInputs:
                 parcel_area_ha=tuple(parcels["area_ha"].astype(float)),
                 parcel_perim_m=tuple(parcels["perim_m"].astype(float)),
                 parcel_out_oids=tuple(tuple(map(str, routes[pid])) for pid in parcel_ids),
-                parcel_up_idxs=_upstream_indices(data[DATA_PARCEL_DOWN_MAP], pid_to_index),
+                parcel_up_idxs=immediate_upstream_indices(data[DATA_PARCEL_DOWN_MAP], pid_to_index),
                 outlet_oids=tuple(data[DATA_OUTLET_LOC]["oid"].astype(str)),
                 outlet_target_map=_outlet_values(data.get(DATA_OUTLET_TARGET), "target"),
                 outlet_mean_map=_outlet_values(data.get(DATA_OUTLET_MEAN), "mean"),

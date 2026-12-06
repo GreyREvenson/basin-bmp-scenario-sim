@@ -74,7 +74,9 @@ BMI backend. They implement the [inventory evaluator](../model_integration.md).
 A fixed-inventory evaluator prepares `PreparedAnnualInputs` once per parameter
 set. Its ordered geometry, outlet routing, upstream indices and scientific lookup
 tables cover every modeled parcel. An upstream parcel can therefore contribute
-to a wetland even when that parcel is ineligible for placement.
+to a wetland even when that parcel is ineligible for placement. The evaluator
+computes the landscape fingerprint when it first receives an inventory that
+declares one. Later comparisons reuse the fingerprint for that prepared domain.
 
 The native ensemble additionally prepares `PreparedPlacementInputs` from the
 validated strategy inputs. Each eligible host maps to its position in the full

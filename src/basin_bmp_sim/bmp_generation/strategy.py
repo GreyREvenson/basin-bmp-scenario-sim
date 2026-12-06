@@ -23,8 +23,7 @@ from basin_bmp_sim.config.keys import (
     DEFAULT_BUFFER_DEPTH_FT,
 )
 from basin_bmp_sim.domain.placement import OUTPUT_LINEAR_LENGTH, BMPDesign
-from basin_bmp_sim.domain.parcel import _sample_parcel_index
-from basin_bmp_sim.domain.parcel_graph import validate_acyclic_downstream_map
+from basin_bmp_sim.domain.parcel_graph import immediate_upstream_indices, validate_acyclic_downstream_map
 from basin_bmp_sim.common.statistics_validation import validate_numeric_stats
 from basin_bmp_sim.domain.practices import design_family
 from basin_bmp_sim.bmp_generation.selection import PhysicalPlacementSelector
@@ -32,7 +31,7 @@ from basin_bmp_sim.common.sampling import (
     _sample_from_stats, _piecewise_quantile_sample, _trunc_normal,
 )
 
-from basin_bmp_sim.domain.landscape import landscape_fingerprint
+from basin_bmp_sim.domain.landscape import landscape_fingerprint, normalize_landscape_id
 from basin_bmp_sim.domain.inventory import INVENTORY_SCHEMA_VERSION, validate_inventory, validate_design_dimensions
 SEED_POLICY = "numpy-seedsequence-spawn-uint64-v1"
 
@@ -42,14 +41,6 @@ def _number(value, label, *, positive=False):
     if positive and result == 0:
         raise ValueError(f"{label}: expected a finite positive number")
     return result
-
-
-def _pid(value):
-    if type(value) is int:
-        return str(value)
-    if not isinstance(value, str) or not value.strip() or value != value.strip():
-        raise ValueError("pid must be an integer or nonempty string without surrounding whitespace")
-    return value
 
 
 def _rows(value, label, *, empty=False):
@@ -75,7 +66,6 @@ def _cost_components(value, cps, family):
 
 
 class _PlacementState(SimpleNamespace):
-    _sample_parcel_index = _sample_parcel_index
     _sample_from_stats = _sample_from_stats
     _piecewise_quantile_sample = _piecewise_quantile_sample
     _trunc_normal = _trunc_normal
@@ -124,12 +114,12 @@ class BMPStrategy:
         wetland = "wetland" in self._families.values()
         for row in _rows(config["parcels"], "parcels"):
             _fields(row, {"pid", "area_ha", "perim_m", "weight", "eligible_cps"}, {"downstream_pid"}, "parcel")
-            pid = _pid(row["pid"])
+            pid = normalize_landscape_id(row["pid"])
             if pid in downstream:
                 raise ValueError(f"Duplicate parcel ID {pid}")
             if wetland and "downstream_pid" not in row:
                 raise ValueError("Wetland designs require explicit downstream_pid for every parcel (null for terminal parcels)")
-            downstream[pid] = None if row.get("downstream_pid") is None else _pid(row["downstream_pid"])
+            downstream[pid] = None if row.get("downstream_pid") is None else normalize_landscape_id(row["downstream_pid"], "downstream_pid")
             self._ids.append(pid)
             self._areas.append(_number(row["area_ha"], "area_ha", positive=True))
             self._perims.append(_number(row["perim_m"], "perim_m", positive=True))
@@ -148,17 +138,15 @@ class BMPStrategy:
         validate_acyclic_downstream_map(downstream)
         self.landscape_sha256 = landscape_fingerprint(self._ids, self._areas, self._perims, downstream)
         index = {pid: i for i, pid in enumerate(self._ids)}
-        self._up = [[] for _ in self._ids]
-        for pid, target in downstream.items():
-            if target is not None:
-                self._up[index[target]].append(index[pid])
+        self._up = immediate_upstream_indices(downstream, index)
         # Selection units are separate from the hydrologic parcel universe.
         # Features use their own IDs/weights, but retain their host parcel ID.
         self._features = []
         feature_ids = set()
         for row in _rows(config.get("features", []), "features", empty=True):
             _fields(row, {"feature_id", "pid", "weight", "eligible_cps"}, {"area_ha", "length_m"}, "feature")
-            fid, pid = _pid(row["feature_id"]), _pid(row["pid"])
+            fid = normalize_landscape_id(row["feature_id"], "feature_id")
+            pid = normalize_landscape_id(row["pid"])
             if fid in feature_ids or pid not in index:
                 raise ValueError("Duplicate feature ID or unknown feature host parcel")
             feature_ids.add(fid)

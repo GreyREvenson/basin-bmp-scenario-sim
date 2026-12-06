@@ -10,7 +10,7 @@ import pandas as pd
 
 from basin_bmp_sim.common.columns import COL_OID, COL_PID, COL_PID_DOWN
 from basin_bmp_sim.common.io import MissingInputTableError, read_geodataframe
-from basin_bmp_sim.common.landscape_geometry import (
+from basin_bmp_sim.config.parcel_geometry import (
     prepare_parcel_geometry, read_domain, read_parcel_layer, reproject_geometry,
 )
 from basin_bmp_sim.common.parameter_bounds import (
