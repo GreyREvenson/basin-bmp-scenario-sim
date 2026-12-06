@@ -2,7 +2,14 @@
 
 [Project overview](../readme.md)
 
-The framework was developed to help stakeholders assess the likelihood of meeting water-quality targets amid substantial uncertainty in BMP implementation and predicted watershed-scale response and separates physical implementation from scientific evaluation and decision support. The independent interface is generalizable to other environmental management problems. For water-quality applications, start with the [annual inventory evaluation guide](bundled_models/independent_inventory.md) or [East Fork watershed examples](../examples/east_fork/readme.md). For a minimal demonstration of the general core workflow, see the [runnable independent workflow tutorial](../examples/independent/readme.md), then use the references below.
+The framework generates physical BMP inventories, evaluates their environmental effects and compares implementation strategies. Start with the example that matches the question you want to answer.
+
+| I want to… | Start here |
+|---|---|
+| Compare the costs and water-quality outcomes of East Fork strategies | [East Fork studies](../examples/east_fork/readme.md) includes a six-evaluation installation check and a 3,000-evaluation stochastic example. |
+| Try the workflow with a small custom evaluator | [Independent tutorial](../examples/independent/readme.md) follows 12 physical inventories through a crossed scientific experiment. |
+| Configure and run my own study | [Study execution](study_execution.md) explains the study, strategy and evaluation inputs, retention and restart. |
+| Interpret or regenerate a completed report | [Graphical reporting](graphical_reporting.md) connects the decision report and figure index to the data retained by the study. |
 
 ## Core framework
 
@@ -26,6 +33,4 @@ The framework was developed to help stakeholders assess the likelihood of meetin
 
 ## Optional scientific implementations
 
-The [bundled annual model reference](bundled_models/index.md) documents the water-quality formulations, their scientific equations, inputs and outputs, and [fixed-inventory evaluation](bundled_models/independent_inventory.md). It also documents the direct native annual execution path. New models use the callable evaluator contract; the migration from the former annual coupling API is explained in [model integration](model_integration.md#migration-scope).
-
-For the two-command interface to run all strategies and report their results, see [study execution](study_execution.md).
+The [bundled annual model reference](bundled_models/index.md) describes the water-quality formulations, their scientific equations, inputs and outputs. Use the [fixed-inventory evaluation guide](bundled_models/independent_inventory.md) to evaluate physical inventories with these formulations. For changes to earlier Python imports or stored annual results, see the [source migration reference](source_migration.md).

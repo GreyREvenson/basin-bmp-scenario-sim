@@ -12,8 +12,8 @@ If you have any questions or want to read more, check out [EPA's Open Source Sof
 
 Read the [architecture guide](docs/framework_architecture.md) before changing
 internal responsibilities. Install with `python -m pip install -e ".[dev]"`
-for core development, or `python -m pip install -e ".[native,dev,bmi]"`
-for bundled models and annual coupling. Keep the independent workflow free of
+for core development, or `python -m pip install -e ".[native,dev]"`
+for bundled water-quality models and their tests. Keep the independent workflow free of
 native scientific dependencies. Prefer explicit state ownership and ordinary
 functions over unnecessary wrappers. Implement scientific evaluators against
 the documented [evaluation contract](docs/inventory_evaluation.md).

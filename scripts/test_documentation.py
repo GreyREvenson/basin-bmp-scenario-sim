@@ -115,21 +115,40 @@ def test_east_fork_standalone_geopackage(tmp_path):
                for p in output.glob('inventory_*.json'))
 
 
-def test_streaming_tutorial(tmp_path):
+def test_independent_study_commands(tmp_path):
     import json
-    from basin_bmp_sim.execution.stream_inventory import stream_ensemble
+    import shlex
+    import shutil
+    import subprocess
+    import sysconfig
     from basin_bmp_sim.outputs.streaming import iter_retained_evaluations
 
-    example = ROOT / 'examples/independent'
-    out = tmp_path / 'stream'
-    path = stream_ensemble(example / 'strategy.yaml', example / 'experiment.yaml', out,
-                           retention='summary', quantile_sample_size=32, batch_size=4)
-    manifest = json.loads(path.read_text())
-    summary = json.loads((out / 'summary.json').read_text())
-    assert manifest['status'] == 'complete' and manifest['completed_evaluations'] == 144
-    assert summary['n_inventories'] == 12
-    assert summary['decisions']['targets']['recharge_goal']['n'] == 144
-    assert not list(iter_retained_evaluations(out))
+    example = tmp_path / 'examples' / 'independent'
+    shutil.copytree(ROOT / 'examples' / 'independent', example)
+    guide = (example / 'readme.md').read_text(encoding='utf-8')
+    commands = [shlex.split(line) for line in guide.splitlines()
+                if line.startswith(('basin-bmp-run ', 'basin-bmp-report '))]
+    assert [args[0] for args in commands] == ['basin-bmp-run', 'basin-bmp-report']
+    for program, *args in commands:
+        executable = shutil.which(program, path=sysconfig.get_path('scripts')) or shutil.which(program)
+        assert executable, f'Install the project to run {program}'
+        subprocess.run([executable, *args], cwd=tmp_path, check=True)
+
+    study = tmp_path / 'outputs' / 'independent_study'
+    assert json.loads((study / 'study_manifest.json').read_bytes())['status'] == 'complete'
+    stream = study / 'runs' / 'illustrative_strategy'
+    manifest = json.loads((stream / 'run_manifest.json').read_bytes())
+    assert manifest['completed_evaluations'] == 144
+    assert not list(iter_retained_evaluations(stream))
+
+    report = study / 'report'
+    assert json.loads((report / 'report_manifest.json').read_bytes())['status'] == 'complete'
+    strategy, = json.loads((report / 'decision_report.json').read_bytes())['strategies']
+    assert strategy['evaluated_implementation']['n_inventories'] == 12
+    assert strategy['decisions']['targets']['recharge_goal']['n'] == 144
+    figures = report / 'figures'
+    plots = json.loads((figures / 'plot_index.json').read_bytes())['plots']
+    assert plots and all((figures / plot['file']).is_file() for plot in plots)
 
 
 def test_canonical_east_fork_studies(tmp_path):

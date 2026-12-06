@@ -23,11 +23,11 @@ flowchart TD
     E --> A
 ```
 
-- **Generate:** sample eligible locations, practice types, designs and optional costs, subject to implementation constraints. No environmental model is required.
-- **Evaluate:** supply a scientific evaluator that consumes an inventory and returns named environmental metrics with declared units and spatial and temporal supports. 
-- **Inform:** summarize distributions of environmental outcomes, assess joint budget and environmental target attainment, compare strategy trade-offs and investigate variation in implementation, scientific parameters and conditional performance.
+- **Generate physical inventories.** Sample eligible locations, practice types, designs and optional costs under the implementation constraints.
+- **Evaluate each inventory.** A scientific evaluator returns named environmental metrics with declared units and spatial and temporal supports.
+- **Compare strategies.** Summarize environmental outcomes, estimate joint budget and target attainment, and investigate variation in implementation, scientific parameters and conditional performance.
 
-One study coordinates all configured strategies under one shared evaluation definition. To compare alternative model formulations, evaluate retained inventories in separate scientific runs or configure separate studies; the study command does not automatically cross a list of formulations. See the [terminology reference](docs/terminology.md) and [study configuration guide](docs/study_execution.md).
+One study coordinates all configured strategies under one shared evaluation definition. To compare model formulations on identical implementations, retain the physical inventories and evaluate them separately with each formulation. See the [terminology reference](docs/terminology.md) and [study configuration guide](docs/study_execution.md).
 
 Water quality is the original and primary application, but the experimental machinery is not specific to pollutants or a particular environmental model. Problems involving spatially distributed management interventions may be able to use the same approach to evaluate groundwater recharge, flood mitigation, carbon storage, habitat or other environmental outcomes. The selected scientific model must provide the appropriate calculations; these additional applications are not claims of bundled scientific capabilities.
 
@@ -39,25 +39,30 @@ Read [concepts and experimental design](docs/concepts.md) and [uncertainty repre
 
 ## Quick start
 
-Requires Python 3.10 or newer. From the repository root, install the core framework (NumPy, pandas and PyYAML):
-
-```bash
-python -m pip install -e .
-```
-
-For the primary water-quality use case, install the optional native dependencies and follow the [stochastic East Fork planning demonstration](examples/east_fork/readme.md#stochastic-water-quality-planning-demonstration). It compares three implementation strategies with stochastic pollutant generation, BMP performance, costs and uncertain failure probabilities. It produces percentile envelopes and probability-of-attainment curves and heatmaps. The distributed scientific inputs and decision thresholds are illustrative, not a calibrated assessment or recommended regulatory targets.
-
-The full demonstration executes 3,000 scientific evaluations. Use the [small software smoke test](examples/east_fork/readme.md#uncertainty-informed-water-quality-planning-tutorial) if you only want to check installation and the end-to-end workflow. Its six evaluations across two strategies are deliberately not a scientific uncertainty demonstration.
+Use Python 3.10 or newer and run the commands from the repository root. Start with the small East Fork water-quality study. It evaluates three physical inventories per strategy with fixed scientific inputs. The two strategies cap cover-crop placement at 20 and 10, respectively.
 
 ```bash
 python -m pip install -e ".[native]"
+basin-bmp-run examples/east_fork/statistical/deterministic/study.yaml outputs/east_fork_smoke_study
+basin-bmp-report outputs/east_fork_smoke_study
+```
+
+The run command executes every strategy in the study. The report command reads the completed study and produces a strategy comparison and figures. Under `outputs/east_fork_smoke_study/`, open `report/decision_report.json` for numerical results and `report/figures/plot_index.json` to find the figures. Six evaluations are enough to check that the workflow runs. They give little information about the tails of an outcome distribution.
+
+### Run a larger water-quality study
+
+The stochastic East Fork example evaluates three strategies, each with 100 physical inventories, five scientific parameter sets and two conditional replicates (3,000 evaluations). Use a fresh output directory for each new run.
+
+```bash
 basin-bmp-run examples/east_fork/statistical/stochastic/study.yaml outputs/east_fork_study
 basin-bmp-report outputs/east_fork_study
 ```
 
-In each self-contained parameterization directory, `study.yaml` defines management alternatives, `evaluation.yaml` defines the scientific experiment, and `formulation.yaml` configures the selected model formulation. Costs come from the local `bmp_cost.csv`; the full example defines alternatives inline rather than repeating the common strategy inputs. The first command executes all three configured strategies. The second analyzes the verified completed runs and generates all applicable figures under `outputs/east_fork_study/report/`. The [study execution guide](docs/study_execution.md) explains both streaming and decoupled modes, retention, resume and reporting. The [East Fork guide](examples/east_fork/readme.md) explains how to reduce the example's size or use the small six-evaluation, two-strategy smoke study. See the [annual model integration reference](docs/bundled_models/independent_inventory.md) for the optional bundled formulations, or integrate your own water-quality model.
+The study compares percentile envelopes and the probability of reaching illustrative load-reduction targets within a budget. Those probabilities depend on the supplied landscape, strategy constraints, costs, scientific assumptions and thresholds. The [East Fork guide](examples/east_fork/readme.md) explains how to run a smaller preview, scale up a copy and read each figure.
 
-To learn the core workflow without native dependencies, run the included small, synthetic [independent workflow tutorial](examples/independent/readme.md):
+### Try the model-independent workflow
+
+This synthetic two-parcel example crosses 12 physical inventories with three parameter sets and four replicates. Its evaluator returns a treated-area recharge proxy. Install the reporting extra to run the example and render its figures.
 
 ```bash
 python -m pip install -e ".[reporting]"
@@ -65,15 +70,7 @@ basin-bmp-run examples/independent/study.yaml outputs/independent_study
 basin-bmp-report outputs/independent_study
 ```
 
-For specialized experiments, see [decomposing the study commands](docs/advanced_commands.md). The four East Fork formulation/parameterization directories include illustrative animal feeding operation inputs.
-
-For real landscapes, read parcel dimensions, eligibility, weights and drainage directly from a GeoPackage and optionally export normalized GIS join tables. See the [GIS workflow](docs/gis_workflow.md) and runnable East Fork example.
-
-In the decoupled workflow, the generator exports a JSON file per physical inventory. The evaluator reads the same inventories for each experiment and produces individual responses, a summary and a run manifest. Use new or empty output directories and check the manifest for `complete`. The tutorial intentionally demonstrates generalizability beyond water quality with a simple treated-area/recharge proxy, **not a calibrated hydrologic model**.
-
-For large uncertainty experiments, the [streaming workflow](docs/streaming_execution.md) generates and evaluates inventories in bounded batches, updates ensemble statistics and decision targets, and optionally retains only selected results. It supports parallel evaluation and checkpoint recovery.
-
-To connect your own model, supply a Python factory returning a callable `evaluate(inventory, rng)` with a required `metric_specs` declaration. A deterministic evaluator may ignore the RNG. An evaluator can run Python calculations or an external program and return the declared numerical responses. The framework owns its prepared lifetime and calls an optional `close()` method for resource cleanup. See the [model integration guide](docs/model_integration.md) and [evaluation configuration reference](docs/inventory_evaluation.md).
+To adapt a study, use `study.yaml` to name the strategies and choose the execution mode, define placement rules and costs in the strategy inputs, and select the evaluator, metrics and scientific experiment in the evaluation file. The East Fork evaluator also reads a local `formulation.yaml`. For paired comparisons across formulations, a decoupled study saves each physical inventory for reuse. Streaming studies can instead retain ensemble summaries, selected responses or detailed records. See the [independent tutorial](examples/independent/readme.md), [study configuration guide](docs/study_execution.md) and [GIS workflow](docs/gis_workflow.md).
 
 ## Documentation
 
@@ -95,20 +92,7 @@ To connect your own model, supply a Python factory returning a callable `evaluat
 
 See the [complete documentation index](docs/index.md).
 
-For developers, all figure renderers are under `analysis/reporting`, numerical
-annual BMP summaries are under `analysis/annual`, persisted annual trajectory
-I/O is under `outputs`, and software checks are under `verification`. The
-[terminology and import guide](docs/terminology.md#python-import-changes-and-compatibility)
-lists the renamed Python modules and commands. The two primary study commands
-and completed scientific output formats remain unchanged.
-
-## Annual execution during migration
-
-The study workflow evaluates physical inventories through a model-neutral Python callable. The bundled native annual workflow also uses direct Python calls. New scientific integrations implement the [evaluator contract](docs/model_integration.md); they do not need a prescribed internal model lifecycle. The former BMI adapters and selected-backend API have been removed. See the [source and execution migration guide](docs/source_migration.md) for changed Python imports and historical result support, and [developer verification](docs/release_verification.md) for checks of the supported study workflow.
-
-The bundled annual formulations evaluate fixed inventories through the optional [water-quality evaluator](docs/bundled_models/independent_inventory.md), including compatible animal feeding operation configurations. Install the native dependencies with `python -m pip install -e ".[native]"`. See [bundled scientific implementations](docs/bundled_models/index.md) for scientific assumptions, configurations and examples.
-
-An `AnnualReplayRecord` saves the native annual run’s placement choices, designs, scientific response draws, recovery gains and costs. Replaying it requires the original scientific inputs and matching seeds. It is distinct from the physical inventory used to compare formulations. See [the replay explanation](docs/terminology.md#what-is-an-annual-replay-record).
+Scientific integrations supply a Python factory that prepares an evaluator with a `metric_specs` declaration and an `evaluate(inventory, rng)` callable. A deterministic calculation can ignore the RNG. For a bundled annual formulation, the [fixed-inventory evaluation guide](docs/bundled_models/independent_inventory.md) describes the water-quality evaluator and supported animal feeding operation inputs. The [model integration guide](docs/model_integration.md) explains how to connect another model.
 
 ## Scope and reproducibility
 

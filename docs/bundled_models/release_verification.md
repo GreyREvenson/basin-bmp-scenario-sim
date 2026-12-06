@@ -4,8 +4,9 @@
 
 ## What the checks establish
 
-The software-check package is `basin_bmp_sim.verification`. It verifies the
-plain evaluator and primary study workflow used by the framework:
+Use `basin_bmp_sim.verification` when a release reviewer needs recorded
+evidence for a particular study. The checks exercise the evaluator and the
+same study execution and reporting commands used for ordinary runs.
 
 - A factory receives `(parameters, input_files)` and returns an evaluator
   called as `(inventory, rng)`.
@@ -22,8 +23,7 @@ plain evaluator and primary study workflow used by the framework:
 - Resuming an already completed checkpoint preserves its files, and completed
   analyses and figures are generated without changing the existing run files.
 
-There is no separate model clock, grid or variable-access protocol for these
-checks. Additional models implement the [inventory evaluator contract](../model_integration.md).
+Additional models implement the [inventory evaluator contract](../model_integration.md).
 The selected factory is trusted executable code. A factory that raises before
 returning an evaluator owns cleanup of its partially allocated resources.
 
@@ -34,35 +34,24 @@ illustrative evaluator demonstrates integration, not watershed hydrology.
 
 ## Regression and configuration checks
 
-From the repository root, install the appropriate optional dependencies and
-run the tests:
-
-```bash
-python -m pip install -e ".[native,dev]"
-python -m pytest tests
-python -m pytest scripts/test_documentation.py
-```
-
-The ordinary suite uses synthetic inputs. The documentation checks depend on
-shipped example files and remain opt-in. Preserve golden results and RNG draw
-order during a behavior-preserving refactor. Review changes to annual
-hydrology, BMP response, mass ledgers, pathway accounting and outlet reductions
-independently of integration verification.
-
-The separate configured annual smoke test is:
+For the routine regression suite and shipped tutorials, follow the
+[contributor checks](../release_verification.md#contributor-checks). To
+exercise a specific annual configuration, install `.[native,dev]` and pass
+the formulation YAML to the single-realization smoke test. This example uses
+the deterministic East Fork PLET/RUSLE configuration.
 
 ```bash
 python -m pytest tests_cfg/test_user_config_integration.py --model-config examples/east_fork/plet_rusle/deterministic/formulation.yaml
 ```
 
-For the actual spawned-study integration test, set
-`BASIN_BMP_PORTABILITY_STUDY` to a small streaming study YAML and run:
+For a configured streaming study, set `BASIN_BMP_PORTABILITY_STUDY` to
+the path of its study YAML and run the two-worker portability test.
 
 ```bash
 python -m pytest tests_cfg/test_study_spawn_integration.py
 ```
 
-A missing-input or missing-dependency skip is not a successful check.
+A skipped test leaves that configuration unverified.
 
 ## Collect evidence on the current host
 
@@ -210,9 +199,9 @@ Reporting evidence checks the completion manifest, referenced figure files
 and preservation of completed run files. It does not judge figure appearance
 or scientific usefulness.
 
-## Verification report migration
+## Evidence schema
 
-The current evidence contract is version **5**:
+The collector writes version **5** of each report.
 
 | Report | Version field and required value | Required scope |
 |---|---|---|
@@ -220,25 +209,15 @@ The current evidence contract is version **5**:
 | Portability | `portability_schema_version: 5` | `study_serial_spawn_completed_resume_and_reporting_verification` |
 | Release gate | `release_gate_schema_version: 5` | Review of matching acceptance and Windows/Linux study reports |
 
-The filenames remain `acceptance.json`, `windows.json` and `linux.json`.
-Historical version-4 evidence exercised a retired interface and cannot
-qualify for the current gate. Preserve old reports as historical records,
-then collect fresh evidence in a new directory. Do not edit version fields,
-scopes, operating systems or hashes to make old evidence appear current.
-
-This migration is separate from completed scientific outputs. Their public
-schemas and filenames are unchanged; compatible completed studies remain
-analyzable and plottable under the normal manifest checks. Partial checkpoints
-remain tied to their recorded source identity. See [run integrity](run_integrity.md).
+If the gate reports an incompatible schema or scope, collect fresh evidence
+with the current framework in a new directory. Partial scientific checkpoints
+have their own source identity checks. See [run integrity](run_integrity.md).
 
 ## Package and release review
 
-Build a wheel, install it and its selected dependencies into a separate
-environment outside the repository, and verify all installed commands. Check
-that the wheel includes the callable reference evaluator, bundled reference
-CSV and MIT license. Run a copied independent example in that environment.
-The [developer verification guide](../release_verification.md#package-verification)
-lists the commands.
+For a wheel build, exercise the installed study and report commands outside
+the checkout using a fresh copy of the independent example. See the
+[package verification commands](../release_verification.md#package-verification).
 
 Collect actual Windows and Linux evidence, inspect the recorded environments
 and counts, and separately assess scientific validity and undeclared

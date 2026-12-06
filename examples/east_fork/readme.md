@@ -1,116 +1,73 @@
 # East Fork watershed studies
 
-[Main README](../../readme.md) | [Configuration](../../docs/bundled_models/configuration.md)
-
-All commands below are run from the repository root after `python -m pip install -e ".[native]"`.
-There is one self-contained primary input set per formulation and parameterization. Each contains its own physical, scientific, and economic inputs; no common input directory is required.
-
-```text
-east_fork/
-  statistical/
-    deterministic/      # fixed scientific and cost inputs
-    stochastic/         # stochastic scientific and cost inputs
-  plet_rusle/
-    deterministic/      # fixed scientific and cost inputs
-    stochastic/         # stochastic scientific and cost inputs
-    reference/          # PLET workbook and alternative concentration-increment AFO input
-```
-
-Each of the four parameterization directories has the same layout (with `huc_parameters.gpkg` only for PLET/RUSLE):
-
-```text
-<parameterization>/
-  study.yaml
-  evaluation.yaml
-  formulation.yaml
-  domain.gpkg
-  parcels.gpkg
-  outlets.gpkg
-  huc_parameters.gpkg   # PLET/RUSLE only
-  bmp_efficiency.csv
-  bmp_cost.csv
-  field_practice_weights.csv
-  animal_operations.gpkg
-  excretion_factors.csv
-  strategies/          # optional; deterministic statistical example
-  reference/
-    BMP Efficiency References Doc 082023.pdf
-```
-
-Boundary, outlet, field-practice weight and reference files are intentionally duplicated so that each primary input set is easy to copy and modify independently. The cost and excretion tables are the corresponding deterministic or stochastic versions, also copied into each directory. If you intend to compare formulations on an identical landscape, keep their parcel geometry, domain, and drainage relationships compatible. Edits to one copy do not propagate to the others.
-
-`study.yaml` specifies the management alternatives, execution and analysis. `formulation.yaml` specifies the scientific model formulation and its parameterization; `evaluation.yaml` defines the uncertainty experiment and refers to that formulation. Scientific assets are discovered from the formulation YAML and fingerprinted automatically. The same local `bmp_cost.csv` supplies costs to the native and independent workflows. AFO inputs are part of every primary configuration, with mass-based loading (Option A) in both formulations. Fixed AFO field counts use the original median, nearest eligible field selection and fixed reference excretion means; stochastic inputs retain the original field-count distribution and reference excretion uncertainty. The supplied animal populations and feedlot efficiencies remain fixed in both parameterizations. These inputs are illustrative, not surveyed AFOs or calibrated watershed data. Statistical background loads are assumed to exclude the added sources; this is not independently established. See [AFO input metadata](../../docs/bundled_models/afo_example_metadata.md).
-
-The primary studies compare costed field practices. CPS 313 (feedlot waste storage) is available to the scientific evaluator, but excluded from native selection via zero weight and from costed study strategies because no facility cost estimate is supplied. To evaluate a feedlot intervention, declare eligible AFO features (ID, host PID, area) in a strategy and use `design_family: feature`; specify a defensible project or dimension-based cost, or leave cost unknown and omit Pareto/cost objectives. See [fixed-inventory AFO evaluation](../../docs/bundled_models/independent_inventory.md#animal-feeding-operations-and-feedlot-practices). AFO sources remain active even when no feedlot BMP is placed.
-
-Use the two primary commands for each study, selecting a new output directory. The [advanced commands guide](../../docs/advanced_commands.md) explains individual stages, reuse of physical inventories and the separate feedback-dependent native interface.
-
-| Model formulation and parameterization | Study configuration | Scientific configuration |
-|---|---|---|
-| Statistical, deterministic | `statistical/deterministic/study.yaml` | `statistical/deterministic/formulation.yaml` |
-| Statistical, stochastic | `statistical/stochastic/study.yaml` | `statistical/stochastic/formulation.yaml` |
-| PLET/RUSLE, deterministic | `plet_rusle/deterministic/study.yaml` | `plet_rusle/deterministic/formulation.yaml` |
-| PLET/RUSLE, stochastic | `plet_rusle/stochastic/study.yaml` | `plet_rusle/stochastic/formulation.yaml` |
-
-For example, to run the small PLET/RUSLE stochastic study:
-
-```bash
-basin-bmp-run examples/east_fork/plet_rusle/stochastic/study.yaml outputs/plet_stochastic
-basin-bmp-report outputs/plet_stochastic
-```
-
-The PLET/RUSLE studies are small checks (three fixed-science evaluations or twelve stochastic evaluations), not equivalent in size to the full statistical demonstration. Deterministic *scientific* inputs do not imply deterministic placement: the fixed-science studies retain placement variability, with fixed design and cost inputs. For a fully deterministic native run, consult its formulation YAML flags. To use fixed scientific inputs with uncertain placement, select the deterministic study rather than a separate semi-stochastic scientific input set.
-
-## Stochastic water-quality planning demonstration
-
-Use this example to explore the relationship between implementation effort, investment, uncertain environmental responses and likelihood of achieving a target. It uses the distributed **stochastic statistical** input dataset (2,563 parcels), rather than the fixed scientific inputs in the smoke test below. The demonstration compares:
-
-| Strategy | Maximum placements | Eligible practices (illustrative relative weights) |
-|---|---:|---|
-| `mixed_100` | 100 | Cover crops (340), no-till (329), nutrient management (590), equal weights |
-| `mixed_300` | 300 | Same mixed strategy |
-| `cover_300` | 300 | Cover crops only |
-
-Each strategy generates 100 inventories, evaluated under five sampled failure-probability parameter sets and two conditional scientific repetitions: 1,000 evaluations per strategy (3,000 overall). These are teaching ensemble sizes, not evidence of convergence or independent observations. The distributed pollutant load-rate and BMP efficiency distributions are reused, and cost components are read directly from `statistical/stochastic/bmp_cost.csv` (costs are specified in USD/ha). Delivery ratios are still fixed at one in the supplied dataset; no empirical delivery-ratio distributions have been invented. The parcel layer does not provide verified practice-specific eligibility, so the demonstration retains the explicit uniform eligibility assumption. It is not an adoption forecast, calibrated scientific assessment or regulatory recommendation.
-
-The illustrative TN target is 42,000 kg/yr of delivered reduction, with a $600,000 comparison budget. The target was chosen to span the response range in a small preliminary experiment, not as a recommended watershed target. The response grid spans multiple investment levels and percentage reductions of the *paired modeled baseline*; it is not tied to just one target. Costs represent the supplied practice component assumptions, not a complete discounted life-cycle economic analysis. The generation cap, not a hard budget, controls the complete inventories; each plotted budget uses the last affordable attributed prefix. Percentile envelopes use all 1,000 evaluations at these settings, with a bounded capacity of 1,000. Larger runs can use approximate envelopes without retaining every result.
-
-Run all simulations, then generate the complete report and all applicable graphs:
-
-```bash
-basin-bmp-run examples/east_fork/statistical/stochastic/study.yaml outputs/east_fork_study
-basin-bmp-report outputs/east_fork_study
-```
-
-The first command runs the three strategies into `runs/` within the study output directory. The second verifies the completed runs and produces `report/decision_report.json` and `report/figures/plot_index.json` plus SVG figures. No scientific evaluation is repeated by reporting. A completed study also contains its original `study.yaml`, the generated `analysis.yaml`, and a plan and manifest with hashes. Use `--resume` with the first command after interruption; use `--workers 4` to change the streaming worker count without editing YAML. To produce another report, give `basin-bmp-report` a new `--output-dir`.
-
-For a smaller exploratory run, copy the entire `statistical/stochastic/` parameterization folder, reduce `strategy_defaults.n_realizations` in `study.yaml` and `experiment.parameter_sets` / `experiment.replicates` in `evaluation.yaml`, and use the copied `study.yaml` with a fresh output directory. The three strategy alternatives are defined inline in the master study; the small deterministic statistical study demonstrates optional reusable strategy files. Keep the scientific experiment consistent across strategies. For substantive analyses investigate convergence and reconsider the illustrative scientific assumptions. The full stochastic example is not part of the ordinary regression suite.
-
-Use `workflow: decoupled` instead of `streaming` in the study YAML and remove its `streaming:` block (optionally set `gis_tables: true`) to retain complete inventories and evaluation records. The same two commands work; see [study execution](../../docs/study_execution.md) for options and limitations. The lower-level commands remain available when reusing inventories with alternative scientific formulations.
+Use the deterministic statistical study to check installation and compare two cover crop strategies. Use the stochastic statistical study to explore how placement, cost and pollutant response affect the chance of meeting a nitrogen-reduction target. Two smaller studies exercise the PLET/RUSLE formulation on the same watershed.
 
 ## Uncertainty-informed water-quality planning tutorial
 
-**Small software smoke test.** This end-to-end example illustrates how a stakeholder could investigate the likelihood of meeting an annual nitrogen-load reduction objective within an implementation budget under uncertainty. The landscape contains real East Fork parcel geometry, but the scientific coefficients, selection rules, costs and targets are illustrative. Do not interpret its numerical results as a calibrated watershed assessment or an actual adoption forecast.
-
-Run the small two-strategy software check using the same interface:
+**Start with the six-evaluation smoke study.** From the repository root, install the model and plotting dependencies with `python -m pip install -e ".[native]"`. Choose a fresh output directory and run these two commands.
 
 ```bash
 basin-bmp-run examples/east_fork/statistical/deterministic/study.yaml outputs/east_fork_smoke_study
 basin-bmp-report outputs/east_fork_smoke_study
 ```
 
-The two strategies generate up to 20 or 10 cover crop implementations per inventory. Each has 12 generated inventories, but the evaluation selects only IDs 1–3 under one fixed scientific parameter set and one repetition (three scientific evaluations per strategy, six overall). The study uses the clipped parcel domain, delivery network and paired modeled TN, TP and TSS predictions at outlet `1` in kg/yr. The target is a 100 kg/yr paired nitrogen reduction, with a $20,000 comparison budget. These targets and uniform eligibility assumptions are illustrative. With streaming, only the evaluated inventories are generated. See [uncertainty experiments](../../docs/uncertainty_experiments.md) and [ensemble analysis](../../docs/ensemble_analysis.md) for interpretation.
+The first command runs both strategies. One allows up to 20 cover crop placements per inventory and the other allows 10. Each strategy file defines 12 possible realizations. The study streams only the three IDs selected in `evaluation.yaml` (1, 2 and 3). Scientific inputs and design assumptions are fixed while parcel placement can vary. Each inventory receives one evaluation of annual total nitrogen (TN), total phosphorus (TP) and total suspended solids (TSS) export at outlet `1`.
+
+The second command verifies the completed study and produces its report. Open `outputs/east_fork_smoke_study/report/decision_report.json` and compare each strategy's `decisions.targets` with `decisions.joint_budget_targets`. In the shipped, seeded example, both strategies meet the 100 kg/yr TN reduction target in all three evaluations. Adding the $20,000 budget changes the count to zero of three for the 20-placement strategy and two of three for the 10-placement strategy. Each outcome changes the fraction by one third. This is enough to check the meaning of the two measures.
+
+Open `report/figures/plot_index.json` under the same study directory to find the SVGs by plot type and see why a plot was skipped. The `budget` plot shows attainment at each specified investment level using the ordered placements in an inventory.
+
+## Choose a study
+
+All four studies use summary-only streaming. The table counts distinct inventories **evaluated per strategy**. Total evaluations are the product of strategies, evaluated inventories per strategy, parameter sets and replicates per set.
+
+| Study configuration | Strategies and maximum placements per inventory | Inventories per strategy | Parameter sets × replicates | Total evaluations | Scientific configuration |
+|---|---|---:|---:|---:|---|
+| [Statistical, deterministic](statistical/deterministic/study.yaml) | Cover crops, 20 or 10 | 3 of 12 | 1 × 1 | 6 | [Formulation](statistical/deterministic/formulation.yaml) |
+| [Statistical, stochastic](statistical/stochastic/study.yaml) | Mixed practices, 100 or 300, and cover crops, 300 | 100 | 5 × 2 | 3,000 | [Formulation](statistical/stochastic/formulation.yaml) |
+| [PLET/RUSLE, deterministic](plet_rusle/deterministic/study.yaml) | Cover crops, 20 | 3 | 1 × 1 | 3 | [Formulation](plet_rusle/deterministic/formulation.yaml) |
+| [PLET/RUSLE, stochastic](plet_rusle/stochastic/study.yaml) | Cover crops, 20 | 3 | 2 × 2 | 12 | [Formulation](plet_rusle/stochastic/formulation.yaml) |
+
+To run either PLET/RUSLE example, give `basin-bmp-run` its `study.yaml` path from the repository root and a fresh output directory, then give that output directory to `basin-bmp-report`. For example, use `examples/east_fork/plet_rusle/stochastic/study.yaml` and `outputs/plet_stochastic`.
+
+## Stochastic water-quality planning demonstration
+
+The full statistical study compares two questions. At the same mix of practices, what changes when the placement limit rises from 100 to 300? At the same limit of 300, what changes when all placements are cover crops? The mixed strategies give equal practice-selection weights to cover crops (CPS 340), no-till (329) and nutrient management (590). All three strategies use the 2,563-parcel East Fork landscape and draw costs from the local `bmp_cost.csv`.
+
+```bash
+basin-bmp-run examples/east_fork/statistical/stochastic/study.yaml outputs/east_fork_study
+basin-bmp-report outputs/east_fork_study
+```
+
+Each of the 100 physical inventories per strategy is evaluated under five sampled BMP failure probabilities, with two conditional replicates per parameter set. This gives 1,000 scientific evaluations per strategy. The $600,000 comparison budget and the target of a 42,000 kg/yr reduction in annual TN export both apply at the decision stage. The placement cap sets the maximum inventory size. The budget curve uses the last affordable prefix of each inventory's ordered placements and their attributed pollutant reductions.
+
+Open `outputs/east_fork_study/report/figures/plot_index.json`. Look for the `envelope` plots to see the spread of modeled reductions as placement count or cost increases. The `heatmap` shows the fraction meeting each required percentage reduction from its paired baseline across the predefined budgets. To compare the named target across the three strategies, use the `budget` plot and check the evaluation counts in `report/decision_report.json`. These fractions describe model outcomes under the supplied assumptions. The examples use uniform practice eligibility, fixed delivery ratios of one in the statistical inputs, and illustrative costs and targets. A watershed planning estimate would require local evidence for those assumptions and an assessment of sampling variability.
+
+### Run a smaller stochastic preview
+
+1. Copy the entire `examples/east_fork/statistical/stochastic` directory to `local_studies/east_fork_preview` under the repository root. The copied directory should contain `study.yaml`, `evaluation.yaml`, `formulation.yaml` and their assets.
+2. In the copied `study.yaml`, change `strategy_defaults.n_realizations` from 100 to 3. In the copied `evaluation.yaml`, change `experiment.parameter_sets` from 5 to 2. Keep `experiment.replicates` at 2.
+3. Run and report the copy in a fresh directory.
+
+```bash
+basin-bmp-run local_studies/east_fork_preview/study.yaml outputs/east_fork_preview
+basin-bmp-report outputs/east_fork_preview
+```
+
+The preview evaluates 9 distinct inventories across the three strategies and produces 36 evaluations. It exercises the same placement limits, targets and budget grid as the full demonstration. Use the preview to check how to read the report before running the larger experiment.
 
 ### Streaming and comparing management strategies
 
-The study defaults to summary-only streaming. The comparison uses verified summaries and the decision definitions fixed at execution time; it is not optimization or a paired significance test. To use the decoupled workflow instead, select `workflow: decoupled`, remove the `streaming:` block and use a new directory. The complete physical ensemble and evaluated subset then have separate physical denominators.
+Each completed study records its plan and manifest at the root and its strategy outputs under `runs/`. Reporting reads the saved results. To resume an interrupted streaming study, repeat its run command with `--resume`. To produce another report from a completed study, pass a fresh directory with `basin-bmp-report STUDY_DIR --output-dir NEW_REPORT_DIR`.
 
-To compare scientific formulations, retain the original inventories and use a separate evaluation configuration with the PLET/RUSLE formulation YAML (see the [fixed-inventory guide](../../docs/bundled_models/independent_inventory.md)). The original inventories and the compatible scientific landscape must remain unchanged. For physical GIS outputs and preparation details, see the [GIS workflow](../../docs/gis_workflow.md).
+For a comparison that evaluates identical physical inventories with different scientific formulations, copy a study, set `workflow` to `decoupled` and remove the `streaming` block. Run it in a fresh directory to retain the inventories. Then reuse those inventories with the second evaluation configuration and a compatible scientific landscape. See the [study execution guide](../../docs/study_execution.md), [fixed-inventory evaluation guide](../../docs/bundled_models/independent_inventory.md) and [ensemble analysis guide](../../docs/ensemble_analysis.md).
 
-## Native coupled execution and alternative AFO method
+## Inputs and model options
 
-The four `formulation.yaml` files are also native annual configurations. Their placement weights, limits and execution settings apply only to native annual runs; independent strategies instead use the study or optional strategy YAML. Feedlot practice codes are declared in the evaluation as an explicit source-targeting safeguard and must agree with the formulation. Native sequential placement and response use a separate workflow from the independent study commands. See [advanced commands](../../docs/advanced_commands.md) for native invocation. The PLET/RUSLE concentration-increment method remains available using `plet_rusle/reference/afo_concentration.gpkg`; follow the [method-specific configuration instructions](../../docs/bundled_models/animal_feeding_operations.md#repeatable-demonstration). There are no separate legacy AFO model configurations or semi-stochastic duplicate scientific input sets.
+Each parameterization directory contains its own inputs. `study.yaml` defines the management alternatives and analysis, `evaluation.yaml` defines the experiment and metrics, and `formulation.yaml` selects the model settings and scientific data. The deterministic statistical study references reusable strategies under `strategies/`. The other studies define strategies inline. When copying a study, include the local GeoPackages, CSVs and reference files. See the [configuration guide](../../docs/bundled_models/configuration.md) and [GIS workflow](../../docs/gis_workflow.md).
 
-## Fixed-inventory water-quality integration smoke tests
+All four studies include mass-based loading from illustrative animal feeding operations (AFOs). The animal populations and feedlot efficiencies are fixed. The statistical calculations assume their background loads exclude these added sources. The study strategies place field practices. To study a feedlot intervention (CPS 313), specify eligible AFO features and supply the facility cost if the comparison uses cost objectives. See the [AFO input metadata](../../docs/bundled_models/afo_example_metadata.md) and [feedlot evaluation guide](../../docs/bundled_models/independent_inventory.md#animal-feeding-operations-and-feedlot-practices).
 
-With the development and native extras installed, run `python -m pytest scripts/test_water_quality_integration.py` to evaluate identical field BMP inventories in the two bundled models and identical feedlot BMP inventories in both mass-based model formulations and the alternate PLET concentration-increment method. The checks use the complete hydrologic domain and its clipped metric parcel areas, with 20 field BMP implementations or two feedlot implementations per inventory. The full tutorial test also checks streaming and decoupled results and the summary-only strategy comparison. They are separate from the ordinary tests and are not calibrated predictions. For your own independent runs, follow the [AFO fixed-inventory guide](../../docs/bundled_models/independent_inventory.md#animal-feeding-operations-and-feedlot-practices), including explicit source-targeting declarations and cost limitations.
+The same four `formulation.yaml` files support native annual runs with feedback between placement and response. Their native placement settings apply to that workflow. PLET/RUSLE also includes an alternative concentration-increment input under `plet_rusle/reference/`. See the [native commands](../../docs/advanced_commands.md) and [alternative AFO configuration](../../docs/bundled_models/animal_feeding_operations.md#repeatable-demonstration).
+
+With the development and native extras installed, `python -m pytest scripts/test_water_quality_integration.py` checks common field and feedlot inventories across the bundled formulations and exercises streaming and decoupled analysis.

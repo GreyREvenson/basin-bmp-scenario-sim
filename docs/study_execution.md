@@ -1,70 +1,26 @@
-# Execute and report a complete study
+# Run and report a study
 
-The model-independent study interface runs all implementation strategies sharing a scientific evaluation definition. Use two commands from the repository root or another working directory:
+A study compares named BMP implementation strategies under one scientific evaluation definition. `basin-bmp-run` generates physical inventories and evaluates them for each strategy. `basin-bmp-report` reads the completed study, compares the results and writes figures. For installation and a runnable East Fork example, see the [quick start](../readme.md#quick-start).
 
-```bash
-basin-bmp-run study.yaml outputs/study
-basin-bmp-report outputs/study
-```
+## Configuration roles and terminology
 
-Install `.[reporting]` to produce figures, or `.[native]` for the bundled annual water-quality models and reporting. With an editable installation, reinstall after adding new command-line entry points. Without reinstalling, use `python -m basin_bmp_sim.execution.study run ...` and `python -m basin_bmp_sim.execution.study report ...`.
+| File | What to specify |
+|---|---|
+| `study.yaml` | Name the strategies, inline their physical definitions or reference strategy files, and select the shared evaluation. Choose the workflow, retention, decision criteria and plots here. |
+| `evaluation.yaml` | Select the evaluator, declare its inputs, and define metric names, units, locations and paired baselines. Set the scientific experiment, environmental targets and optional per-BMP attribution requests here. |
+| `formulation.yaml` | In the bundled East Fork examples, configure the selected scientific model and its parameterization. The evaluation references it through `input_files.model_config`. External evaluators declare their own required assets. |
 
-## Study configuration
-
-```yaml
-schema_version: 1
-workflow: streaming
-evaluation: evaluation.yaml
-strategies:
-  - name: strategy_A
-    strategy: strategies/a.yaml
-  - name: strategy_B
-    strategy: strategies/b.yaml
-streaming:
-  retention: summary
-  workers: 4
-  batch_size: 8
-  quantile_sample_size: 1000
-analysis:
-  budget_usd: 20000
-  cost_effectiveness:
-    metric: TN_export
-    location: '1'
-    quantity: change
-    direction: decrease
-  objectives:
-    - metric: TN_export
-      location: '1'
-      quantity: scenario
-      direction: decrease
-  scientific_comparability_confirmed: true
-```
-
-Strategy and evaluation paths are relative to the study YAML. Each strategy and evaluation retains its own relative asset paths. Strategy names are unique portable folder names (letters, numbers, underscores and hyphens; no path separators or case-insensitive duplicates). The scientific evaluation YAML defines the shared experiment, metrics, targets and optional attributed response grids. Targets are automatically carried into the generated analysis configuration; do not repeat them in the study. Budget, cost-effectiveness and objectives are defined once in `analysis`. Confirmation of scientific comparability is required for Pareto comparisons; the orchestrator does not establish scientific comparability automatically.
+The study resolves its `evaluation` and `strategy` references relative to the study file. A separate strategy or evaluation file resolves its own asset paths relative to its directory. The bundled formulation resolves its model inputs relative to the formulation file. Command-line paths resolve from the shell's working directory. This lets you invoke an example from elsewhere by supplying the full study path and your chosen output path.
 
 ### Inline strategies
 
-For simple comparisons, define the common physical strategy once in `strategy_defaults` and give each alternative a name and its differing fields. The larger East Fork study uses this form:
+For alternatives with a common landscape and cost table, put the shared physical inputs in `strategy_defaults` and the differences in `strategies`. In this excerpt the alternatives use the same costs, with different practice mixes. The [full statistical stochastic study](../examples/east_fork/statistical/stochastic/study.yaml) provides the parcel source, seed and other required defaults.
 
 ```yaml
-schema_version: 1
-workflow: streaming
-evaluation: evaluation.yaml
 strategy_defaults:
-  schema_version: 1
-  base_seed: 42
-  n_realizations: 100
   cost_table: bmp_cost.csv
-  parcel_source:
-    path: parcels.gpkg
-    domain_path: domain.gpkg
-    downstream_table: parcel_down
-    weight_table: input_selection_weight
-    default_eligible_cps: selected_practices
+  # Other shared physical inputs are in the full study.
 strategies:
-  - name: mixed_100
-    max_placements: 100
-    practices: [340, 329, 590]
   - name: mixed_300
     max_placements: 300
     practices: [340, 329, 590]
@@ -73,53 +29,43 @@ strategies:
     practices: [340]
 ```
 
-Inline fields replace entire corresponding default fields (no recursive merge). Integer practice codes mean relative weight 1; supply ordinary practice mappings for other weights or design families. `default_eligible_cps: selected_practices` is an explicit uniform eligibility assumption for inline strategies, not a field-verified eligibility model. Use actual eligibility for substantive applications. Relative paths in inline strategies resolve against the study YAML. A file-backed entry uses only `name` and `strategy` and does not inherit defaults; either form can be used in a study. The runner saves expanded inline configurations in `strategy_configs/` with absolute input paths and verifies their contents on resume and reporting. See [physical strategies and cost tables](standalone_generation.md).
+Each inline field replaces the entire matching default field, including lists and mappings. Integer practice codes receive equal weight. An explicit `default_eligible_cps: selected_practices` applies uniform eligibility wherever that default is used. Inline paths are relative to the study file. The runner writes each expanded strategy with resolved paths to `strategy_configs/<name>.yaml`.
 
-### Configuration roles and terminology
+To share a standalone strategy across studies, use an entry containing only `name` and `strategy`. For example, the [statistical deterministic study](../examples/east_fork/statistical/deterministic/study.yaml) references `strategies/cover_20.yaml`, whose `../bmp_cost.csv` refers to the cost table in the parent directory. File-backed entries supply their own complete strategy definitions. Both entry forms can appear in the same study. Strategy names become output directory names and must be unique even when case is ignored. See [physical strategies and cost tables](standalone_generation.md).
 
-- `study.yaml`: alternatives, implementation defaults, execution and decision-analysis settings.
-- `evaluation.yaml`: scientific evaluator, uncertainty experiment, response metrics and targets.
-- `formulation.yaml`: the bundled scientific model formulation and its parameterization. `input_files.model_config` references this file; its scientific dependencies are discovered automatically.
-- Optional strategy YAMLs: reusable physical implementation definitions.
+### Decisions to make before execution
 
-A **model formulation** is a particular representation of environmental processes (for example statistical load generation or PLET/RUSLE). A **parameterization** specifies its coefficients, distributions and data. A scientific evaluation is one execution of that formulation and parameterization for a physical inventory and sampled conditions. The framework does not require every evaluator to use a formulation YAML; external evaluators have their own input contracts. This terminology distinguishes structural uncertainty from parameter uncertainty without changing the existing model-independent APIs. See the [terminology reference](terminology.md) for inventories, parameter sets, scientific realizations and coupled replay records.
+All strategies share the evaluation's metrics, targets and scientific experiment. A physical strategy's `budget_usd` limits the placements accepted during generation. The study's `analysis.budget_usd` measures the affordability of generated inventories. Put environmental thresholds in `evaluation.yaml` under `targets`. The runner carries them into the generated `analysis.yaml`. To compare strategies on several objectives, define `analysis.objectives` and explicitly set `scientific_comparability_confirmed: true` after checking that the metrics and scientific assumptions are comparable. Pareto analysis requires at least two strategies.
 
-Each study uses one `evaluation.yaml` shared across its strategies. To investigate alternative model formulations, use separate scientific evaluations of the same retained inventories or separate study configurations. A list of model formulations is not a study input. The strategy's optional `budget_usd` constrains which implementations are accepted during generation; `analysis.budget_usd` evaluates affordability of the resulting inventories without changing them.
+For a comparison of scientific formulations on identical physical inventories, run a decoupled study and evaluate the saved inventories with each evaluation definition. The [advanced commands](advanced_commands.md#reuse-identical-inventories) show how to reuse them.
 
-### Execution options
+## Execution and retention
 
-The default workflow is `streaming`. `streaming` accepts the existing retention options `retention` (compact by default), `workers`, `batch_size`, `quantile_sample_size`, `spatial`, `detail_ids`, and `retain_metrics`. Each strategy runs sequentially, with scientific evaluation parallelized within each strategy. `--workers` overrides the configured worker count; this is an execution setting, not a change to the scientific experiment. `--resume` verifies the original study plan and inputs, skips verified completed strategies and resumes partial streaming checkpoints. If a strategy failed before its checkpoint existed, use a fresh study directory rather than overwriting incomplete files. Run only one process against a given study directory at a time.
+Run `basin-bmp-run STUDY_YAML OUTPUT_DIR` with a new or empty study directory. Strategies run in sequence. The default workflow, `streaming`, can evaluate inventories in parallel within a strategy. `--workers N` overrides the configured streaming worker count.
 
-For `workflow: decoupled`, omit `streaming` and optionally specify `gis_tables: true`. This runs generation followed by evaluation for each strategy and retains all physical inventories and individual responses; the current decoupled runners are serial and do not support checkpoint resume. Reuse retained inventories with other models through the lower-level commands. The study wrapper does not change the underlying generation, evaluation, analysis, or seed policies.
+| Workflow or retention | What is available after execution |
+|---|---|
+| Streaming, `retention: summary` | Aggregates for all selected inventories and evaluations, plus any requested bounded samples. Use this for questions specified in advance. |
+| Streaming, `retention: compact` (default) | Aggregates and individual scalar evaluation records. `streaming.retain_metrics` optionally limits the scalar metrics stored. |
+| Streaming, `retention: detailed` | Aggregates, physical inventories and full evaluation records in SQLite. With summary or compact retention, `streaming.detail_ids` can preserve full details for selected inventory IDs. |
+| `workflow: decoupled` | Serial generation and evaluation write separate `inventories/` and `evaluation/` directories per strategy. Use these records for new targets or to run another evaluator on the same inventories. Omit the `streaming` block. Set `gis_tables: true` for placement and treatment tables. |
+
+The standard streaming report uses the published summary in every retention mode. Set targets, analysis budget and cost-effectiveness criteria before execution. To include pooled distributions, also set a positive `streaming.quantile_sample_size`. Raw records in compact or detailed runs are available for custom analysis. See [streaming execution](streaming_execution.md).
+
+### Resume an interrupted run
+
+Use `basin-bmp-run STUDY_YAML OUTPUT_DIR --resume` with the original streaming study directory, configuration, inputs and matching software. Resume verifies completed strategies and restarts incomplete strategies from the last committed batch. Use one writer per study directory. If a nonempty partial run has no usable checkpoint, or you change the experiment, use a fresh output directory. Decoupled studies require a fresh run after interruption.
 
 ## Reporting
 
-The study runner writes `study_manifest.json` after all strategies complete. Keep the entire study directory when archiving a run. The report command reads its saved plan, checks the copies of the study and analysis YAML, verifies expanded inline strategies and checks each child manifest against its recorded hash. The decision analyzer verifies the retained data used in the report. After plotting, the report command checks the study again before publishing `report_manifest.json`.
+Run `basin-bmp-report OUTPUT_DIR` after the runner publishes `study_manifest.json`. With the reporting dependency installed, you can report from a copy of the entire completed study on another machine. The report reads the saved study and analysis configuration, checks the child manifests and retained results, and publishes `report/report_manifest.json` after analysis and plotting succeed.
 
-You can copy a completed version-1 study to a different machine and report from that copy. Install the reporting dependencies there. The original strategy files, scientific inputs and evaluator are needed to run the simulation, while the archived study contains the inputs to reporting. Resuming a streaming run still requires the original live inputs and matching software fingerprint.
+| Path inside the completed study | What to look for |
+|---|---|
+| `study.yaml`, `study_plan.json`, `analysis.yaml` | The study as submitted, its resolved execution plan, and the strategy comparison generated from that plan. Keep these with the run. |
+| `runs/<strategy>/` | For streaming, inspect `run_manifest.json` for completed counts and retention, `summary.json` for numerical results, and `stream.sqlite` for checkpoint state and retained records. For decoupled runs, the two child directories each have their own manifest. |
+| `report/decision_report.json` | Read each strategy's implementation and scientific summaries, target and budget attainment, and any configured objective comparison. |
+| `report/figures/plot_index.json` | Look up SVG filenames, metrics, locations and recorded reasons for skipped plots. |
+| `report/report_manifest.json` | Confirms successful reporting and records hashes for the study manifest, decision report and plot index. |
 
-The default output tree is:
-
-```text
-outputs/study/
-  study.yaml
-  study_plan.json
-  study_manifest.json
-  analysis.yaml
-  strategy_configs/    # generated only for inline strategies
-  runs/
-    strategy_A/          # streaming database and summary, or inventories/ + evaluation/
-    strategy_B/
-  report/
-    decision_report.json
-    report_manifest.json
-    figures/
-      plot_index.json
-      *.svg
-```
-
-All applicable plot families and declared metrics/locations are included by default. Optional `plots` settings in the study YAML select `kinds` (a list), `metric`, and/or `location`. See [graphical reporting](graphical_reporting.md) for available plot types, data requirements and interpretation. Missing or degenerate plots are explained in the plot index; summary-only runs cannot reconstruct statistics not accumulated during simulation. Use a fresh `--output-dir` for an additional report. A report manifest is published only after analysis and plotting finish successfully. An interrupted report can be regenerated in a new report directory.
-
-The [advanced commands guide](advanced_commands.md) explains exactly how the two primary commands delegate to generation, evaluation, streaming, analysis and plotting. For example, use a different analysis configuration on retained decoupled results to change targets or select new objectives; summary-only streaming targets and budgets must match those defined before evaluation. The native `basin-bmp-sim` command remains available and now uses direct annual execution.
-
-See the [East Fork studies](../examples/east_fork/readme.md) for the full stochastic demonstration and a small software smoke study.
+To produce a second report or recover from an interrupted report, supply a new directory with `basin-bmp-report OUTPUT_DIR --output-dir NEW_REPORT_DIR`. The new directory must not already exist. The command uses the study's saved settings. To select different figures from the same numerical results, use the [plotting command](advanced_commands.md#analysis-and-figures). See the [graphical reporting guide](graphical_reporting.md) for interpretation and the [East Fork guide](../examples/east_fork/readme.md) for the four bundled studies.
