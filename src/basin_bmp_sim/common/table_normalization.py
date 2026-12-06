@@ -1,15 +1,8 @@
-"""
-Utility helpers (stateless).
-
-Contains small utilities used across the codebase:
-- Case-insensitive config lookup
-- DataFrame column normalization
-- Percentile key parsing
-"""
+"""Normalize column labels, blank cells and sparse rows in input tables."""
 
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, Mapping
+from typing import Any, Sequence
 
 import pandas as pd
 
@@ -17,30 +10,6 @@ import pandas as pd
 def is_nonblank(value: Any) -> bool:
     """Return whether a scalar input-cell value is present and nonblank."""
     return value is not None and not pd.isna(value) and str(value).strip() != ""
-
-
-def ci_get(d: Mapping[str, Any], key: str) -> Any:
-    """Return a value from a mapping using a case-insensitive key lookup.
-
-    Parameters
-    ----------
-    d : Mapping[str, Any]
-        Source dictionary-like object.
-    key : str
-        Key to look up, case-insensitively.
-    default : Any, optional
-        Default value when key is not found.
-
-    Returns
-    -------
-    Any
-        Value if found; otherwise default.
-    """
-    key_l = str(key).lower()
-    matches = [v for k, v in d.items() if str(k).lower() == key_l]
-    if len(matches) > 1:
-        raise ValueError(f"Duplicate configuration key {key!r} (case-insensitive)")
-    return matches[0] if matches else None
 
 
 def normalize_columns(df: Any) -> Any:
@@ -64,30 +33,6 @@ def normalize_columns(df: Any) -> Any:
     df.columns = [str(c).strip().lower() for c in df.columns]
     return df
 
-
-def parse_percent_keys(cols: Iterable[Any]) -> Dict[int, Any]:
-    """Parse percentile-style column labels (e.g., 'p5', 'p50', 'p95').
-
-    Parameters
-    ----------
-    cols : Iterable[Any]
-        Column labels to inspect.
-
-    Returns
-    -------
-    Dict[int, Any]
-        Mapping from percentile integer (5, 50, 95, 100, ...) to the original label.
-    """
-    import re
-
-    percents: Dict[int, Any] = {}
-    for c in cols:
-        c_l = str(c).lower().strip()
-        m = re.fullmatch(r"p(\d{1,2}|100)", c_l)
-        if m:
-            p = int(m.group(1))
-            percents[p] = c
-    return percents
 
 def concat_input_rows(frames):
     """Append sparse input tables with explicit missing-column dtypes.
@@ -114,3 +59,53 @@ def concat_input_rows(frames):
             if column in f and f[column].isna().all():
                 f[column] = pd.Series(index=f.index, dtype=dtype)
     return pd.concat(copies, ignore_index=True, sort=False)
+
+
+def require_columns(df: pd.DataFrame, required: Sequence[str], label: str, logger: Any = None) -> None:
+    """Require a normalized input table to contain the requested columns.
+
+        Parameters
+        ----------
+        df : pd.DataFrame
+            Input table to process.
+        required : Sequence[str]
+            Required column names.
+        label : str
+            Context label used in diagnostics and validation errors.
+        logger : Any
+            Logger used for diagnostic and progress messages.
+
+        Raises
+        ------
+        ValueError
+            If one or more required columns are absent.
+
+    """
+    del logger
+    missing = [column for column in required if column not in df.columns]
+    if missing:
+        raise ValueError(f"Missing required columns in {label}: {missing}")
+
+
+def validate_unique_rows(df: pd.DataFrame, keys: Sequence[str], label: str) -> None:
+    """Reject duplicate rows for a logical table key.
+
+        Parameters
+        ----------
+        df : pd.DataFrame
+            Input table to process.
+        keys : Sequence[str]
+            Logical key columns used to identify duplicate rows.
+        label : str
+            Context label used in diagnostics and validation errors.
+
+        Raises
+        ------
+        ValueError
+            If duplicate rows exist for the requested logical key.
+
+    """
+    duplicate = df.duplicated(list(keys), keep=False)
+    if duplicate.any():
+        preview = df.loc[duplicate, list(keys)].head(10).to_dict(orient="records")
+        raise ValueError(f"{label} contains duplicate rows for {list(keys)}: {preview}")

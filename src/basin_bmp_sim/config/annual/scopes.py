@@ -10,11 +10,20 @@ import pandas as pd
 
 from basin_bmp_sim.common.distributions import statistic_columns
 from basin_bmp_sim.config.annual.geopackage_schema import INPUT_VARIABLE_SPECS, KNOWN_INPUT_TABLES
-from basin_bmp_sim.common.parameter_bounds import FRACTION_DOMAIN, NONNEGATIVE_DOMAIN
-from basin_bmp_sim.domain.statistics_validation import require_columns, validate_stats_rows, validate_unique_rows
-from basin_bmp_sim.domain.parameter_validation import validate_numeric_columns_in_domain
+from basin_bmp_sim.common.parameter_bounds import (
+    FRACTION_DOMAIN,
+    NONNEGATIVE_DOMAIN,
+    validate_numeric_columns_in_domain,
+)
+from basin_bmp_sim.common.table_normalization import (
+    require_columns,
+    validate_unique_rows,
+    concat_input_rows,
+    normalize_columns,
+)
+from basin_bmp_sim.config.input_distributions import validate_stats_rows
 from basin_bmp_sim.common.io import list_geopackage_tables, read_geodataframe
-from basin_bmp_sim.common.utils import ci_get, concat_input_rows, normalize_columns
+from basin_bmp_sim.config.keys import ci_get
 from basin_bmp_sim.config.annual.tables import _normalize_pathway_column
 from basin_bmp_sim.science.pollutants import normalize_pollutant_label
 

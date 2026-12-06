@@ -163,6 +163,30 @@ For pollutant label normalization, replace
 `common.utils.normalize_pollutant_label` with
 `science.pollutants.normalize_pollutant_label`.
 
+### Input tables, distributions and cost CSVs
+
+Direct Python callers can use the following imports. All module paths are
+relative to `basin_bmp_sim`.
+
+| Previous module | Current module | Functions |
+|---|---|---|
+| `common.utils` | `common.table_normalization` | `is_nonblank`, `normalize_columns`, `concat_input_rows` |
+| `common.utils` | `common.distributions` | `parse_percent_keys` |
+| `common.utils` | `config.keys` | `ci_get` |
+| `domain.statistics_validation` | `common.table_normalization` | `require_columns`, `validate_unique_rows` |
+| `domain.statistics_validation` | `common.statistics_validation` | `validate_named_parameter_stats`, `validate_numeric_distribution_rows`, `validate_distribution_bounds`, and `validate_numeric_stats` (formerly `_validate_numeric_stats`) |
+| `domain.statistics_validation` | `domain.practices` | `normalize_cps_column` |
+| `domain.parameter_validation` | `common.parameter_bounds` | `validate_numeric_columns_in_domain` |
+| `domain.statistics_validation`, `domain.parameter_validation` | `config.input_distributions` | `validate_stats_rows`, `validate_physical_distribution_rows` |
+| `domain.cost_tables` | `bmp_generation.cost_tables` | `load_cost_table` |
+
+The annual and standalone strategy loaders use the same cost CSV reader. It
+normalizes the practice code before comparing rows across files. For example,
+if one file contains CPS 340 and another has a trailing space after 340, two
+otherwise identical seed-cost rows count once. Different prices for the same
+practice and component raise a validation error. Distinct components such as
+seed and labor still add together in file order.
+
 ### Physical practice definitions
 
 Import `PracticeDefinition` (formerly in `bmp.practice_definition`) and

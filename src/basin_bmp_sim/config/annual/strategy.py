@@ -10,9 +10,9 @@ import pandas as pd
 from basin_bmp_sim.common.columns import COL_CPS, COL_PID, COL_PROBABILITY
 from basin_bmp_sim.common.io import read_csv_table
 from basin_bmp_sim.common.parameter_bounds import NONNEGATIVE_DOMAIN
-from basin_bmp_sim.common.utils import ci_get, normalize_columns
-from basin_bmp_sim.config.keys import CFG_BMP_COST
-from basin_bmp_sim.domain.cost_tables import load_cost_table
+from basin_bmp_sim.common.table_normalization import normalize_columns
+from basin_bmp_sim.config.keys import CFG_BMP_COST, ci_get
+from basin_bmp_sim.bmp_generation.cost_tables import load_cost_table
 
 
 def validate_bmp_selection_table(df: pd.DataFrame, cps: Sequence[int]) -> None:

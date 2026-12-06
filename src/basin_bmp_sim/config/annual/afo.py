@@ -13,11 +13,14 @@ import pandas as pd
 
 from basin_bmp_sim.common.distributions import stats_from_row
 from basin_bmp_sim.common.io import read_csv_table
-from basin_bmp_sim.common.utils import is_nonblank, normalize_columns
-from basin_bmp_sim.config.annual.assets import bundled_excretion_reference
-from basin_bmp_sim.domain.statistics_validation import (
-    validate_named_parameter_stats, validate_stats_rows, validate_unique_rows,
+from basin_bmp_sim.common.table_normalization import (
+    is_nonblank,
+    normalize_columns,
+    validate_unique_rows,
 )
+from basin_bmp_sim.config.annual.assets import bundled_excretion_reference
+from basin_bmp_sim.common.statistics_validation import validate_named_parameter_stats
+from basin_bmp_sim.config.input_distributions import validate_stats_rows
 from basin_bmp_sim.science.afo.parameters import (
     AFO_FEEDLOT_MAX_CONCENTRATIONS as _FEEDLOT_MAX_CONC,
     _EXCRETION_PARAMETERS, _animal_species, _finite,

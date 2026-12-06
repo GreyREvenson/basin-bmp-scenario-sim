@@ -10,16 +10,18 @@ from basin_bmp_sim.common.columns import (
     COL_SDR_F_TO_S, COL_SDR_S_TO_O, COL_TARGET,
 )
 from basin_bmp_sim.common.io import MissingInputTableError
-from basin_bmp_sim.common.parameter_bounds import FRACTION_DOMAIN, NONNEGATIVE_DOMAIN
-from basin_bmp_sim.common.utils import ci_get
+from basin_bmp_sim.common.parameter_bounds import (
+    FRACTION_DOMAIN,
+    NONNEGATIVE_DOMAIN,
+    validate_numeric_columns_in_domain,
+)
 from basin_bmp_sim.config.annual.geopackage_schema import GPKG_DELIVERY_RATIO_TABLES, GPKG_OUTLET_STATS_TABLE
 from basin_bmp_sim.config.annual.spatial import _load_parcel_outlets
 from basin_bmp_sim.config.annual.tables import (
     _load_fixed_numeric_variable_table, _normalize_pollutant_column, _read_gpkg_input_table,
 )
-from basin_bmp_sim.config.keys import CFG_DELIVERY_RATIOS, CFG_OUTLETS
-from basin_bmp_sim.domain.parameter_validation import validate_numeric_columns_in_domain
-from basin_bmp_sim.domain.statistics_validation import require_columns, validate_unique_rows
+from basin_bmp_sim.config.keys import CFG_DELIVERY_RATIOS, CFG_OUTLETS, ci_get
+from basin_bmp_sim.common.table_normalization import require_columns, validate_unique_rows
 
 
 def load_outlet_statistics(

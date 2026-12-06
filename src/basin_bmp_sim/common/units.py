@@ -184,7 +184,7 @@ _KIND_SPECS: Dict[str, Tuple[UnitSpec, ...]] = {
 
 def row_unit(row: Mapping[str, Any]) -> Optional[Any]:
     """Return a supplied ``units``/``unit`` value, if any."""
-    from basin_bmp_sim.common.utils import is_nonblank
+    from basin_bmp_sim.common.table_normalization import is_nonblank
 
     for column in ("units", "unit"):
         if column in row and is_nonblank(row.get(column)):
@@ -211,7 +211,7 @@ def infer_unit_kind(
     row: Mapping[str, Any], *, expected_kind: Optional[str] = None
 ) -> Optional[str]:
     """Infer an expected unit kind from model-row metadata when possible."""
-    from basin_bmp_sim.common.utils import is_nonblank
+    from basin_bmp_sim.common.table_normalization import is_nonblank
 
     if expected_kind is not None:
         return expected_kind
@@ -235,7 +235,7 @@ def convert_statistics(
     expected_kind: Optional[str] = None,
 ) -> Tuple[Dict[str, float], str]:
     """Convert numeric statistics from ``unit`` to a canonical model unit."""
-    from basin_bmp_sim.common.utils import is_nonblank
+    from basin_bmp_sim.common.table_normalization import is_nonblank
 
     numeric = {str(key).strip().lower(): float(value) for key, value in stats.items()}
     if not is_nonblank(unit):

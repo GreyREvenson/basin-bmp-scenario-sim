@@ -54,7 +54,7 @@ def test_plet_workbook_sheet_read_avoids_deprecated_parser(tmp_path: Path) -> No
     path = tmp_path / "synthetic.xlsx"
     with pd.ExcelWriter(path, engine="xlsxwriter") as writer:
         pd.DataFrame({" col ": [1.0]}).to_excel(writer, sheet_name="Data", index=False)
-    with pd.ExcelFile(path, engine="openpyxl") as workbook:
+    with pd.ExcelFile(path, engine="calamine") as workbook:
         with warnings.catch_warnings():
             warnings.filterwarnings("error", message=".*ExcelFile.parse.*")
             result = _sheet(workbook, "Data", {"COL"})

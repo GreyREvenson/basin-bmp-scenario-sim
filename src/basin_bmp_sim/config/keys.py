@@ -1,4 +1,6 @@
-"""Configuration keys and defaults shared by annual runs and physical BMP generation."""
+"""Configuration keys, defaults and case-insensitive lookup for annual runs and physical BMP generation."""
+
+from typing import Any, Mapping
 
 # Config keys
 CFG_DOMAIN = "domain"
@@ -61,3 +63,12 @@ DEFAULT_BMP_FAIL_REDUCTION = 0.25
 CFG_POLLUTANT_LOAD_RATE_FRAC_SURFACE = "pollutant_load_rate_frac_surface"
 CFG_POLLUTANT_LOAD_RATE_FRAC_SHALLOW = "pollutant_load_rate_frac_shallow"
 CFG_POLLUTANT_LOAD_RATE_PATHWAY_FRACTIONS = "pollutant_load_rate_pathway_fractions"
+
+
+def ci_get(d: Mapping[str, Any], key: str) -> Any:
+    """Return the unique case-insensitive match, or None if the key is absent."""
+    key_l = str(key).lower()
+    matches = [v for k, v in d.items() if str(k).lower() == key_l]
+    if len(matches) > 1:
+        raise ValueError(f"Duplicate configuration key {key!r} (case-insensitive)")
+    return matches[0] if matches else None

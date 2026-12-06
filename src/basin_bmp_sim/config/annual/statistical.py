@@ -7,17 +7,15 @@ import numpy as np
 import pandas as pd
 from basin_bmp_sim.common.columns import COL_PID, COL_POLLUTANT, COL_PATHWAY
 from basin_bmp_sim.config.keys import (
+    ci_get,
     CFG_POLLUTANT_LOAD_RATE,
     CFG_POLLUTANT_LOAD_RATE_FRAC_SURFACE,
     CFG_POLLUTANT_LOAD_RATE_FRAC_SHALLOW,
     CFG_POLLUTANT_LOAD_RATE_PATHWAY_FRACTIONS,
 )
 from basin_bmp_sim.config.annual.geopackage_schema import GPKG_INPUT_POLLUTANT_LOAD_RATE
-from basin_bmp_sim.common.utils import ci_get
-from basin_bmp_sim.domain.statistics_validation import (
-    validate_stats_rows,
-    validate_unique_rows,
-)
+from basin_bmp_sim.config.input_distributions import validate_stats_rows
+from basin_bmp_sim.common.table_normalization import validate_unique_rows
 from basin_bmp_sim.config.annual.tables import (
     _normalize_identifier_columns,
     _validate_explicit_references,

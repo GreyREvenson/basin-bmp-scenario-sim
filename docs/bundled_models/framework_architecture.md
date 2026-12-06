@@ -132,7 +132,9 @@ The prepared records have frozen fields. Workers treat their nested lookup
 mappings and input tables as read-only. Sampled load arrays, pathway changes,
 AFO ledgers and placement cursors belong to each realization.
 
-Generic distribution validation lives in `domain.statistics_validation`.
+Economic and scientific input loaders share the numeric checks in
+`common.statistics_validation`. The `config.input_distributions` module
+applies the bounds for the input table and any named annual parameter.
 AFO input preparation normalizes fixed values and statistical distributions
 before worker execution. Runtime physical checks, receiving-field eligibility,
 capacity limits and per-realization shared-draw caches still apply.

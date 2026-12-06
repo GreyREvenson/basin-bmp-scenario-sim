@@ -11,8 +11,8 @@ from basin_bmp_sim.common.parameter_bounds import (
     POSITIVE_DOMAIN,
     validate_scalar_in_domain,
 )
-from basin_bmp_sim.common.utils import ci_get
 from basin_bmp_sim.config.keys import (
+    ci_get,
     CFG_BMP_FAIL_RATE,
     CFG_BMP_FAIL_REDUCTION,
     CFG_BMP_LIMIT_N,

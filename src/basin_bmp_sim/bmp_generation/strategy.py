@@ -25,7 +25,7 @@ from basin_bmp_sim.config.keys import (
 from basin_bmp_sim.domain.placement import OUTPUT_LINEAR_LENGTH, BMPDesign
 from basin_bmp_sim.domain.parcel import _sample_parcel_index
 from basin_bmp_sim.domain.parcel_graph import validate_acyclic_downstream_map
-from basin_bmp_sim.domain.statistics_validation import _validate_numeric_stats
+from basin_bmp_sim.common.statistics_validation import validate_numeric_stats
 from basin_bmp_sim.domain.practices import design_family
 from basin_bmp_sim.bmp_generation.selection import PhysicalPlacementSelector
 from basin_bmp_sim.common.sampling import (
@@ -69,7 +69,7 @@ def _cost_components(value, cps, family):
         keys = {"value", "mean", "sd", "min", "max"} | {f"p{i}" for i in range(1, 100)}
         _fields(raw, set(), keys, "cost statistics")
         stats = {key: _number(val, f"cost {key}") for key, val in raw.items()}
-        _validate_numeric_stats(stats, f"CPS {cps} cost")
+        validate_numeric_stats(stats, f"CPS {cps} cost")
         result.append((unit, stats))
     return tuple(result)
 

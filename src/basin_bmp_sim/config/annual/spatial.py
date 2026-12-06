@@ -13,16 +13,17 @@ from basin_bmp_sim.common.io import MissingInputTableError, read_geodataframe
 from basin_bmp_sim.common.landscape_geometry import (
     prepare_parcel_geometry, read_domain, read_parcel_layer, reproject_geometry,
 )
-from basin_bmp_sim.common.parameter_bounds import POSITIVE_DOMAIN
-from basin_bmp_sim.common.utils import ci_get
+from basin_bmp_sim.common.parameter_bounds import (
+    POSITIVE_DOMAIN,
+    validate_numeric_columns_in_domain,
+)
 from basin_bmp_sim.config.annual.geopackage_schema import (
     GPKG_OUTLETS_LAYER, GPKG_PARCELS_LAYER, GPKG_PARCEL_DOWN_TABLE, GPKG_PARCEL_OUTLETS_TABLE,
 )
 from basin_bmp_sim.config.annual.tables import _normalize_identifier_columns, _read_gpkg_input_table
-from basin_bmp_sim.config.keys import CFG_DOMAIN, CFG_OUTLETS, CFG_PARCELS
-from basin_bmp_sim.domain.parameter_validation import validate_numeric_columns_in_domain
+from basin_bmp_sim.config.keys import CFG_DOMAIN, CFG_OUTLETS, CFG_PARCELS, ci_get
 from basin_bmp_sim.domain.parcel_graph import validate_acyclic_downstream_map
-from basin_bmp_sim.domain.statistics_validation import require_columns, validate_unique_rows
+from basin_bmp_sim.common.table_normalization import require_columns, validate_unique_rows
 
 
 def _load_domain(cfg: Dict[str, Any], logger: Any) -> gpd.GeoDataFrame:

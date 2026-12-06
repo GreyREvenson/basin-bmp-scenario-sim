@@ -25,6 +25,7 @@ from basin_bmp_sim.common.columns import (
     COL_AREA_FRACTION,
 )
 from basin_bmp_sim.config.keys import (
+    ci_get,
     CFG_PARCELS,
     CFG_HUC_PARAMETERS,
     LOAD_PLET_INPUTS,
@@ -48,16 +49,19 @@ from basin_bmp_sim.common.io import (
     read_csv_table,
     read_geodataframe,
 )
-from basin_bmp_sim.common.utils import ci_get, concat_input_rows, normalize_columns
-from basin_bmp_sim.common.distributions import statistic_columns, stats_from_row
-from basin_bmp_sim.common.parameter_bounds import FRACTION_DOMAIN
-from basin_bmp_sim.domain.statistics_validation import (
+from basin_bmp_sim.common.table_normalization import (
+    concat_input_rows,
+    normalize_columns,
     require_columns,
-    validate_distribution_bounds,
-    validate_stats_rows,
     validate_unique_rows,
 )
-from basin_bmp_sim.domain.parameter_validation import validate_numeric_columns_in_domain
+from basin_bmp_sim.common.distributions import statistic_columns, stats_from_row
+from basin_bmp_sim.common.parameter_bounds import (
+    FRACTION_DOMAIN,
+    validate_numeric_columns_in_domain,
+)
+from basin_bmp_sim.common.statistics_validation import validate_distribution_bounds
+from basin_bmp_sim.config.input_distributions import validate_stats_rows
 from basin_bmp_sim.config.annual.plet_rusle_validation import (
     validate_plet_input_table,
     validate_plet_runtime_inputs,

@@ -65,3 +65,23 @@ def test_load_bmp_cost_rejects_same_component_with_different_units(tmp_path: Pat
 
     with pytest.raises(ValueError, match="conflicting duplicate rows"):
         _load_bmp_cost({CFG_BMP_COST: str(path)}, [340], DummyLogger())
+
+
+@pytest.mark.parametrize("second_price", [10, 20])
+def test_cost_components_match_normalized_cps_across_csv_files(tmp_path, second_price):
+    first = tmp_path / "first.csv"
+    second = tmp_path / "second.csv"
+    header = "cps,cost_component,unit,value\n"
+    first.write_text(header + "340,seed,USD/ha,10\n340,labor,USD/ha,15\n", encoding="utf-8")
+    # A nonbreaking space can survive CSV type inference when a code is pasted.
+    second.write_text(header + f"340\u00a0,seed,USD/ha,{second_price}\n", encoding="utf-8")
+    cfg = {CFG_BMP_COST: [str(first), str(second)]}
+
+    if second_price != 10:
+        with pytest.raises(ValueError, match="conflicting duplicate rows"):
+            _load_bmp_cost(cfg, [340], DummyLogger())
+    else:
+        result = _load_bmp_cost(cfg, [340], DummyLogger())
+        assert result[["cps", "cost_component", "value"]].values.tolist() == [
+            [340, "seed", 10], [340, "labor", 15],
+        ]

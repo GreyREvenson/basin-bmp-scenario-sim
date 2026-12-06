@@ -21,7 +21,7 @@ from basin_bmp_sim.config.keys import (
     LOAD_CONCENTRATIONS,
 )
 from basin_bmp_sim.config.annual.settings import validate_config
-from basin_bmp_sim.domain.statistics_validation import validate_stats_rows
+from basin_bmp_sim.config.input_distributions import validate_stats_rows
 from basin_bmp_sim.science.hydrology.plet_runoff import plet_runoff_depth_in
 from basin_bmp_sim.science.sediment.rusle_delivery import rusle_sediment_load_rate_kg_ha_yr
 import basin_bmp_sim.common.sampling as sampling

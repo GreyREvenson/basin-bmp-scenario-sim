@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from basin_bmp_sim.common.utils import is_nonblank
+from basin_bmp_sim.common.table_normalization import is_nonblank
 from basin_bmp_sim.common.numerics import _safe_mass_ratio
 from basin_bmp_sim.common.distributions import stats_from_row
 from basin_bmp_sim.science.annual.parameters import validate_parameter_value
@@ -25,8 +25,8 @@ def test_no_obsolete_import_surfaces() -> None:
     for name in removed:
         assert not (PACKAGE / name).exists(), name
     for name in (
-        "common.distributions", "common.units", "domain.parameter_validation",
-        "common.utils", "common.numerics", "science.formulations.plet_rusle.parameters",
+        "common.distributions", "common.units", "common.parameter_bounds",
+        "common.table_normalization", "common.numerics", "science.formulations.plet_rusle.parameters",
     ):
         import_module("basin_bmp_sim." + name)
     for source in PACKAGE.rglob("*.py"):

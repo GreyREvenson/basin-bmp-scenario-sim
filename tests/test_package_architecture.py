@@ -26,6 +26,8 @@ def test_source_tree_has_single_package_and_no_legacy_alias_files():
     assert not (package / "plotting.py").exists()
     assert not (package / "summaries.py").exists()
     for relative in (
+        "common/utils.py", "domain/parameter_validation.py",
+        "domain/statistics_validation.py", "domain/cost_tables.py",
         "analysis/inventory_decisions.py", "analysis/inventory_summary.py", "analysis/response_grids.py",
         "analysis/trajectories.py", "analysis/uncertainty_experiment.py",
         "domain/constants.py", "config/schema.py", "science/afo/inputs.py", "science/afo/shared.py",
@@ -46,6 +48,8 @@ def test_source_tree_has_single_package_and_no_legacy_alias_files():
 def test_internal_python_imports_use_canonical_package_name():
     package = Path(basin_bmp_sim.__file__).parent
     retired = (
+        "basin_bmp_sim.common.utils", "basin_bmp_sim.domain.parameter_validation",
+        "basin_bmp_sim.domain.statistics_validation", "basin_bmp_sim.domain.cost_tables",
         "basin_bmp_sim.analysis.inventory_decisions", "basin_bmp_sim.analysis.inventory_summary",
         "basin_bmp_sim.analysis.response_grids", "basin_bmp_sim.analysis.trajectories",
         "basin_bmp_sim.analysis.uncertainty_experiment",

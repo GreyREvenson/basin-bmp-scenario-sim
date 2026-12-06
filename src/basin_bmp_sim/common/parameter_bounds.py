@@ -2,7 +2,10 @@
 
 from dataclasses import dataclass
 import math
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, Sequence
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 
 @dataclass(frozen=True)
@@ -84,3 +87,45 @@ def validate_scalar_in_domain(value: Any, domain: ParameterBounds, label: str) -
             f"{label}={numeric:g} is outside the allowed physical domain {domain.describe()}"
         )
     return numeric
+
+
+def validate_numeric_columns_in_domain(
+    df: "pd.DataFrame",
+    columns: Sequence[str],
+    domain: ParameterBounds,
+    label: str,
+) -> None:
+    """Validate dataframe columns against one physical numeric domain.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Input table containing the columns to validate.
+    columns : sequence of str
+        Numeric columns that share the physical domain.
+    domain : ParameterBounds
+        Allowed physical domain.
+    label : str
+        Dataset label used in validation errors.
+    """
+    if df is None or df.empty:
+        return
+    import numpy as np
+    import pandas as pd
+
+    for column in columns:
+        if column not in df.columns:
+            continue
+        numeric = pd.to_numeric(df[column], errors="coerce")
+        invalid = ~np.isfinite(numeric.to_numpy(dtype=float))
+        if domain.low is not None:
+            invalid |= (numeric < domain.low).to_numpy() if domain.low_inclusive else (numeric <= domain.low).to_numpy()
+        if domain.high is not None:
+            invalid |= (numeric > domain.high).to_numpy() if domain.high_inclusive else (numeric >= domain.high).to_numpy()
+        if np.any(invalid):
+            bad_index = df.index[np.asarray(invalid, dtype=bool)][0]
+            bad_value = df.loc[bad_index, column]
+            raise ValueError(
+                f"{label} row {bad_index} {column}={bad_value!r} is outside the "
+                f"allowed physical domain {domain.describe()}"
+            )

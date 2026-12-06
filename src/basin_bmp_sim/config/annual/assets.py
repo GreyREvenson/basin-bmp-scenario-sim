@@ -12,8 +12,7 @@ from typing import Any, Iterable
 from basin_bmp_sim.common.provenance import _files_for_path, _require_stable_database, _file_content_sha256
 
 from basin_bmp_sim.common.io import read_config
-from basin_bmp_sim.common.utils import ci_get
-from basin_bmp_sim.config.keys import CONFIG_PATH_KEYS, LOAD_GENERATION_PATH_KEYS
+from basin_bmp_sim.config.keys import CONFIG_PATH_KEYS, LOAD_GENERATION_PATH_KEYS, ci_get
 
 _INPUT_PATH_KEYS = tuple(key for key in CONFIG_PATH_KEYS if key != "outputs")
 

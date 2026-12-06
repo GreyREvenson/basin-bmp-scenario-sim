@@ -13,7 +13,7 @@ import pytest
 from basin_bmp_sim.bmp_generation.annual_inputs import PreparedPlacementInputs
 from basin_bmp_sim.bmp_generation.costs import feedlot_bmp_cost_quantities
 from basin_bmp_sim.config.annual.strategy import load_bmp_selection_probabilities
-from basin_bmp_sim.domain.statistics_validation import (
+from basin_bmp_sim.common.statistics_validation import (
     validate_named_parameter_stats, validate_numeric_distribution_rows,
 )
 import basin_bmp_sim.execution.annual.runner as annual_runner

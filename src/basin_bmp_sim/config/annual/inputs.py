@@ -9,6 +9,7 @@ import numpy as np
 from basin_bmp_sim.science.formulations.plet_rusle.parameters import PLET_PATHWAY_VALUES
 from basin_bmp_sim.common.columns import COL_OID, COL_PID, COL_PATHWAY
 from basin_bmp_sim.config.keys import (
+    ci_get,
     CFG_BMP_EFFICIENCY,
     CFG_BMP_SEL,
     CFG_BMP_LIMIT_N,
@@ -26,7 +27,6 @@ from basin_bmp_sim.config.keys import (
     LOAD_TREAT_GROUNDWATER_WITH_BMPS,
 )
 from basin_bmp_sim.config.annual.geopackage_schema import _validate_input_package_schema
-from basin_bmp_sim.common.utils import ci_get
 from basin_bmp_sim.science.pollutants import normalize_pollutant_label
 from basin_bmp_sim.common.logging import log_scope
 from basin_bmp_sim.config.annual.settings import normalize_config, scientific_config, validate_config

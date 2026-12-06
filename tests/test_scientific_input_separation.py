@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from basin_bmp_sim.common.utils import concat_input_rows
+from basin_bmp_sim.common.table_normalization import concat_input_rows
 from basin_bmp_sim.config.annual.inputs import load_and_validate_all
 from basin_bmp_sim.config.annual.settings import scientific_config
 from basin_bmp_sim.science.annual.evaluator import create_evaluator

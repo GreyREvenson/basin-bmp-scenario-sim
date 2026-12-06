@@ -11,15 +11,18 @@ import pandas as pd
 from basin_bmp_sim.common.columns import COL_OID, COL_PATHWAY, COL_PID, COL_PID_DOWN
 from basin_bmp_sim.common.distributions import statistic_columns
 from basin_bmp_sim.common.io import MissingInputTableError, read_csv_table, read_geopackage_table
-from basin_bmp_sim.common.utils import ci_get, normalize_columns
+from basin_bmp_sim.common.table_normalization import (
+    normalize_columns,
+    require_columns,
+    validate_unique_rows,
+)
 from basin_bmp_sim.config.annual.geopackage_schema import (
     GPKG_INPUT_CURVE_NUMBER,
     GPKG_INPUT_INFILTRATION_FRACTION,
     INPUT_VARIABLE_SPECS,
 )
-from basin_bmp_sim.config.keys import CFG_PARCELS
-from basin_bmp_sim.domain.parameter_validation import validate_numeric_columns_in_domain
-from basin_bmp_sim.domain.statistics_validation import require_columns, validate_unique_rows
+from basin_bmp_sim.config.keys import CFG_PARCELS, ci_get
+from basin_bmp_sim.common.parameter_bounds import validate_numeric_columns_in_domain
 from basin_bmp_sim.science.pollutants import normalize_pollutant_label
 
 

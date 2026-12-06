@@ -3,10 +3,11 @@ from pathlib import Path
 from typing import List
 import pandas as pd
 from basin_bmp_sim.common.io import read_csv_table
-from basin_bmp_sim.common.utils import normalize_columns
+from basin_bmp_sim.common.table_normalization import normalize_columns, require_columns
 from basin_bmp_sim.common.columns import COL_CPS, COL_UNIT, COL_COST_COMPONENT
 from basin_bmp_sim.config.keys import CFG_BMP_COST
-from basin_bmp_sim.domain.statistics_validation import require_columns, validate_stats_rows, normalize_cps_column
+from basin_bmp_sim.config.input_distributions import validate_stats_rows
+from basin_bmp_sim.domain.practices import normalize_cps_column
 
 
 def load_cost_table(path, cps, logger):
@@ -28,7 +29,9 @@ def load_cost_table(path, cps, logger):
             frame[COL_COST_COMPONENT] = component.mask(component.isna() | (component == ""), "total")
         frames.append(frame)
 
-    df = pd.concat(frames, ignore_index=True).drop_duplicates(keep="first")
+    df = pd.concat(frames, ignore_index=True)
+    # A practice can be written differently across CSVs and still have the same code.
+    df = normalize_cps_column(df, CFG_BMP_COST).drop_duplicates(keep="first")
     logical_key = [COL_CPS, COL_COST_COMPONENT]
     dup = df.duplicated(subset=logical_key, keep=False)
     if dup.any():
@@ -38,7 +41,6 @@ def load_cost_table(path, cps, logger):
             f"{logical_key}: {preview}"
         )
     df = df.reset_index(drop=True)
-    df = normalize_cps_column(df, CFG_BMP_COST)
     validate_stats_rows(df, CFG_BMP_COST)
     df = df[df[COL_CPS].isin(cps)].copy()
     if df.empty:

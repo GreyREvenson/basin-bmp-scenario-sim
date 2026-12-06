@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Dict, Mapping, Optional
 
 from basin_bmp_sim.common.columns import COL_PID, COL_PID_DOWN
-from basin_bmp_sim.config.keys import CFG_PARCELS
+from basin_bmp_sim.config.keys import CFG_PARCELS, ci_get
 
 from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
     PLET_CLASSIFICATION_PARAMETERS,
@@ -221,8 +221,7 @@ def _validate_input_package_schema(
     from basin_bmp_sim.common.io import (
         list_geopackage_tables, read_geopackage_table, read_geopackage_table_info,
     )
-    from basin_bmp_sim.common.utils import ci_get, normalize_columns
-    from basin_bmp_sim.domain.statistics_validation import require_columns
+    from basin_bmp_sim.common.table_normalization import normalize_columns, require_columns
 
     raw_package = ci_get(cfg, CFG_PARCELS)
     # The spatial parcel loader owns path existence/requiredness. Keeping this

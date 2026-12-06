@@ -68,7 +68,9 @@ An inherited HUC or domain row automatically receives a stable sample group. All
 
 ## Preparation and realized values
 
-`domain.statistics_validation` owns shared numerical validation. The AFO
+The shared numeric validator in `common.statistics_validation` checks the
+supplied values, distribution shape and ordering of percentiles. Configured
+table and parameter bounds are applied by `config.input_distributions`. The AFO
 loader converts wide-format fixed and distributed inputs to prepared scalars
 or canonical statistics mappings once before workers run. This does not
 change the file schema or make stochastic values fixed across realizations.

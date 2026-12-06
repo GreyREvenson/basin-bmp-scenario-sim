@@ -1,41 +1,14 @@
-"""Shared statistical input validation, independent of file ingestion."""
+"""Validate the canonical numeric statistics used by model and economic inputs."""
 
 from __future__ import annotations
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from typing import Any, Dict, Mapping, Optional, Tuple
+
 import numpy as np
 import pandas as pd
+
 from basin_bmp_sim.common.distributions import stats_from_row
-from basin_bmp_sim.common.columns import COL_CPS
-from basin_bmp_sim.common.utils import is_nonblank
-from basin_bmp_sim.domain.parameter_validation import (
-    validate_physical_distribution_rows,
-)
-
-
-def require_columns(df: pd.DataFrame, required: Sequence[str], label: str, logger: Any = None) -> None:
-    """Require a normalized input table to contain the requested columns.
-
-        Parameters
-        ----------
-        df : pd.DataFrame
-            Input table to process.
-        required : Sequence[str]
-            Required column names.
-        label : str
-            Context label used in diagnostics and validation errors.
-        logger : Any
-            Logger used for diagnostic and progress messages.
-
-        Raises
-        ------
-        ValueError
-            If one or more required columns are absent.
-
-    """
-    del logger
-    missing = [column for column in required if column not in df.columns]
-    if missing:
-        raise ValueError(f"Missing required columns in {label}: {missing}")
+from basin_bmp_sim.common.table_normalization import is_nonblank
 
 
 def validate_named_parameter_stats(
@@ -82,7 +55,7 @@ def validate_named_parameter_stats(
     stats = stats_from_row({"parameter": name, **supplied})
     if not stats:
         raise ValueError(f"{label}: {name} has no supported distribution statistics")
-    _validate_numeric_stats(stats, f"{label} row 0")
+    validate_numeric_stats(stats, f"{label} row 0")
     for statistic, value in stats.items():
         if statistic == "sd":
             continue
@@ -120,10 +93,10 @@ def validate_numeric_distribution_rows(df: pd.DataFrame, label: str) -> None:
         return
     for index, row in df.iterrows():
         stats = stats_from_row(row)
-        _validate_numeric_stats(stats, f"{label} row {index}")
+        validate_numeric_stats(stats, f"{label} row {index}")
 
 
-def _validate_numeric_stats(stats: Mapping[str, float], label: str) -> None:
+def validate_numeric_stats(stats: Mapping[str, float], label: str) -> None:
     """Check canonical statistics without building an intermediate table."""
     if not stats:
         raise ValueError(f"{label} has no fixed value or distribution statistics")
@@ -216,64 +189,3 @@ def validate_distribution_bounds(
                 raise ValueError(f"{label} row {index} {parameter}.{name}={numeric} is below minimum {low}")
             if high is not None and numeric > high:
                 raise ValueError(f"{label} row {index} {parameter}.{name}={numeric} exceeds maximum {high}")
-
-
-
-
-def validate_stats_rows(df: pd.DataFrame, label: str) -> None:
-    """Validate every row using the shared numeric input-distribution schema.
-
-        Parameters
-        ----------
-        df : pd.DataFrame
-            Input table to process.
-        label : str
-            Context label used in diagnostics and validation errors.
-
-    """
-    validate_numeric_distribution_rows(df, label)
-    validate_physical_distribution_rows(df, label)
-
-
-def validate_unique_rows(df: pd.DataFrame, keys: Sequence[str], label: str) -> None:
-    """Reject duplicate rows for a logical table key.
-
-        Parameters
-        ----------
-        df : pd.DataFrame
-            Input table to process.
-        keys : Sequence[str]
-            Logical key columns used to identify duplicate rows.
-        label : str
-            Context label used in diagnostics and validation errors.
-
-        Raises
-        ------
-        ValueError
-            If duplicate rows exist for the requested logical key.
-
-    """
-    duplicate = df.duplicated(list(keys), keep=False)
-    if duplicate.any():
-        preview = df.loc[duplicate, list(keys)].head(10).to_dict(orient="records")
-        raise ValueError(f"{label} contains duplicate rows for {list(keys)}: {preview}")
-
-
-def normalize_cps_column(df: pd.DataFrame, label: str) -> pd.DataFrame:
-    """Normalize a CPS column and reject booleans, fractions, and non-finite codes."""
-    if COL_CPS not in df.columns:
-        return df
-    out = df.copy()
-    normalized: List[int] = []
-    for index, value in out[COL_CPS].items():
-        if isinstance(value, (bool, np.bool_)):
-            raise ValueError(f"{label} row {index} cps must be a finite integer, not a boolean")
-        try:
-            numeric = float(value)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(f"{label} row {index} cps={value!r} must be a finite integer") from exc
-        if not np.isfinite(numeric) or not numeric.is_integer():
-            raise ValueError(f"{label} row {index} cps={value!r} must be a finite integer")
-        normalized.append(int(numeric))
-    out[COL_CPS] = normalized
-    return out

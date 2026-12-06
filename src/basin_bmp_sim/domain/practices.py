@@ -5,6 +5,12 @@ An unlisted code defaults to a full-host (infield) physical design.
 """
 from __future__ import annotations
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from basin_bmp_sim.common.columns import COL_CPS
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 
 @dataclass(frozen=True)
@@ -55,3 +61,25 @@ def resolve_practice(cps: int) -> PracticeDefinition:
 
 def design_family(cps: int) -> str:
     return resolve_practice(cps).design_family
+
+
+def normalize_cps_column(df: pd.DataFrame, label: str) -> pd.DataFrame:
+    """Normalize a CPS column and reject booleans, fractions, and non-finite codes."""
+    if COL_CPS not in df.columns:
+        return df
+    import numpy as np
+
+    out = df.copy()
+    normalized: list[int] = []
+    for index, value in out[COL_CPS].items():
+        if isinstance(value, (bool, np.bool_)):
+            raise ValueError(f"{label} row {index} cps must be a finite integer, not a boolean")
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{label} row {index} cps={value!r} must be a finite integer") from exc
+        if not np.isfinite(numeric) or not numeric.is_integer():
+            raise ValueError(f"{label} row {index} cps={value!r} must be a finite integer")
+        normalized.append(int(numeric))
+    out[COL_CPS] = normalized
+    return out
