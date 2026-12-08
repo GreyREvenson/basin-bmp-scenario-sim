@@ -76,7 +76,19 @@ _PARAMETER_PHYSICAL_DOMAINS: dict[str, ParameterBounds] = {
 
 
 def parameter_unit_kind(parameter: Any) -> Optional[str]:
-    """Return the expected unit kind for a canonical model parameter."""
+    """Return the expected unit kind for a canonical model parameter.
+
+    Parameters
+    ----------
+    parameter : str
+        Scientific parameter name used to select its units or physical domain.
+
+    Returns
+    -------
+    str or None
+        Canonical unit kind used for conversion, or ``None`` when the parameter
+        has no registered unit kind.
+    """
     name = str(parameter).strip().lower()
     if name.startswith("load_multiplier_"):
         return "dimensionless"
@@ -84,7 +96,19 @@ def parameter_unit_kind(parameter: Any) -> Optional[str]:
 
 
 def physical_parameter_domain(parameter: Any) -> Optional[ParameterBounds]:
-    """Return the physical domain for a canonical model parameter, if known."""
+    """Return the physical domain for a canonical model parameter, if known.
+
+    Parameters
+    ----------
+    parameter : str
+        Scientific parameter name used to select its units or physical domain.
+
+    Returns
+    -------
+    ParameterBounds or None
+        Registered interval and inclusivity flags, or ``None`` when the
+        parameter has no registered physical bounds.
+    """
     name = str(parameter).strip().lower()
     if name.startswith("load_multiplier_"):
         return NONNEGATIVE_DOMAIN
@@ -92,7 +116,19 @@ def physical_parameter_domain(parameter: Any) -> Optional[ParameterBounds]:
 
 
 def sampling_kind_for_parameter(parameter: Any) -> Optional[str]:
-    """Return the sampler semantic required by a physical parameter domain."""
+    """Return the sampler semantic required by a physical parameter domain.
+
+    Parameters
+    ----------
+    parameter : str
+        Scientific parameter name used to select its units or physical domain.
+
+    Returns
+    -------
+    str or None
+        Sampler domain name such as ``fraction`` or ``nonnegative``, or
+        ``None`` when no supported sampling domain applies.
+    """
     name = str(parameter).strip().lower()
     if name == "cn":
         return "cn"
@@ -109,7 +145,29 @@ def sampling_kind_for_parameter(parameter: Any) -> Optional[str]:
 
 
 def validate_parameter_value(parameter: Any, value: Any, *, label: Optional[str] = None) -> float:
-    """Validate one model parameter value against its centralized physical domain."""
+    """Validate one model parameter value against its centralized physical domain.
+
+    Parameters
+    ----------
+    parameter : str
+        Scientific parameter name used to select its units or physical domain.
+    value : float
+        Candidate scalar in the units registered for ``parameter``; no unit
+        conversion is performed here.
+    label : str
+        Input/table label included in validation errors and diagnostics.
+
+    Returns
+    -------
+    float
+        Finite numeric value satisfying the parameter-specific physical bounds,
+        when registered. Unknown parameters are required only to be finite.
+
+    Raises
+    ------
+    ValueError
+        If the value is nonfinite or violates the registered physical domain.
+    """
     name = str(parameter).strip().lower()
     domain = physical_parameter_domain(name)
     if domain is None:

@@ -1,3 +1,5 @@
+"""Regression tests for input validation additions."""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -10,6 +12,7 @@ from basin_bmp_sim.common.statistics_validation import validate_numeric_distribu
 
 
 def test_validate_numeric_distribution_rows_accepts_blank_row() -> None:
+    """Verify validate numeric distribution rows accepts blank row."""
     table = pd.DataFrame([{}])
 
     validate_numeric_distribution_rows(table, "x")
@@ -23,11 +26,21 @@ def test_validate_numeric_distribution_rows_accepts_blank_row() -> None:
     ],
 )
 def test_validate_numeric_distribution_rows_rejects_invalid_bound_relationships(table, pattern) -> None:
+    """Verify validate numeric distribution rows rejects invalid bound relationships.
+
+    Parameters
+    ----------
+    table : pandas.DataFrame
+        Table name requested by the reader or writer.
+    pattern : str
+        Pattern used to match the expected diagnostic.
+    """
     with pytest.raises(ValueError, match=pattern):
         validate_numeric_distribution_rows(table, "x")
 
 
 def test_validate_bmp_selection_table_rejects_non_integer_cps_values() -> None:
+    """Verify validate BMP selection table rejects non integer cps values."""
     df = pd.DataFrame(
         {
             "cps": [329.5, 412],
@@ -40,6 +53,7 @@ def test_validate_bmp_selection_table_rejects_non_integer_cps_values() -> None:
 
 
 def test_validate_bmp_selection_table_rejects_duplicate_cps_rows() -> None:
+    """Verify validate BMP selection table rejects duplicate cps rows."""
     df = pd.DataFrame(
         {
             "cps": [329, 329],
@@ -52,6 +66,7 @@ def test_validate_bmp_selection_table_rejects_duplicate_cps_rows() -> None:
 
 
 def test_validate_bmp_selection_table_allows_extra_unknown_cps_rows() -> None:
+    """Verify validate BMP selection table allows extra unknown cps rows."""
     df = pd.DataFrame(
         {
             "cps": [329, 999],
@@ -65,6 +80,7 @@ def test_validate_bmp_selection_table_allows_extra_unknown_cps_rows() -> None:
 
 
 def test_validate_bmp_selection_table_rejects_missing_configured_cps_rows() -> None:
+    """Verify validate BMP selection table rejects missing configured cps rows."""
     df = pd.DataFrame(
         {
             "cps": [329],
@@ -77,6 +93,7 @@ def test_validate_bmp_selection_table_rejects_missing_configured_cps_rows() -> N
 
 
 def test_validate_bmp_selection_table_rejects_negative_probabilities() -> None:
+    """Verify validate BMP selection table rejects negative probabilities."""
     df = pd.DataFrame(
         {
             "cps": [329, 412],
@@ -89,6 +106,7 @@ def test_validate_bmp_selection_table_rejects_negative_probabilities() -> None:
 
 
 def test_validate_bmp_selection_table_rejects_zero_total_weight() -> None:
+    """Verify validate BMP selection table rejects zero total weight."""
     df = pd.DataFrame(
         {
             "cps": [329, 412],
@@ -101,6 +119,7 @@ def test_validate_bmp_selection_table_rejects_zero_total_weight() -> None:
 
 
 def test_validate_bmp_selection_table_accepts_valid_weights() -> None:
+    """Verify validate BMP selection table accepts valid weights."""
     df = pd.DataFrame(
         {
             "cps": [329, 412],

@@ -1,3 +1,5 @@
+"""Regression tests for plotting additions."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -25,23 +27,68 @@ from basin_bmp_sim.analysis.reporting.annual_trajectory_figures import _build_de
 
 
 class DummyLogger:
+    """Test double implementing Dummy Logger."""
     def __init__(self) -> None:
+        """Initialize the test double and its stored inputs."""
         self.messages: list[tuple[str, str]] = []
 
     def log(self, *args, **kwargs):
+        """Accept a log message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         return None
 
     def verbose(self, message, *args, **kwargs):
+        """Accept a verbose-level message in the test logger.
+
+        Parameters
+        ----------
+        message : str
+            Diagnostic message or expected error text for the test case.
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         self.messages.append(("verbose", str(message)))
 
     def info(self, message, *args, **kwargs):
+        """Accept a info-level message in the test logger.
+
+        Parameters
+        ----------
+        message : str
+            Diagnostic message or expected error text for the test case.
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         self.messages.append(("info", str(message)))
 
     def warning(self, message, *args, **kwargs):
+        """Accept a warning-level message in the test logger.
+
+        Parameters
+        ----------
+        message : str
+            Diagnostic message or expected error text for the test case.
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         self.messages.append(("warning", str(message)))
 
 
 def test_build_denominator_maps_converts_numeric_values_and_preserves_nan_float_entries() -> None:
+    """Verify build denominator maps converts numeric values and preserves NaN float entries."""
     data = {
         DATA_OUTLET_TARGET: pd.DataFrame(
             [
@@ -68,6 +115,15 @@ def test_build_denominator_maps_converts_numeric_values_and_preserves_nan_float_
 def test_make_summary_plots_uses_in_memory_records_without_loading_canonical_table(
     tmp_path, monkeypatch
 ) -> None:
+    """Verify make summary plots uses in memory records without loading canonical table.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     logger = DummyLogger()
     cfg = {CFG_BMP_COST: "bmp_cost.csv"}
     data = {
@@ -82,6 +138,15 @@ def test_make_summary_plots_uses_in_memory_records_without_loading_canonical_tab
     }
 
     def fail_if_called(*args, **kwargs):
+        """Inject the failure required by the surrounding regression case.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         raise AssertionError("load_trajectory_records should not be called when in-memory records are provided")
 
     monkeypatch.setattr("basin_bmp_sim.analysis.reporting.annual_trajectory_figures.load_trajectory_records", fail_if_called)
@@ -94,6 +159,15 @@ def test_make_summary_plots_uses_in_memory_records_without_loading_canonical_tab
 
 
 def test_make_summary_plots_loads_canonical_table_when_records_missing(tmp_path, monkeypatch) -> None:
+    """Verify make summary plots loads canonical table when records missing.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     logger = DummyLogger()
     cfg = {CFG_BMP_COST: "bmp_cost.csv"}
     data = {
@@ -107,6 +181,18 @@ def test_make_summary_plots_loads_canonical_table_when_records_missing(tmp_path,
     called: dict[str, object] = {}
 
     def fake_load_trajectory_records(path: Path):
+        """Simulate load trajectory records for this regression.
+
+        Parameters
+        ----------
+        path : pathlib.Path
+            Filesystem location read or written by the helper.
+
+        Returns
+        -------
+        dict
+            Synthetic field values used by the regression.
+        """
         called["path"] = Path(path)
         return {
             ("TN", "1", XAXIS_COST, YAXIS_TOTAL): [
@@ -125,6 +211,15 @@ def test_make_summary_plots_loads_canonical_table_when_records_missing(tmp_path,
 
 
 def test_make_summary_plots_warns_and_continues_when_canonical_load_fails(tmp_path, monkeypatch) -> None:
+    """Verify make summary plots warns and continues when canonical load fails.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     logger = DummyLogger()
     cfg = {CFG_BMP_COST: "bmp_cost.csv"}
     data = {
@@ -136,6 +231,13 @@ def test_make_summary_plots_warns_and_continues_when_canonical_load_fails(tmp_pa
     canonical.write_text("placeholder", encoding="utf-8")
 
     def boom(path: Path):
+        """Inject the failure required by the surrounding regression case.
+
+        Parameters
+        ----------
+        path : pathlib.Path
+            Filesystem location read or written by the helper.
+        """
         raise RuntimeError("bad parquet")
 
     monkeypatch.setattr("basin_bmp_sim.analysis.reporting.annual_trajectory_figures.load_trajectory_records", boom)
@@ -148,6 +250,13 @@ def test_make_summary_plots_warns_and_continues_when_canonical_load_fails(tmp_pa
 
 
 def test_make_summary_plots_supports_target_and_mean_axes(tmp_path) -> None:
+    """Verify make summary plots supports target and mean axes.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     logger = DummyLogger()
     cfg = {
         CFG_BMP_COST: "bmp_cost.csv",

@@ -23,6 +23,20 @@ from basin_bmp_sim.execution.experiments import draw_parameter_set
 class InventoryWorker:
     """Each process owns its prepared strategy and evaluator per parameter set."""
     def __init__(self, resolved, config, assets):
+        """Prepare one physical strategy and one evaluator lifetime per outer parameter set.
+
+        Parameters
+        ----------
+        resolved : dict
+            Physical strategy with input paths, landscape, eligibility, design and
+            cost values resolved.
+        config : dict
+            Validated evaluation configuration, including factory, parameters,
+            metrics and any experiment.
+        assets : mapping of str to pathlib.Path
+            Declared scientific input files or directories resolved to absolute
+            paths.
+        """
         self.strategy = BMPStrategy(resolved)
         self.metrics = parse_metrics(config['metrics'])
         self.seed = config['evaluation_base_seed']
@@ -45,12 +59,47 @@ class InventoryWorker:
             self._resources = preparation.pop_all()
 
     def __enter__(self):
+        """Expose this worker with all prepared evaluator lifetimes active.
+
+        Returns
+        -------
+        InventoryWorker
+            This worker; its context manager owns evaluator cleanup.
+        """
         return self
 
     def __exit__(self, *exc_info):
+        """Close every prepared evaluator, preserving the active failure when possible.
+
+        Parameters
+        ----------
+        *exc_info : tuple
+            Exception type, value and traceback supplied by the context-manager
+            protocol.
+
+        Returns
+        -------
+        bool
+            ExitStack suppression decision after all evaluator context managers have
+            exited.
+        """
         return self._resources.__exit__(*exc_info)
 
     def evaluate(self, i):
+        """Generate one physical inventory and evaluate its outer-set and replicate grid.
+
+        Parameters
+        ----------
+        i : int
+            Positive inventory ID used to derive physical and scientific keyed
+            streams.
+
+        Returns
+        -------
+        tuple of dict, list of dict and str or None
+            Physical inventory, ordered scientific evaluation records with inventory
+            digest, and the common evaluator RNG policy.
+        """
         inventory = self.strategy.generate(i, self.strategy.worker_seed(i))
         # Hash the same serialized inventory bytes as the decoupled writer.
         digest = sha256((json.dumps(inventory, indent=2, allow_nan=False) + "\n")
@@ -75,12 +124,28 @@ class _SessionDisconnected(RuntimeError):
     """Defer transport failure diagnosis until other sessions can stop/drain."""
 
     def __init__(self, session_index):
+        """Remember which worker disconnected so shutdown can recover its actual failure.
+
+        Parameters
+        ----------
+        session_index : int
+            Zero-based position of the worker session associated with a pipe.
+        """
         super().__init__('Evaluation worker connection closed before shutdown')
         self.session_index = session_index
 
 
 def _send_session_message(connection, value):
-    """Send pickled bytes without retaining a BytesIO view if the pipe breaks."""
+    """Send pickled bytes without retaining a BytesIO view if the pipe breaks.
+
+    Parameters
+    ----------
+    connection : multiprocessing.connection.Connection
+        Pipe endpoint used to exchange messages with one evaluator worker
+        session.
+    value : picklable object
+        Control message or completed result sent to the worker session peer.
+    """
     with BytesIO() as buffer:
         ForkingPickler(buffer, None).dump(value)
         payload = buffer.getvalue()
@@ -88,7 +153,13 @@ def _send_session_message(connection, value):
 
 
 def _initialize_sessions(connections):
-    """Transfer pipe handles during spawn, without a runtime resource server."""
+    """Transfer pipe handles during spawn, without a runtime resource server.
+
+    Parameters
+    ----------
+    connections : sequence of multiprocessing.connection.Connection
+        Pipe endpoints in the same order as their worker sessions.
+    """
     global _session_connections
     _session_connections = connections
 
@@ -110,6 +181,15 @@ def _run_worker_session(index, args):
     therefore carries evaluation/preparation/cleanup failures to the parent.
     Pipes send completed values directly, without a queue feeder to outlive the
     session or an exit hook whose exceptions the parent cannot observe.
+
+    Parameters
+    ----------
+    index : int
+        Zero-based index of this worker's pipe in the spawn-initialized endpoint
+        sequence.
+    args : tuple
+        Resolved strategy, evaluation configuration and scientific asset paths
+        used to prepare a worker.
     """
     connection = _session_connections[index]
     # No other process may keep this session's peer open after startup; EOF
@@ -129,7 +209,16 @@ def _run_worker_session(index, args):
 
 
 def _await_sessions(pairs, sessions):
-    """Await transfer and preparation, retaining actual preparation failures."""
+    """Await transfer and preparation, retaining actual preparation failures.
+
+    Parameters
+    ----------
+    pairs : sequence of tuple
+        Parent/child pipe endpoint pairs; transferred child handles are closed
+        in the parent after acknowledgement.
+    sessions : sequence of concurrent.futures.Future
+        Futures owning the complete lifetime of each prepared worker session.
+    """
     untransferred = dict(pairs)
     connections = [parent for parent, child in pairs]
     pending = set(connections)
@@ -154,6 +243,18 @@ def _await_sessions(pairs, sessions):
 
 
 def _request_inventory(connection, session_index, realization_id):
+    """Send an inventory ID and associate transport failures with the owning session.
+
+    Parameters
+    ----------
+    connection : multiprocessing.connection.Connection
+        Pipe endpoint used to exchange messages with one evaluator worker
+        session.
+    session_index : int
+        Zero-based position of the worker session associated with a pipe.
+    realization_id : int
+        Positive one-based physical inventory or native realization identifier.
+    """
     try:
         _send_session_message(connection, realization_id)
     except (EOFError, OSError) as exc:
@@ -161,7 +262,23 @@ def _request_inventory(connection, session_index, realization_id):
 
 
 def _session_batch(connections, sessions, ids):
-    """Keep at most one in-flight inventory per session and yield in ID order."""
+    """Keep at most one in-flight inventory per session and yield in ID order.
+
+    Parameters
+    ----------
+    connections : sequence of multiprocessing.connection.Connection
+        Pipe endpoints in the same order as their worker sessions.
+    sessions : sequence of concurrent.futures.Future
+        Futures owning the complete lifetime of each prepared worker session.
+    ids : sequence of int
+        Ordered positive inventory IDs selected for evaluation.
+
+    Yields
+    ------
+    tuple
+        Physical inventory, ordered scientific rows and evaluator RNG policy,
+        emitted in the supplied ID order.
+    """
     remaining = iter(ids)
     active, ready = {}, {}
     for session_index, connection in enumerate(connections):
@@ -196,7 +313,18 @@ def _session_batch(connections, sessions, ids):
 
 
 def _finish_sessions(connections, sessions, original_error):
-    """Stop every session and drain in-flight replies before joining workers."""
+    """Stop every session and drain in-flight replies before joining workers.
+
+    Parameters
+    ----------
+    connections : sequence of multiprocessing.connection.Connection
+        Pipe endpoints in the same order as their worker sessions.
+    sessions : sequence of concurrent.futures.Future
+        Futures owning the complete lifetime of each prepared worker session.
+    original_error : BaseException or None
+        Failure that initiated shutdown, or None for normal completion; actual
+        worker failures take precedence over transport-only wrappers.
+    """
     transport_errors = []
     for connection in connections:
         try:
@@ -238,7 +366,23 @@ def _finish_sessions(connections, sessions, original_error):
 
 @contextmanager
 def evaluation_workers(args, workers):
-    """Provide bounded batch evaluation with an explicit prepared lifetime."""
+    """Provide bounded batch evaluation with an explicit prepared lifetime.
+
+    Parameters
+    ----------
+    args : tuple
+        Resolved strategy, evaluation configuration and scientific asset paths
+        used to prepare a worker.
+    workers : int
+        Positive number of evaluator processes; one runs serially in the parent.
+
+    Yields
+    ------
+    callable
+        Batch evaluator accepting ordered inventory IDs and returning an
+        iterator of inventory/results/RNG-policy tuples. All prepared evaluator
+        sessions close on context exit.
+    """
     if workers == 1:
         with InventoryWorker(*args) as local:
             yield lambda ids: map(local.evaluate, ids)

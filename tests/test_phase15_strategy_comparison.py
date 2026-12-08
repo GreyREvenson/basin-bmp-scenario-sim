@@ -19,6 +19,31 @@ from test_phase14_ensemble_decision_support import _analysis_config, _synthetic_
 
 def _strategy_data(tmp_path, *, mode="descriptive", confirm=False, model_id=None,
                    second_cost=50, second_mass=20, with_third=False):
+    """Write controlled strategy ensembles for comparison and ranking.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    mode : str, optional
+        Scientific or execution mode selected for this test case. Defaults to
+        ``'descriptive'``.
+    confirm : bool, optional
+        Confirm supplied by the fixture or patched caller. Defaults to ``False``.
+    model_id : object, optional
+        Model id supplied by the fixture or patched caller. Defaults to ``None``.
+    second_cost : int, optional
+        Second cost supplied by the fixture or patched caller. Defaults to ``50``.
+    second_mass : int, optional
+        Second mass supplied by the fixture or patched caller. Defaults to ``20``.
+    with_third : bool, optional
+        With third supplied by the fixture or patched caller. Defaults to ``False``.
+
+    Returns
+    -------
+    tuple
+        Ordered fixture values assembled for the regression.
+    """
     one = _synthetic_ensemble()
     two = deepcopy(one)
     for row, original in zip(two["scenario_summaries"], two["scenarios"]):
@@ -55,6 +80,13 @@ def _strategy_data(tmp_path, *, mode="descriptive", confirm=False, model_id=None
 
 
 def test_descriptive_comparison_signed_removal_cost_target_probability_and_provenance(tmp_path):
+    """Verify descriptive comparison signed removal cost target probability and provenance.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     selection, targets, paths = _strategy_data(tmp_path)
     dest = tmp_path / "summary.json"
     write_strategy_comparison(selection, targets, dest)
@@ -77,6 +109,13 @@ def test_descriptive_comparison_signed_removal_cost_target_probability_and_prove
 
 
 def test_comparable_mode_requires_explicit_assertion_and_reports_mean_pareto(tmp_path):
+    """Verify comparable mode requires explicit assertion and reports mean pareto.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     config, targets, _ = _strategy_data(tmp_path, mode="comparable", confirm=True,
                                          model_id="same-scientific-model:v1", with_third=True)
     output = tmp_path / "comparison.json"
@@ -94,6 +133,7 @@ def test_comparable_mode_requires_explicit_assertion_and_reports_mean_pareto(tmp
 
 
 def test_pareto_tradeoffs_ties_and_signed_values():
+    """Verify pareto tradeoffs ties and signed values."""
     assert _pareto_flags([20, 10, 10, 50], [-5, -5, -5, 5]) == [False, True, True, True]
     assert _pareto_flags([0, 0], [0, 0]) == [True, True]
 
@@ -111,6 +151,17 @@ def test_pareto_tradeoffs_ties_and_signed_values():
     (lambda d: d.update(scientific_comparability_confirmed=True), "only valid in comparable"),
 ])
 def test_invalid_comparison_configuration_does_not_replace_published_result(tmp_path, mutation, match):
+    """Verify invalid comparison configuration does not replace published result.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    mutation : object
+        Mutation applied to the otherwise valid test input.
+    match : str
+        Pattern expected in the reported error or diagnostic text.
+    """
     config, target, _ = _strategy_data(tmp_path)
     raw = json.loads(config.read_text())
     mutation(raw)
@@ -123,6 +174,13 @@ def test_invalid_comparison_configuration_does_not_replace_published_result(tmp_
 
 
 def test_comparable_refuses_mixed_backends_or_index_manifest(tmp_path):
+    """Verify comparable refuses mixed backends or index manifest.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     selection, targets, paths = _strategy_data(tmp_path, mode="comparable", confirm=True,
                                                 model_id="same:v1")
     modified = json.loads(paths[1].read_text())
@@ -145,6 +203,13 @@ def test_comparable_refuses_mixed_backends_or_index_manifest(tmp_path):
 
 
 def test_descriptive_allows_mixed_backends_with_matching_pollutants_outlets(tmp_path):
+    """Verify descriptive allows mixed backends with matching pollutants outlets.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     selection, targets, paths = _strategy_data(tmp_path)
     second = json.loads(paths[1].read_text())
     second["backend"] = "native"
@@ -159,6 +224,13 @@ def test_descriptive_allows_mixed_backends_with_matching_pollutants_outlets(tmp_
 
 
 def test_rejects_mismatched_identity_and_corrupt_source_without_clobbering(tmp_path):
+    """Verify rejects mismatched identity and corrupt source without clobbering.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     selection, targets, paths = _strategy_data(tmp_path)
     output = tmp_path / "comparison.json"
     output.write_bytes(b"previous valid")
@@ -177,6 +249,13 @@ def test_rejects_mismatched_identity_and_corrupt_source_without_clobbering(tmp_p
 
 
 def test_chart_creation_is_deterministic_and_xml_escaped(tmp_path):
+    """Verify chart creation is deterministic and xml escaped.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     selection, targets, paths = _strategy_data(tmp_path)
     raw = json.loads(selection.read_text())
     raw["strategies"][0]["name"] = '<script>alert("x")</script>'
@@ -199,6 +278,13 @@ def test_chart_creation_is_deterministic_and_xml_escaped(tmp_path):
 
 
 def test_rejects_output_collision_with_source_or_chart(tmp_path):
+    """Verify rejects output collision with source or chart.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     selection, targets, paths = _strategy_data(tmp_path)
     with pytest.raises(ValueError, match="must not overwrite"):
         write_strategy_comparison(selection, targets, paths[0])
@@ -210,6 +296,15 @@ def test_rejects_output_collision_with_source_or_chart(tmp_path):
 
 
 def test_comparison_is_post_processing_and_does_not_initialize_models(tmp_path, monkeypatch):
+    """Verify comparison is post processing and does not initialize models.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     selection, targets, _ = _strategy_data(tmp_path)
     import basin_bmp_sim.execution.evaluation as execution
     monkeypatch.setattr(execution, "evaluate_inventory", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("model run")))
@@ -219,6 +314,13 @@ def test_comparison_is_post_processing_and_does_not_initialize_models(tmp_path, 
 
 
 def test_cli_writes_comparison_and_two_charts(tmp_path):
+    """Verify CLI writes comparison and two charts.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     selection, targets, _ = _strategy_data(tmp_path)
     import subprocess
     import sys

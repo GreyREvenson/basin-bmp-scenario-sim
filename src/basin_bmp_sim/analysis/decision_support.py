@@ -12,6 +12,26 @@ def implementation_summary(inventories, parcels, practices, features=()):
 
     Treatment frequency means any positive treatment fraction, not a physical
     union of footprints or a scientific estimate of environmental benefit.
+
+    Parameters
+    ----------
+    inventories : sequence of dict
+        Distinct physical inventory records; scientific replicates must not
+        duplicate the physical population.
+    parcels : sequence of dict
+        Complete physical parcel domain with pid and eligible_cps fields.
+    practices : sequence of dict
+        Configured practice codes, eligibility metadata and physical design
+        definitions.
+    features : sequence of dict
+        Optional implementation features with stable IDs, host parcel IDs
+        and eligible practices.
+
+    Returns
+    -------
+    dict
+        Physical counts, cost summaries and parcel/practice/feature
+        occurrence frequencies.
     """
     n = len(inventories)
     if not n or len({i['realization_id'] for i in inventories}) != n:
@@ -75,12 +95,45 @@ def decision_summary(results, targets, budget=None, effectiveness=None):
 
     Unknown cost is never zero. Joint attainment has lower/upper bounds when
     a successful environmental outcome has unknown budget status.
+
+    Parameters
+    ----------
+    results : sequence of dict
+        Verified scientific evaluation records with inventory identities and
+        declared metric values.
+    targets : sequence of dict
+        Validated named environmental thresholds with metric, location,
+        quantity and inclusive comparison operator.
+    budget : float or None
+        Whole-inventory affordability threshold in USD; None disables the
+        budget comparison.
+    effectiveness : dict or None
+        Paired-change selector and favorable direction for cost per
+        beneficial unit; None disables this calculation.
+
+    Returns
+    -------
+    dict
+        Environmental attainment, affordability bounds and optional cost-
+        effectiveness statistics.
     """
     if not results:
         raise ValueError('Expected nonempty evaluation results')
     n = len(results)
     cost = [r['total_cost_usd'] for r in results]
     def fraction_bounds(states):
+        """Count confirmed and unresolved outcomes and their empirical bounds.
+
+        Parameters
+        ----------
+        states : list of bool or None
+            Attainment decisions, with None marking unresolved status.
+
+        Returns
+        -------
+        dict
+            Counts and empirical fractions for the recorded population.
+        """
         yes, unknown = states.count(True), states.count(None)
         return {'n': len(states), 'attained': yes, 'unknown': unknown,
                 'fraction_lower': yes/len(states), 'fraction_upper': (yes+unknown)/len(states)}

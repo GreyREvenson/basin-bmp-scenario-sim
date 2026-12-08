@@ -1,3 +1,5 @@
+"""Regression tests for reproducibility helpers."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -7,6 +9,20 @@ import pandas as pd
 
 
 def canonical_output_paths(outputs_dir: Path, *, expect_load_parameters: bool) -> Dict[str, Path]:
+    """List the canonical native output paths under a run directory.
+
+    Parameters
+    ----------
+    outputs_dir : pathlib.Path
+        Directory receiving the model output tables.
+    expect_load_parameters : bool
+        Whether native ``load_parameters`` output Parquet files are required.
+
+    Returns
+    -------
+    Dict[str, Path]
+        Constructed or selected ``paths`` fixture value.
+    """
     paths = {
         "bmps_s1": outputs_dir / "bmps" / "s1.parquet",
         "parcels_s1": outputs_dir / "parcels" / "s1.parquet",
@@ -19,6 +35,15 @@ def canonical_output_paths(outputs_dir: Path, *, expect_load_parameters: bool) -
 
 
 def assert_canonical_outputs_exist(outputs_dir: Path, *, expect_load_parameters: bool) -> None:
+    """Assert that the expected native output files were published.
+
+    Parameters
+    ----------
+    outputs_dir : pathlib.Path
+        Directory receiving the model output tables.
+    expect_load_parameters : bool
+        Whether native ``load_parameters`` output Parquet files are required.
+    """
     for name, path in canonical_output_paths(
         outputs_dir, expect_load_parameters=expect_load_parameters
     ).items():
@@ -28,6 +53,20 @@ def assert_canonical_outputs_exist(outputs_dir: Path, *, expect_load_parameters:
 def read_canonical_outputs(
     outputs_dir: Path, *, expect_load_parameters: bool
 ) -> Dict[str, pd.DataFrame]:
+    """Read the native output tables used for regression comparisons.
+
+    Parameters
+    ----------
+    outputs_dir : pathlib.Path
+        Directory receiving the model output tables.
+    expect_load_parameters : bool
+        Whether native ``load_parameters`` output Parquet files are required.
+
+    Returns
+    -------
+    Dict[str, pd.DataFrame]
+        Response supplied by the fixture for this regression.
+    """
     assert_canonical_outputs_exist(outputs_dir, expect_load_parameters=expect_load_parameters)
     return {
         name: pd.read_parquet(path)
@@ -38,10 +77,34 @@ def read_canonical_outputs(
 
 
 def _stable_sort_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """Sort table columns into a deterministic comparison order.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Tabular fixture supplied to the transformation or validator.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Result of the fixture call to ``df.reindex``.
+    """
     return df.reindex(sorted(df.columns), axis=1)
 
 
 def _stable_sort_rows(df: pd.DataFrame) -> pd.DataFrame:
+    """Sort table rows into a deterministic comparison order.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Tabular fixture supplied to the transformation or validator.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Result of the fixture call to ``df.reset_index``.
+    """
     if df.empty:
         return df.reset_index(drop=True)
 
@@ -54,6 +117,18 @@ def _stable_sort_rows(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def normalize_df(df: pd.DataFrame) -> pd.DataFrame:
+    """Normalize an output table for a stable regression comparison.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Tabular fixture supplied to the transformation or validator.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Constructed or selected ``out`` fixture value.
+    """
     out = df.copy()
 
     for col in out.columns:
@@ -72,6 +147,19 @@ def assert_outputs_equal(
     atol: float = 1e-12,
     rtol: float = 0.0,
 ) -> None:
+    """Assert equality of normalized native output tables.
+
+    Parameters
+    ----------
+    outputs_a : Dict[str, pd.DataFrame]
+        Outputs a supplied by the fixture or patched caller.
+    outputs_b : Dict[str, pd.DataFrame]
+        Outputs b supplied by the fixture or patched caller.
+    atol : float, optional
+        Atol supplied by the fixture or patched caller. Defaults to ``1e-12``.
+    rtol : float, optional
+        Rtol supplied by the fixture or patched caller. Defaults to ``0.0``.
+    """
     assert set(outputs_a) == set(outputs_b), "Canonical output sets differ between runs"
 
     for name in sorted(outputs_a):
@@ -88,6 +176,20 @@ def assert_outputs_equal(
 
 
 def _expected_scenarios_for_output(name: str, n_scenarios: int) -> set[int]:
+    """Determine the realization IDs expected in an output table.
+
+    Parameters
+    ----------
+    name : str
+        Name used to identify the fixture, table or output in this test.
+    n_scenarios : int
+        Number of native annual realizations requested.
+
+    Returns
+    -------
+    set[int]
+        Response supplied by the fixture for this regression.
+    """
     if name.endswith("_s1"):
         return {1}
     if name.endswith("_all"):
@@ -100,6 +202,15 @@ def assert_expected_scenarios_present(
     *,
     n_scenarios: int,
 ) -> None:
+    """Assert that each requested realization is represented in the outputs.
+
+    Parameters
+    ----------
+    outputs : Dict[str, pd.DataFrame]
+        Outputs supplied by the fixture or patched caller.
+    n_scenarios : int
+        Number of native annual realizations requested.
+    """
     for name, df in outputs.items():
         if "scenario" not in df.columns:
             continue
@@ -113,6 +224,15 @@ def assert_cross_output_consistency(
     *,
     expect_load_parameters: bool,
 ) -> None:
+    """Check that related native output tables describe the same realizations.
+
+    Parameters
+    ----------
+    outputs : Dict[str, pd.DataFrame]
+        Outputs supplied by the fixture or patched caller.
+    expect_load_parameters : bool
+        Whether native ``load_parameters`` output Parquet files are required.
+    """
     metrics = outputs["scenario_metrics_s1"] if "scenario_metrics_s1" in outputs else None
     traj = outputs["outlet_trajectories_all"]
 

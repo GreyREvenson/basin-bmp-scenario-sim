@@ -15,6 +15,20 @@ from utils import create_plet_vary_inputs as utility
 
 
 def _sql(path: Path, statement: str):
+    """Execute a query against the synthetic input GeoPackage.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem location read or written by the helper.
+    statement : str
+        Statement supplied by the fixture or patched caller.
+
+    Returns
+    -------
+    object
+        Result of the fixture call to ``con.execute(statement).fetchall``.
+    """
     with sqlite3.connect(path) as con:
         return con.execute(statement).fetchall()
 
@@ -22,6 +36,19 @@ def _sql(path: Path, statement: str):
 def _write_input_table(
     package: Path, name: str, key: str, rows: list[dict],
 ) -> None:
+    """Write input table for this regression.
+
+    Parameters
+    ----------
+    package : pathlib.Path
+        Package supplied by the fixture or patched caller.
+    name : str
+        Name used to identify the fixture, table or output in this test.
+    key : str
+        Mapping key or field selected by the test case.
+    rows : list[dict]
+        Rows supplied by the fixture or patched caller.
+    """
     frame = pd.DataFrame(rows)
     frame.insert(0, "id", range(1, len(frame) + 1))
     with sqlite3.connect(package) as con:
@@ -29,6 +56,24 @@ def _write_input_table(
 
 
 def _input_row(key: str, identifier: object, value: object, **extra) -> dict:
+    """Build a fixed input-table row with empty stochastic fields.
+
+    Parameters
+    ----------
+    key : str
+        Mapping key or field selected by the test case.
+    identifier : object
+        Identifier value whose preservation or validation is exercised.
+    value : object
+        Candidate value supplied to the behavior under test.
+    **extra : dict
+        Keyword options used to configure the synthetic input or patched call.
+
+    Returns
+    -------
+    dict
+        Synthetic field values used by the regression.
+    """
     return {
         key: identifier,
         "value": value,
@@ -51,12 +96,32 @@ def _input_row(key: str, identifier: object, value: object, **extra) -> dict:
 
 
 def _write_synthetic_package(path: Path, layer: str, key: str, identifier: object) -> None:
+    """Write synthetic package for this regression.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem location read or written by the helper.
+    layer : str
+        GeoPackage layer name requested by the reader or writer.
+    key : str
+        Mapping key or field selected by the test case.
+    identifier : object
+        Identifier value whose preservation or validation is exercised.
+    """
     gpd.GeoDataFrame(
         {key: [identifier], "geometry": [box(0, 0, 1, 1)]}, crs="EPSG:5070",
     ).to_file(path, layer=layer, driver="GPKG")
 
 
 def test_synthetic_inputs_are_copied_and_use_valid_distributions(tmp_path: Path) -> None:
+    """Verify synthetic inputs are copied and use valid distributions.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     parcel_source = tmp_path / "parcels_source.gpkg"
     huc_source = tmp_path / "hucs_source.gpkg"
     parcels = tmp_path / "parcels_plet_stochastic.gpkg"
@@ -169,6 +234,7 @@ def test_synthetic_inputs_are_copied_and_use_valid_distributions(tmp_path: Path)
     import basin_bmp_sim.common.sampling as sampling
     import numpy as np
     class SampleCtx:
+        """Test double implementing Sample Ctx."""
         rng = np.random.default_rng(7)
         _piecewise_quantile_sample = sampling._piecewise_quantile_sample
         _trunc_normal = sampling._trunc_normal
@@ -179,6 +245,13 @@ def test_synthetic_inputs_are_copied_and_use_valid_distributions(tmp_path: Path)
 
 
 def test_existing_output_is_not_overwritten_without_flag(tmp_path: Path) -> None:
+    """Verify existing output is not overwritten without flag.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     parcels = tmp_path / "parcels_plet_stochastic.gpkg"
     hucs = tmp_path / "huc12s_plet_stochastic.gpkg"
     parcel_source = tmp_path / "parcels_source.gpkg"
@@ -210,6 +283,13 @@ def test_existing_output_is_not_overwritten_without_flag(tmp_path: Path) -> None
 
 
 def test_refuses_to_replace_source(tmp_path: Path) -> None:
+    """Verify refuses to replace source.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     parcel_source = tmp_path / "parcels_source.gpkg"
     huc_source = tmp_path / "hucs_source.gpkg"
     _write_synthetic_package(parcel_source, "parcels", "pid", 1)

@@ -1,3 +1,5 @@
+"""Regression tests for BMP efficiency coverage."""
+
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -11,18 +13,49 @@ from basin_bmp_sim.config.annual.bmp_response import _load_bmp_efficiency
 
 
 class RecordingLogger:
+    """Test double implementing Recording Logger."""
     def __init__(self) -> None:
+        """Initialize the test double and its stored inputs."""
         self.verbose_messages: list[str] = []
         self.warning_messages: list[str] = []
 
     def verbose(self, message, *args, **kwargs) -> None:
+        """Accept a verbose-level message in the test logger.
+
+        Parameters
+        ----------
+        message : str
+            Diagnostic message or expected error text for the test case.
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         self.verbose_messages.append(str(message))
 
     def warning(self, message, *args, **kwargs) -> None:
+        """Accept a warning-level message in the test logger.
+
+        Parameters
+        ----------
+        message : str
+            Diagnostic message or expected error text for the test case.
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         self.warning_messages.append(str(message))
 
 
 def test_loader_preserves_explicit_pathways_without_inventing_rows(tmp_path):
+    """Verify loader preserves explicit pathways without inventing rows.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / "efficiency.csv"
     pd.DataFrame([
         {"cps": 340, "pollutant": "TN", "pathway": "surface", "value": .25},
@@ -37,6 +70,13 @@ def test_loader_preserves_explicit_pathways_without_inventing_rows(tmp_path):
 
 
 def test_loader_defers_missing_pathway_to_scientific_formulation(tmp_path):
+    """Verify loader defers missing pathway to scientific formulation.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / "efficiency.csv"
     pd.DataFrame([{"cps": 340, "pollutant": "TN", "value": .35}]).to_csv(path, index=False)
     logger = RecordingLogger()
@@ -48,6 +88,7 @@ def test_loader_defers_missing_pathway_to_scientific_formulation(tmp_path):
 
 
 def test_efficiency_sampler_rejects_incomplete_internal_pathway_state() -> None:
+    """Verify efficiency sampler rejects incomplete internal pathway state."""
     model = SimpleNamespace(
         pollutants=["TN"],
         bmp_efficiency_stats={340: [{"surface": {"value": 0.25}}]},

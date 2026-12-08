@@ -19,6 +19,18 @@ INVENTORY_PATTERN = "inventory_{realization_id}.json"
 
 
 def inventory_filename(realization_id: int) -> str:
+    """Construct the canonical physical inventory filename.
+
+    Parameters
+    ----------
+    realization_id : int
+        Positive one-based physical inventory or native realization identifier.
+
+    Returns
+    -------
+    str
+        JSON filename encoding the positive realization ID.
+    """
     return INVENTORY_PATTERN.format(realization_id=realization_id)
 
 
@@ -30,6 +42,38 @@ def stage_inventory_ensemble(
 
     The on-disk manifest remains incomplete until the caller rechecks its live
     inputs and publishes the staged files.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+    inventories : iterable of dict
+        Physical inventory records in consecutive one-based realization order.
+    strategy_bytes : bytes
+        Exact source physical-strategy YAML bytes retained in the output.
+    resolved_strategy : dict or None
+        Resolved physical strategy to retain alongside the source configuration,
+        or None when no resolved snapshot is supplied.
+    base_seed : int
+        Unsigned 64-bit base seed used to derive physical inventory streams.
+    seed_policy : str
+        Identifier of the physical inventory seed-derivation policy.
+    requested : int
+        Number of physical inventories or annual realizations requested.
+    landscape_sha256 : str
+        Digest identifying the resolved physical landscape.
+    software : dict
+        Recorded framework source hashes and runtime dependency versions.
+    sources : dict
+        Declared physical input paths and their content digests.
+    gis_tables : bool
+        Whether to write placement and treatment CSV tables for GIS joins.
+
+    Returns
+    -------
+    dict
+        Incomplete manifest recording configuration snapshots, physical records
+        and their content hashes.
     """
     if root.exists() and (not root.is_dir() or any(root.iterdir())):
         raise ValueError("Standalone output directory must be new or empty")
@@ -90,7 +134,21 @@ def stage_inventory_ensemble(
 
 
 def publish_inventory_ensemble(root, staged):
-    """Verify staged snapshots and records before atomically marking the run complete."""
+    """Verify staged snapshots and records before atomically marking the run complete.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+    staged : dict
+        Incomplete manifest containing the snapshots and hashes prepared for
+        publication.
+
+    Returns
+    -------
+    pathlib.Path
+        Completed inventory manifest after staged artifact integrity checks.
+    """
     if ("resolved_strategy_sha256" in staged
             and _file_content_sha256(root / "resolved_strategy.yaml") != staged["resolved_strategy_sha256"]):
         raise ValueError("Resolved strategy changed during inventory generation")
@@ -106,7 +164,23 @@ def publish_inventory_ensemble(root, staged):
 
 
 def read_inventory(root, realization_id, hashes):
-    """Read a single inventory from the exact bytes referenced by its manifest."""
+    """Read a single inventory from the exact bytes referenced by its manifest.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+    realization_id : int
+        Positive one-based physical inventory or native realization identifier.
+    hashes : mapping of str to str
+        Expected artifact SHA-256 digests keyed by filename.
+
+    Returns
+    -------
+    tuple of dict and str
+        Validated physical inventory and the digest verified against its
+        recorded source hash.
+    """
     name = inventory_filename(realization_id)
     expected = hashes[name]
     inventory = decode_json(read_verified_bytes(root / name, expected))
@@ -116,6 +190,19 @@ def read_inventory(root, realization_id, hashes):
 
 
 def _inventory_manifest(root):
+    """Validate the completed inventory manifest and configuration snapshots.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+
+    Returns
+    -------
+    tuple of dict and str
+        Manifest and digest of its exact bytes; individual inventory contents
+        are checked by the caller.
+    """
     raw, manifest_digest = read_bytes_with_sha256(root / "run_manifest.json")
     manifest = decode_json(raw)
     if (not isinstance(manifest, dict) or manifest.get("kind") != "bmp_inventory_ensemble"
@@ -142,7 +229,19 @@ def _inventory_manifest(root):
 
 
 def inventory_source(root):
-    """Verify the inventory file set and contents without loading all records."""
+    """Verify the inventory file set and contents without loading all records.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+
+    Returns
+    -------
+    tuple of int, dict and str
+        Inventory count, record-file digest mapping and verified inventory
+        manifest digest.
+    """
     manifest, digest = _inventory_manifest(root)
     hashes = manifest["inventory_sha256"]
     for name, expected in hashes.items():
@@ -152,7 +251,19 @@ def inventory_source(root):
 
 
 def load_inventories(root):
-    """Load verified records and the strategy snapshot used to generate them."""
+    """Load verified records and the strategy snapshot used to generate them.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+
+    Returns
+    -------
+    tuple
+        Physical records by ID, resolved strategy, record-file hashes and
+        inventory manifest digest.
+    """
     manifest, digest = _inventory_manifest(root)
     hashes = manifest["inventory_sha256"]
     if "resolved_strategy_sha256" in manifest:

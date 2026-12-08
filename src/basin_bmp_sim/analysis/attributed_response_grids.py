@@ -12,6 +12,27 @@ from basin_bmp_sim.common.validation import fields, finite, integer, list_value
 
 
 def parse_grids(config, metrics, targets, budgets):
+    """Validate normalized count and budget response-grid definitions.
+
+    Parameters
+    ----------
+    config : dict
+        Trajectory settings containing candidate response_grids definitions.
+    metrics : sequence of MetricSpec
+        Declared scalar metrics, including units, spatial locations and
+        paired-baseline support.
+    targets : sequence of dict
+        Validated named environmental thresholds with metric, location,
+        quantity and inclusive comparison operator.
+    budgets : sequence of float
+        Strictly increasing nonnegative implementation budgets in USD.
+
+    Returns
+    -------
+    list of dict
+        Validated response-grid specifications with resolved target
+        magnitudes.
+    """
     specs = []
     seen = set()
     for spec in list_value(config.get('response_grids', []), 'response grids'):
@@ -46,6 +67,21 @@ def parse_grids(config, metrics, targets, budgets):
 
 
 def update(state, config, path, row):
+    """Accumulate one evaluation into normalized response grids.
+
+    Parameters
+    ----------
+    state : dict
+        Mutable accumulated analysis state; callers retain it across
+        successive evaluations.
+    config : dict
+        Validated trajectory, response-grid or analysis settings for this
+        operation.
+    path : dict
+        Cumulative attributed costs and changes for the current evaluation.
+    row : dict
+        One verified scientific evaluation or strategy-summary record.
+    """
     capacity = config.get('envelope_sample_size', 0)
     for i, spec in enumerate(config.get('response_grids', [])):
         name, loc = spec['metric'], spec['location']
@@ -85,6 +121,23 @@ def update(state, config, path, row):
 
 
 def report(state, config):
+    """Summarize response envelopes and all-evaluation threshold counts.
+
+    Parameters
+    ----------
+    state : dict
+        Mutable accumulated analysis state; callers retain it across
+        successive evaluations.
+    config : dict
+        Validated trajectory, response-grid or analysis settings for this
+        operation.
+
+    Returns
+    -------
+    list of dict
+        Grid definitions, response quantiles and empirical budget-attainment
+        bounds.
+    """
     result = []
     for i, spec in enumerate(config.get('response_grids', [])):
         s = state[str(i)]

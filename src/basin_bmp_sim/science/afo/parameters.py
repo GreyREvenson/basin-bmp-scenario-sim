@@ -22,6 +22,20 @@ _EXCRETION_PARAMETERS = (
 
 
 def _animal_species(value: Any) -> str:
+    """Normalize an animal label to the supported excretion-reference species.
+
+    Parameters
+    ----------
+    value : str
+        Animal/species label or supported alias from an excretion-reference or
+        cohort row.
+
+    Returns
+    -------
+    str
+        Canonical species key accepted by the manure excretion-factor
+        reference, after resolving supported aliases.
+    """
     species = str(value).strip().lower()
     species = AFO_SPECIES_ALIASES.get(species, species)
     if species not in AFO_SPECIES:
@@ -30,6 +44,26 @@ def _animal_species(value: Any) -> str:
 
 
 def _finite(value: Any, name: str, low: float = 0., high: float = float("inf")) -> float:
+    """Validate a finite scalar against the supplied inclusive numeric bounds.
+
+    Parameters
+    ----------
+    value : float
+        AFO numeric scalar or numeric text to convert to a finite float within
+        the supplied bounds.
+    name : str
+        AFO field name included in an invalid-value error.
+    low : float
+        Lower bound permitted for the validated or sampled value.
+    high : float, optional
+        Inclusive upper bound; positive infinity leaves the upper end
+        unconstrained.
+
+    Returns
+    -------
+    float
+        Finite numeric value within the inclusive lower and upper bounds.
+    """
     try:
         out = float(value)
     except (TypeError, ValueError) as exc:

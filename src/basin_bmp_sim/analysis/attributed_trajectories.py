@@ -6,6 +6,26 @@ from basin_bmp_sim.common.validation import fields, finite, integer, list_value
 
 
 def parse_trajectory(config, metrics, targets):
+    """Validate optional per-BMP trajectory and response-grid settings.
+
+    Parameters
+    ----------
+    config : dict or None
+        Unvalidated trajectory budget, sample-size and response-grid
+        settings; None disables trajectories.
+    metrics : sequence of MetricSpec
+        Declared scalar metrics, including units, spatial locations and
+        paired-baseline support.
+    targets : sequence of dict
+        Validated named environmental thresholds with metric, location,
+        quantity and inclusive comparison operator.
+
+    Returns
+    -------
+    dict or None
+        Validated trajectory settings, or None when attribution is not
+        requested.
+    """
     if config is None:
         return None
     fields(config, set(), {'budgets_usd', 'sample_size', 'response_grids', 'envelope_sample_size'}, 'trajectory configuration')
@@ -24,7 +44,22 @@ def parse_trajectory(config, metrics, targets):
 
 
 def trajectory(inventory, row):
-    """Inventory ordering is arbitrary; never reinterpret contributions as causal effects."""
+    """Inventory ordering is arbitrary; never reinterpret contributions as causal effects.
+
+    Parameters
+    ----------
+    inventory : dict
+        Validated physical inventory containing ordered placements, their
+        costs and treatment designs.
+    row : dict
+        One verified scientific evaluation or strategy-summary record.
+
+    Returns
+    -------
+    dict
+        Ordered cumulative costs and signed changes for this scientific
+        evaluation.
+    """
     changes = {m: {loc: [0.] for loc, q in locations.items() if 'change' in q}
                for m, locations in row['values'].items() if any('change' in q for q in locations.values())}
     costs = [0.]
@@ -39,6 +74,25 @@ def trajectory(inventory, row):
 
 
 def update(state, config, inventory, row, targets):
+    """Accumulate attributed paths and affordable-prefix target counts.
+
+    Parameters
+    ----------
+    state : dict
+        Mutable accumulated analysis state; callers retain it across
+        successive evaluations.
+    config : dict or None
+        Validated trajectory settings returned by parse_trajectory; None
+        leaves state unchanged.
+    inventory : dict
+        Validated physical inventory containing ordered placements, their
+        costs and treatment designs.
+    row : dict
+        One verified scientific evaluation or strategy-summary record.
+    targets : sequence of dict
+        Validated named environmental thresholds with metric, location,
+        quantity and inclusive comparison operator.
+    """
     if config is None:
         return
     path = trajectory(inventory, row)
@@ -72,6 +126,26 @@ def update(state, config, inventory, row, targets):
 
 
 def report(state, config, targets):
+    """Publish bounded trajectory samples and prefix-attainment summaries.
+
+    Parameters
+    ----------
+    state : dict
+        Mutable accumulated analysis state; callers retain it across
+        successive evaluations.
+    config : dict
+        Validated trajectory, response-grid or analysis settings for this
+        operation.
+    targets : sequence of dict
+        Validated named environmental thresholds with metric, location,
+        quantity and inclusive comparison operator.
+
+    Returns
+    -------
+    dict
+        Attributed path samples, budget counters and optional normalized
+        response grids.
+    """
     n = state['n']
     return {'kind': 'attributed_trajectories', 'ordering': 'inventory_generation_order',
             'interpretation': 'Attributed changes, not independently simulated partial inventories; budget uses last affordable prefix.',

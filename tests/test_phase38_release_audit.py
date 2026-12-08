@@ -18,6 +18,15 @@ from test_streaming_ensemble import _write
 
 
 def test_file_initialized_native_run_with_real_logger(tmp_path, monkeypatch):
+    """Verify file initialized native run with real logger.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     from basin_bmp_sim.config.annual import inputs, settings
     output = tmp_path / 'out'
     cfg, data = make_statistical_case(output, n_jobs=1, n_scenarios=1,
@@ -32,6 +41,17 @@ def test_file_initialized_native_run_with_real_logger(tmp_path, monkeypatch):
     for module in (inputs, cli):
         monkeypatch.setattr(module, 'load_and_validate_all', lambda *_: data)
     def write(frame, path, *, logger):
+        """Write the placeholder table used to exercise publication callbacks.
+
+        Parameters
+        ----------
+        frame : pandas.DataFrame
+            Tabular fixture supplied to the transformation or validator.
+        path : pathlib.Path
+            Filesystem location read or written by the helper.
+        logger : object
+            Logger or logger double used to record diagnostic messages.
+        """
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('captured table', encoding='utf-8')
     monkeypatch.setattr(io, '_write_parquet_atomic', write)
@@ -52,6 +72,13 @@ def test_file_initialized_native_run_with_real_logger(tmp_path, monkeypatch):
 
 
 def test_driver_logger_does_not_create_worker_directory(tmp_path):
+    """Verify driver logger does not create worker directory.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     logger, path = make_logger(tmp_path / 'out', console=False)
     try:
         assert path.is_file()
@@ -63,6 +90,15 @@ def test_driver_logger_does_not_create_worker_directory(tmp_path):
 
 
 def test_sqlite_readers_use_read_only_closed_connections(tmp_path, monkeypatch):
+    """Verify SQLite readers use read only closed connections.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     path = tmp_path / 'data #1.gpkg'
     with closing(sqlite3.connect(path)) as writer:
         writer.execute('CREATE TABLE data (pid INTEGER PRIMARY KEY, value REAL)')
@@ -71,6 +107,20 @@ def test_sqlite_readers_use_read_only_closed_connections(tmp_path, monkeypatch):
     real_connect = sqlite3.connect
     connections = []
     def track(*args, **kwargs):
+        """Capture a read-only SQLite connection and verify write rejection.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+
+        Returns
+        -------
+        object
+            Constructed or selected ``connection`` fixture value.
+        """
         connection = real_connect(*args, **kwargs)
         connections.append(connection)
         with pytest.raises(sqlite3.OperationalError, match='readonly'):
@@ -89,6 +139,13 @@ def test_sqlite_readers_use_read_only_closed_connections(tmp_path, monkeypatch):
 
 
 def test_committed_wal_rows_are_not_mistaken_for_stable_input(tmp_path):
+    """Verify committed wal rows are not mistaken for stable input.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / 'data.gpkg'
     config = tmp_path / 'model.yaml'
     config.write_text('parcels: data.gpkg\n', encoding='utf-8')
@@ -109,6 +166,15 @@ def test_committed_wal_rows_are_not_mistaken_for_stable_input(tmp_path):
 
 @pytest.mark.parametrize('suffix', ['-wal', '-shm', '-journal'])
 def test_output_preflight_protects_sqlite_companion_names(tmp_path, suffix):
+    """Verify output preflight protects SQLite companion names.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    suffix : str
+        Suffix selected by the parameterized test.
+    """
     source = tmp_path / 'data.gpkg'
     source.touch()
     target = source.with_name(source.name + suffix)
@@ -118,6 +184,15 @@ def test_output_preflight_protects_sqlite_companion_names(tmp_path, suffix):
 
 
 def test_wal_created_during_worker_invalidates_stream_checkpoint(tmp_path, monkeypatch):
+    """Verify wal created during worker invalidates stream checkpoint.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     strategy, evaluation, cfg = _write(tmp_path)
     source = tmp_path / "data.gpkg"
     cfg["factory"] = "declared_asset_evaluator:create_evaluator"
@@ -130,6 +205,20 @@ def test_wal_created_during_worker_invalidates_stream_checkpoint(tmp_path, monke
         original = InventoryWorker.evaluate
 
         def worker(self, realization_id):
+            """Mutate a source database after the original worker calculation.
+
+            Parameters
+            ----------
+            self : InventoryWorker
+                Worker instance whose evaluation method is temporarily patched.
+            realization_id : int
+                Identifier of the physical or scientific realization.
+
+            Returns
+            -------
+            object
+                Constructed or selected ``record`` fixture value.
+            """
             record = original(self, realization_id)
             writer.execute("INSERT INTO data VALUES (1)")
             writer.commit()

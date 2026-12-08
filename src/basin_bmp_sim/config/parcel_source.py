@@ -15,7 +15,24 @@ from basin_bmp_sim.domain.parcel_graph import pid_sort_key
 
 
 def parcel_source_path(config: dict, base: Path) -> Path | None:
-    """Resolve the explicitly declared source relative to its strategy file."""
+    """Resolve the explicitly declared source relative to its strategy file.
+
+    Parameters
+    ----------
+    config : dict
+        Physical strategy configuration with parcel/feature choices, practices,
+        design/cost assumptions, selection policy, and stopping controls; paths
+        are resolved relative to the supplied base when external assets are
+        allowed.
+    base : Path
+        Base directory used to resolve relative input paths.
+
+    Returns
+    -------
+    pathlib.Path or None
+        Existing GeoPackage path for an external physical parcel source, or
+        ``None`` when parcels are supplied inline.
+    """
     if not isinstance(config, dict):
         raise ValueError("Standalone strategy must be a mapping")
     if "parcel_source" not in config:
@@ -35,6 +52,23 @@ def parcel_source_path(config: dict, base: Path) -> Path | None:
 
 
 def domain_source_path(config, base):
+    """Resolve the optional domain boundary declared by the parcel source.
+
+    Parameters
+    ----------
+    config : dict
+        Physical strategy configuration with parcel/feature choices, practices,
+        design/cost assumptions, selection policy, and stopping controls; paths
+        are resolved relative to the supplied base when external assets are
+        allowed.
+    base : pathlib.Path
+        Base directory used to resolve relative input paths.
+
+    Returns
+    -------
+    pathlib.Path or None
+        Resolved clipping-domain path, or ``None`` when absent.
+    """
     source = config.get("parcel_source", {})
     if "domain_path" not in source:
         return None
@@ -47,11 +81,42 @@ def domain_source_path(config, base):
 
 
 def _quote(name):
+    """Quote an SQLite identifier, escaping embedded double quotes.
+
+    Parameters
+    ----------
+    name : str
+        SQLite table or column identifier, which may contain embedded double
+        quotes.
+
+    Returns
+    -------
+    str
+        SQLite-safe double-quoted identifier.
+    """
     return '"' + name.replace('"', '""') + '"'
 
 
 def _table_rows(conn, table, columns):
-    """Select only named attributes; do not load geometry blobs or scientific fields."""
+    """Select only named attributes; do not load geometry blobs or scientific fields.
+
+    Parameters
+    ----------
+    conn : sqlite3.Connection
+        Open SQLite connection used to read the source tables.
+    table : str
+        Existing SQLite table name; it is safely quoted as an identifier, not
+        treated as SQL text.
+    columns : sequence of str
+        Required attribute columns to project, in the order expected in each
+        returned row tuple.
+
+    Returns
+    -------
+    tuple of list
+        Selected attribute row tuples and the complete SQLite ``PRAGMA
+        table_info`` rows, respectively, for the requested table.
+    """
     table = text(table, "GeoPackage table name")
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
         raise ValueError(f"GeoPackage table not found: {table}")
@@ -67,6 +132,21 @@ def resolve_parcel_source(config: dict, base: Path) -> dict:
 
     No database modifications, inferred eligibility, or pollutant data loading.
     Optional domain clipping uses the same metric geometry operations as native science. The CLI handles source fingerprints and output protection.
+
+    Parameters
+    ----------
+    config : dict
+        Physical strategy configuration with parcel/feature choices, practices,
+        design/cost assumptions, selection policy, and stopping controls; paths
+        are resolved relative to the supplied base when external assets are
+        allowed.
+    base : Path
+        Base directory used to resolve relative input paths.
+
+    Returns
+    -------
+    dict
+        An ordinary inline strategy with canonical, PID-sorted parcels.
     """
     path = parcel_source_path(config, base)
     if path is None:
@@ -93,6 +173,22 @@ def resolve_parcel_source(config: dict, base: Path) -> dict:
                 raise ValueError("GeoPackage parcel table must not be empty")
 
             def known(raw, table):
+                """Normalize a source parcel ID and reject references outside the source universe.
+
+                Parameters
+                ----------
+                raw : str or int
+                    Parcel reference found in an eligibility, weighting, or downstream
+                    table.
+                table : str
+                    Source table label included when the reference is outside the parcel
+                    universe.
+
+                Returns
+                -------
+                str
+                    Normalized parcel ID that belongs to the source universe.
+                """
                 pid = normalize_landscape_id(raw)
                 if pid not in parcels:
                     raise ValueError(f"{table}: unknown parcel pid {pid}")

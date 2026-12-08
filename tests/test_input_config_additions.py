@@ -1,3 +1,5 @@
+"""Regression tests for input config additions."""
+
 from __future__ import annotations
 from basin_bmp_sim.config.annual import spatial, strategy
 from basin_bmp_sim.config.annual.settings import apply_config_defaults
@@ -21,30 +23,72 @@ from basin_bmp_sim.config.keys import (
 
 
 class DummyLogger:
+    """Test double implementing Dummy Logger."""
     def __init__(self) -> None:
+        """Initialize the test double and its stored inputs."""
         self.infos: list[str] = []
         self.warnings: list[str] = []
         self.verboses: list[str] = []
 
     def info(self, message: str) -> None:
+        """Accept a info-level message in the test logger.
+
+        Parameters
+        ----------
+        message : str
+            Diagnostic message or expected error text for the test case.
+        """
         self.infos.append(str(message))
 
     def warning(self, message: str) -> None:
+        """Accept a warning-level message in the test logger.
+
+        Parameters
+        ----------
+        message : str
+            Diagnostic message or expected error text for the test case.
+        """
         self.warnings.append(str(message))
 
     def verbose(self, message: str) -> None:
+        """Accept a verbose-level message in the test logger.
+
+        Parameters
+        ----------
+        message : str
+            Diagnostic message or expected error text for the test case.
+        """
         self.verboses.append(str(message))
 
 
 class _NullScope:
+    """Provide a no-op replacement for a logging context manager."""
     def __enter__(self):
+        """Enter the no-op logging scope without returning a value."""
         return None
 
     def __exit__(self, exc_type, exc, tb):
+        """Leave the no-op scope without suppressing an exception.
+
+        Parameters
+        ----------
+        exc_type : type of BaseException or None
+            Exception class, or ``None`` when the context exits normally.
+        exc : BaseException or None
+            Active exception, if any.
+        tb : types.TracebackType or None
+            Traceback associated with the exception, if any.
+
+        Returns
+        -------
+        bool
+            Always ``False`` so exceptions propagate to the test caller.
+        """
         return False
 
 
 def test_apply_config_defaults_disables_deterministic_parcel_order() -> None:
+    """Verify apply config defaults disables deterministic parcel order."""
     cfg = {}
 
     apply_config_defaults(cfg)
@@ -55,6 +99,7 @@ def test_apply_config_defaults_disables_deterministic_parcel_order() -> None:
 
 
 def test_build_parcel_down_map_trims_normalized_edge_ids() -> None:
+    """Verify build parcel down map trims normalized edge ids."""
     upstream = pd.DataFrame(
         [
             {"pid": " 10 ", "pid_down": " 1 "},
@@ -65,6 +110,7 @@ def test_build_parcel_down_map_trims_normalized_edge_ids() -> None:
 
 
 def test_build_parcel_down_map_unknown_upstream_pid_raises() -> None:
+    """Verify build parcel down map unknown upstream PID raises."""
     upstream = pd.DataFrame([{"pid": "10", "pid_down": "999"}])
     with pytest.raises(ValueError, match="999"):
         spatial._build_parcel_down_map(upstream, ["1", "10"])
@@ -74,6 +120,15 @@ def test_build_parcel_down_map_unknown_upstream_pid_raises() -> None:
 
 
 def test_load_and_validate_all_rejects_non_mapping_load_generation(monkeypatch, tmp_path) -> None:
+    """Verify load and validate all rejects non mapping load generation.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     logger = DummyLogger()
     cfg = {
         CFG_OUTPUTS: str(tmp_path / "outputs"),
@@ -100,6 +155,15 @@ def test_load_and_validate_all_rejects_non_mapping_load_generation(monkeypatch, 
 
 
 def test_load_and_validate_all_rejects_unsupported_load_generation_mode(monkeypatch, tmp_path) -> None:
+    """Verify load and validate all rejects unsupported load generation mode.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     logger = DummyLogger()
     cfg = {
         CFG_OUTPUTS: str(tmp_path / "outputs"),
@@ -126,6 +190,15 @@ def test_load_and_validate_all_rejects_unsupported_load_generation_mode(monkeypa
 
 
 def test_load_and_validate_all_accepts_mixed_case_plet_mode_and_builds_maps(monkeypatch, tmp_path) -> None:
+    """Verify load and validate all accepts mixed case PLET mode and builds maps.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     logger = DummyLogger()
 
     cfg = {
@@ -201,6 +274,13 @@ def test_load_and_validate_all_accepts_mixed_case_plet_mode_and_builds_maps(monk
     assert parcel_out_map[2] == ["O1", "O2", "O3"]
 
 def test_load_pollutant_concentrations_requires_and_preserves_plet_pathway(tmp_path) -> None:
+    """Verify load pollutant concentrations requires and preserves PLET pathway.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     logger = DummyLogger()
     path = tmp_path / "pollutant_concentrations.csv"
     pd.DataFrame(
@@ -233,6 +313,13 @@ def test_load_pollutant_concentrations_requires_and_preserves_plet_pathway(tmp_p
 
 
 def test_load_pollutant_concentrations_rejects_missing_pathway_column(tmp_path) -> None:
+    """Verify load pollutant concentrations rejects missing pathway column.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     logger = DummyLogger()
     path = tmp_path / "pollutant_concentrations.csv"
     pd.DataFrame(
@@ -244,6 +331,13 @@ def test_load_pollutant_concentrations_rejects_missing_pathway_column(tmp_path) 
 
 
 def test_load_pollutant_concentrations_rejects_non_plet_pathway(tmp_path) -> None:
+    """Verify load pollutant concentrations rejects non PLET pathway.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     logger = DummyLogger()
     path = tmp_path / "pollutant_concentrations.csv"
     pd.DataFrame(

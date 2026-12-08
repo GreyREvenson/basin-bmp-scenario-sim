@@ -18,12 +18,33 @@ _INPUT_PATH_KEYS = tuple(key for key in CONFIG_PATH_KEYS if key != "outputs")
 
 
 def bundled_excretion_reference():
-    """Locate the manure nutrient reference CSV distributed with the framework."""
+    """Locate the manure nutrient reference CSV distributed with the framework.
+
+    Returns
+    -------
+    importlib.resources.abc.Traversable
+        Resource handle for the distributed manure excretion reference CSV.
+    """
     return files("basin_bmp_sim").joinpath("data", "afo", "manure_excretion_reference.csv")
 
 
 def _path_values(value: Any, label: str) -> Iterable[tuple[str, str]]:
-    """Yield scalar/list native path references; inline mappings are not files."""
+    """Yield scalar/list native path references; inline mappings are not files.
+
+    Parameters
+    ----------
+    value : str, pathlib.Path, sequence, mapping or None
+        Declared native input path or nested path list; mappings represent
+        inline inputs and produce no file reference.
+    label : str
+        Logical configuration key, extended with list indices for nested path
+        entries.
+
+    Yields
+    ------
+    tuple of str and str
+        Logical asset label and its raw filesystem path text.
+    """
     if isinstance(value, (str, Path)):
         if not str(value).strip():
             raise ValueError(f"Scientific input {label} has a blank path")
@@ -38,7 +59,26 @@ def _path_values(value: Any, label: str) -> Iterable[tuple[str, str]]:
 
 def scientific_input_references(cfg: dict, base: Path,
                                 additional_files: tuple[Path, ...] = ()) -> list[tuple[str, Path]]:
-    """Identify file and directory roots without reading or hashing their contents."""
+    """Identify file and directory roots without reading or hashing their contents.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    base : Path
+        Base directory used to resolve relative input paths.
+    additional_files : tuple[Path, ...]
+        Additional scientific assets to include in the input dependency
+        inventory.
+
+    Returns
+    -------
+    list of tuple of str and pathlib.Path
+        Stable asset labels paired with resolved scientific file/directory
+        roots, including configured dependencies and any bundled manure
+        reference required by the selected inputs.
+    """
     references: list[tuple[str, Path]] = []
     for key in _INPUT_PATH_KEYS:
         for label, raw in _path_values(ci_get(cfg, key), key):
@@ -71,6 +111,17 @@ def discover_evaluation_assets(assets: dict[str, Path]) -> dict[str, Path]:
     Physical selection and costing inputs are intentionally excluded from
     fixed-inventory evaluation. Existing explicit paths and labels are kept.
     The caller fingerprints the resulting complete scientific asset inventory.
+
+    Parameters
+    ----------
+    assets : dict[str, Path]
+        Explicitly declared scientific asset roots, keyed by stable labels.
+
+    Returns
+    -------
+    dict of str to pathlib.Path
+        Explicit asset declarations combined with resolved nested assets
+        referenced by the native annual model configuration.
     """
     from basin_bmp_sim.config.annual.settings import scientific_config
 
@@ -101,6 +152,20 @@ def scientific_input_manifest(model_config: Path,
     Identical paths used by multiple config keys are recorded once, with all
     referencing labels. Scientific input contents (not mtimes) determine
     the run fingerprint. The YAML's own SHA is handled by the caller.
+
+    Parameters
+    ----------
+    model_config : Path
+        Bundled formulation YAML whose dependencies are inspected.
+    additional_files : tuple[Path, ...]
+        Additional scientific assets to include in the input dependency
+        inventory.
+
+    Returns
+    -------
+    dict
+        Asset records containing relative labels, file sizes, and SHA-256
+        content identities for the complete native scientific input set.
     """
     model_config = model_config.resolve()
     from basin_bmp_sim.config.annual.settings import normalize_config

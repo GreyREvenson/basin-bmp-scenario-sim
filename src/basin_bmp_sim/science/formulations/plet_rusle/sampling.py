@@ -124,6 +124,9 @@ def _sample_concentrations(ctx: Any, table: Optional[pd.DataFrame], parcel_ids: 
         Source table containing pollutant concentration rows.
     parcel_ids : sequence of str
         Parcel identifiers to sample.
+    process : str
+        Named scientific process used to resolve a method or derive its random
+        stream.
 
     Returns
     -------

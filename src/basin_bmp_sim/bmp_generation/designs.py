@@ -36,6 +36,28 @@ def sample_bmp_design(ctx: Any, parcel_idx: int, cps: int, *, family: str | None
 
     Native annual execution calls this after efficiency/failure draws to preserve its
     RNG sequence. Standalone generation has no scientific response draws.
+
+    Parameters
+    ----------
+    ctx : AnnualPlacementContext or object
+        Placement context providing ordered site/practice candidates,
+        eligibility, physical dimensions, configuration, RNG, and selection
+        cursors; scientific loads are not required.
+    parcel_idx : int
+        Zero-based host-parcel index in the complete hydrologic domain, rather
+        than its position in a filtered selection table.
+    cps : int
+        Conservation practice code identifying the physical or response method.
+    family : str | None
+        Physical design family selecting infield, grassed, wetland, or
+        supported feature semantics.
+
+    Returns
+    -------
+    BMPDesign
+        Realized immutable design containing physical metadata, treated parcel
+        fractions, and the cost quantity in hectares. Design sampling preserves
+        the native random-draw order.
     """
     family = design_family(cps) if family is None else family
     if family not in DESIGN_FAMILIES:

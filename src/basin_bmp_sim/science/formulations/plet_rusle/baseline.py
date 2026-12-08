@@ -28,6 +28,9 @@ def initialize_plet_rusle_state(ctx: Any, *, process_methods=None) -> Tuple[np.n
     ctx : Any
         Scenario context containing the input tables, pollutant list, and
         configuration flags.
+    process_methods : PletProcessMethods or None, optional
+        Resolved runoff, infiltration, sediment, and nutrient kernels; ``None``
+        selects the registered PLET/RUSLE implementations.
 
     Returns
     -------
@@ -96,7 +99,38 @@ def initialize_plet_rusle_state(ctx: Any, *, process_methods=None) -> Tuple[np.n
 
 
 def initialize_plet_rusle_baseline(ctx, logger, *, response_state: AnnualResponseState, process_methods=None):
-    """Sample baseline parcel loads, PLET state, and AFO assignments."""
+    """Sample baseline parcel loads, PLET state, and AFO assignments.
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext or object
+        Annual scientific context providing the full parcel/pollutant order,
+        prepared model inputs, named random streams, and scientific
+        configuration; realization loads are owned separately by the response
+        state.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+    response_state : AnnualResponseState
+        Mutable response state for the current realization, including pathway
+        loads and AFO accounting.
+    process_methods : PletProcessMethods or None, optional
+        Resolved runoff, infiltration, sediment, and nutrient kernels; ``None``
+        selects the registered PLET/RUSLE implementations.
+
+    Returns
+    -------
+    baseline_load_rates : numpy.ndarray
+        Areal loads in kg/ha/yr, shaped ``(n_parcels, n_pollutants)``.
+    load_state : PletRusleState or None
+        Sampled PLET parameter/concentration/pathway state, or ``None`` for
+        the statistical formulation.
+    afo_assignments : list of dict
+        Realized operation-to-manure-receiver assignments.
+    manure_mass_ledger : list of dict
+        Baseline manure production/allocation/export records in kg/yr; empty
+        when mass-based manure loading is not enabled.
+    """
     afo_assignments = []
     manure_mass_ledger = []
     baseline_load_rates, load_state = initialize_plet_rusle_state(

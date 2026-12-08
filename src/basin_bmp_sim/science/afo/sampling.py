@@ -11,7 +11,19 @@ from .parameters import _finite
 
 
 def animal_rows(rows):
-    """Enumerate cohorts within each operation/species without merging their draws."""
+    """Enumerate cohorts within each operation/species without merging their draws.
+
+    Parameters
+    ----------
+    rows : iterable of mapping
+        Ordered cohort rows to enumerate without collapsing separate cohorts.
+
+    Yields
+    ------
+    tuple
+        Stable ``(operation_id, species, cohort_ordinal)`` identity paired with
+        the original cohort mapping; duplicate species rows are not collapsed.
+    """
     counts = {}
     for row in rows:
         identity = (str(row["afo_id"]), str(row["species"]))
@@ -34,6 +46,36 @@ def _draw(
 
     Input validation belongs to preparation; realized physical bounds still
     apply here (including scenario-dependent receiver capacity).
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext or object
+        Annual scientific context providing the full parcel/pollutant order,
+        prepared model inputs, named random streams, and scientific
+        configuration; realization loads are owned separately by the response
+        state.
+    row : mapping
+        Prepared AFO record with fixed scalars or canonical distribution
+        mappings keyed by parameter name.
+    key : str
+        Prepared AFO parameter to draw, such as head count, excretion rate,
+        collection fraction, or annual runoff.
+    default : float | None
+        Value used when the requested field is absent; ``None`` leaves the
+        field required.
+    fraction : bool
+        Whether sampled values must lie in the unit interval.
+    minimum : float
+        Lower bound permitted for the validated or sampled value.
+    maximum : float | None
+        Upper bound permitted for the validated or sampled value; ``None``
+        means no upper limit where supported.
+
+    Returns
+    -------
+    float
+        Realized finite scalar in the requested domain, either the fixed value
+        or a draw from the prepared distribution.
     """
     supplied = row.get(key, default)
     if supplied is None:
@@ -52,7 +94,26 @@ def _draw(
 
 
 def sample_animal_counts(ctx: Any, animals: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """Copy each cohort with its realized head count for this annual baseline."""
+    """Copy each cohort with its realized head count for this annual baseline.
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext or object
+        Annual scientific context providing the full parcel/pollutant order,
+        prepared model inputs, named random streams, and scientific
+        configuration; realization loads are owned separately by the response
+        state.
+    animals : Iterable[Mapping[str, Any]]
+        Animal cohort rows, identified by operation and species, with counts
+        and annual occupancy inputs.
+
+    Returns
+    -------
+    list of dict
+        Independent copies of the cohort records with realized nonnegative head
+        counts; shared sampling identities are preserved across subsequent
+        excretion draws.
+    """
     realized = []
     for identity, animal in animal_rows(animals):
         cohort = dict(animal)

@@ -29,6 +29,18 @@ GOLDEN = json.loads(
 
 
 def _normalize(v):
+    """Convert output scalars to stable JSON-comparable values.
+
+    Parameters
+    ----------
+    v : object
+        V supplied by the fixture or patched caller.
+
+    Returns
+    -------
+    object
+        Response supplied by the fixture for this regression.
+    """
     if v is None or v is pd.NA:
         return None
     if isinstance(v, (float, np.floating)):
@@ -41,6 +53,20 @@ def _normalize(v):
 
 
 def _case(case: str, output: Path):
+    """Prepare a selected annual golden case and its reproducible seed.
+
+    Parameters
+    ----------
+    case : str
+        Parametrized combination of inputs and expectations.
+    output : pathlib.Path
+        Path used for the output fixture or test output.
+
+    Returns
+    -------
+    tuple
+        Fixture values in the order ``base``, ``cfg``, ``seed``.
+    """
     cfg = _config(output)
     if case == "mixed_budget":
         base = _shared_payload()
@@ -88,10 +114,39 @@ def _case(case: str, output: Path):
 
 
 def _capture(monkeypatch, output: Path, case: str, scenario: AnnualReplayRecord | None = None):
+    """Run a golden annual case while capturing its output tables.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    output : pathlib.Path
+        Path used for the output fixture or test output.
+    case : str
+        Parametrized combination of inputs and expectations.
+    scenario : AnnualReplayRecord | None, optional
+        Scenario supplied by the fixture or patched caller. Defaults to ``None``.
+
+    Returns
+    -------
+    tuple
+        Ordered fixture values assembled for the regression.
+    """
     payload, cfg, seed = _case(case, output)
     written = {}
 
     def record(df, path, *, logger):
+        """Capture an output table for later regression assertions.
+
+        Parameters
+        ----------
+        df : pandas.DataFrame
+            Tabular fixture supplied to the transformation or validator.
+        path : pathlib.Path
+            Filesystem location read or written by the helper.
+        logger : object
+            Logger or logger double used to record diagnostic messages.
+        """
         written[f"{path.parent.name}/{path.name}"] = {
             str(col): [_normalize(v) for v in df[col].tolist()] for col in df.columns
         }
@@ -113,6 +168,17 @@ def _capture(monkeypatch, output: Path, case: str, scenario: AnnualReplayRecord 
 
 @pytest.mark.parametrize("case", sorted(GOLDEN))
 def test_phase2_matches_unmodified_branch_and_replays(case, tmp_path, monkeypatch):
+    """Verify phase2 matches unmodified branch and replays.
+
+    Parameters
+    ----------
+    case : object
+        Parametrized combination of inputs and expectations.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     generated, realization = _capture(monkeypatch, tmp_path / "generated", case)
     _compare_values(GOLDEN[case], generated)
     assert len(realization.placements) == len(generated["tables"]["bmps/s1.parquet"]["cps"])
@@ -135,6 +201,15 @@ def test_phase2_matches_unmodified_branch_and_replays(case, tmp_path, monkeypatc
 
 
 def test_replay_rejects_wrong_seed_and_domain(tmp_path, monkeypatch):
+    """Verify replay rejects wrong seed and domain.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     _, realization = _capture(monkeypatch, tmp_path / "generated", "mixed_budget")
     import logging
     payload, cfg, seed = _case("mixed_budget", tmp_path / "another")
@@ -152,7 +227,13 @@ def test_replay_rejects_wrong_seed_and_domain(tmp_path, monkeypatch):
 
 
 def test_replay_completion_requires_the_pending_response(tmp_path):
-    """A saved response cannot be skipped, replaced or completed with new gains."""
+    """A saved response cannot be skipped, replaced or completed with new gains.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     import logging
     from basin_bmp_sim.execution.annual.generation import AnnualPlacementGenerator
     from basin_bmp_sim.science.bmp_response.records import BMPResponseInputs

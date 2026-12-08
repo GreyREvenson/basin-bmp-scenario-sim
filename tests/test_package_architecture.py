@@ -11,6 +11,7 @@ from basin_bmp_sim.verification.release_gate import audit_reference_evaluator
 
 
 def test_source_tree_has_single_package_and_no_legacy_alias_files():
+    """Verify source tree has single package and no legacy alias files."""
     root = Path(__file__).resolve().parents[1]
     source = root / "src"
     package = source / "basin_bmp_sim"
@@ -48,6 +49,7 @@ def test_source_tree_has_single_package_and_no_legacy_alias_files():
 
 
 def test_internal_python_imports_use_canonical_package_name():
+    """Verify internal python imports use canonical package name."""
     package = Path(basin_bmp_sim.__file__).parent
     retired = (
         "basin_bmp_sim.common.landscape_geometry", "basin_bmp_sim.domain.parcel",
@@ -109,6 +111,7 @@ def test_numerical_analysis_is_separate_from_figure_rendering():
 
 
 def test_packaged_scientific_asset_and_reference_evaluator_are_accessible():
+    """Verify packaged scientific asset and reference evaluator are accessible."""
     root = resources.files("basin_bmp_sim")
     table = root.joinpath("data", "afo", "manure_excretion_reference.csv")
     assert table.is_file() and table.read_text(encoding="utf-8").startswith("species,")

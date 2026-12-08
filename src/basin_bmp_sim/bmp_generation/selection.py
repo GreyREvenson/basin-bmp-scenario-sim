@@ -22,6 +22,18 @@ def _get_bmp_selection_probs(self: Any) -> pd.DataFrame:
 
     Explicit CSVs are read by configuration loading, before selection is prepared.
     Preserve the supplied row order because it defines the RNG choice index.
+
+    Parameters
+    ----------
+    self : AnnualPlacementContext or object
+        Preparation context containing normalized configuration, loaded
+        selection/cost tables, and a logger; no scientific state is required.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Ordered ``cps`` and normalized ``probability`` rows from explicit
+        validated weights, cost-based estimates, or equal weighting.
     """
     explicit = self.data.get("bmp_selection_table")
     if explicit is not None:
@@ -44,6 +56,28 @@ def sample_parcel_index(
     renormalized only over active parcels. Deterministic selection scans the
     original ascending-PID order, skipping inactive parcels without losing
     its position in the cycle. With no filter, use the full selection universe.
+
+    Parameters
+    ----------
+    ctx : AnnualPlacementContext or object
+        Placement context providing ordered site/practice candidates,
+        eligibility, physical dimensions, configuration, RNG, and selection
+        cursors; scientific loads are not required.
+    eligible_indices : Sequence[int] | None
+        Selection-table indices that remain eligible; omitted means all
+        configured candidates.
+
+    Returns
+    -------
+    int
+        Index into the placement-selection table, which can differ from the
+        corresponding full hydrologic-domain index.
+
+    Raises
+    ------
+    ValueError
+        If no active parcel remains or active stochastic weights have no finite
+        positive total.
     """
     active = None if eligible_indices is None else {int(i) for i in eligible_indices}
     if active is not None and not active:
@@ -85,6 +119,25 @@ class PhysicalPlacementSelector:
 
     def __init__(self, ctx, cfg, *, feedlot_bmp_cps=(), afo_host_pids=(),
                  eligible_cps_by_pid=None):
+        """Prepare parcel-first selection with shared eligibility and ordering rules.
+
+        Parameters
+        ----------
+        ctx : AnnualPlacementContext or object
+            Placement context providing ordered site/practice candidates,
+            eligibility, physical dimensions, configuration, RNG, and selection
+            cursors; scientific loads are not required.
+        cfg : mapping
+            Physical generation configuration supplying deterministic/stochastic
+            selection options and any cost-based practice weighting.
+        feedlot_bmp_cps : sequence of int
+            Practice codes explicitly configured to target feedlot sources.
+        afo_host_pids : iterable of str
+            Parcels hosting configured animal feeding operations.
+        eligible_cps_by_pid : mapping of str to iterable of int, optional
+            Explicit physical practice eligibility by site; ``None`` uses the
+            default site rules.
+        """
         self._pool = BMPEligibilityPool(
             selection_pids=ctx.parcel_selection_ids,
             bmp_cps=ctx.bmp_cps,
@@ -99,6 +152,22 @@ class PhysicalPlacementSelector:
         self._cursor = 0
 
     def next_placement(self, ctx) -> PlacementChoice | None:
+        """Select the next eligible site and practice, or report exhaustion.
+
+        Parameters
+        ----------
+        ctx : AnnualPlacementContext or object
+            Placement context providing ordered site/practice candidates,
+            eligibility, physical dimensions, configuration, RNG, and selection
+            cursors; scientific loads are not required.
+
+        Returns
+        -------
+        PlacementChoice or None
+            Eligible selection represented by full-domain parcel index, parcel ID,
+            and practice code, or ``None`` when all selectable combinations are
+            exhausted.
+        """
         indices = self._pool.active_selection_indices()
         if len(indices) == 0:
             return None
@@ -109,4 +178,12 @@ class PhysicalPlacementSelector:
         return PlacementChoice(parcel_index, pid, int(cps))
 
     def mark_applied(self, placement: PlacementChoice) -> None:
+        """Mark an accepted site and practice as no longer available.
+
+        Parameters
+        ----------
+        placement : PlacementChoice
+            Accepted physical placement whose site/practice combination is
+            consumed.
+        """
         self._pool.record_placement(placement.pid, placement.cps)

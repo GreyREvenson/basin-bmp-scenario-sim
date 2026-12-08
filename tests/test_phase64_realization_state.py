@@ -16,6 +16,13 @@ from test_serial_stacking_live import _minimal_cfg, _minimal_data
 
 @pytest.mark.parametrize("statistical", [True, False], ids=["statistical", "plet_rusle"])
 def test_interleaved_realizations_keep_pathways_and_recovery_separate(statistical):
+    """Verify interleaved realizations keep pathways and recovery separate.
+
+    Parameters
+    ----------
+    statistical : bool
+        Whether the fixture selects the statistical formulation.
+    """
     payload = _single_mass_afo_payload(statistical=statistical)
     payload["afo_inputs"]["management"][0]["collection_fraction"] = 0.5
     payload["afo_inputs"]["feedlot_manure_effects"] = [
@@ -60,6 +67,17 @@ def test_interleaved_realizations_keep_pathways_and_recovery_separate(statistica
     ("statistical", ["slow", "quick"], ("slow", "quick")),
 ])
 def test_prepared_pathways_default_by_formulation(mode, pathways, expected):
+    """Verify prepared pathways default by formulation.
+
+    Parameters
+    ----------
+    mode : str
+        Scientific or execution mode selected for this test case.
+    pathways : None or list
+        Pollutant pathway values used in the synthetic calculation.
+    expected : tuple
+        Expected result for this parameterized case.
+    """
     data = _minimal_data()
     data["load_generation"]["mode"] = mode
     if pathways is not None:

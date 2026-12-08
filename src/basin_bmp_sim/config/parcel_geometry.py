@@ -12,6 +12,19 @@ def reproject_geometry(gdf, target_crs):
     Some pyproj/NumPy combinations dispatch a one-element coordinate array
     through a deprecated scalar conversion. Points need no array conversion.
     Polygon and multi-feature transformations retain the GeoPandas path.
+
+    Parameters
+    ----------
+    gdf : geopandas.GeoDataFrame
+        Spatial frame with a declared CRS and geometry column.
+    target_crs : object
+        Target CRS accepted by pyproj; measurement operations require projected
+        meter units.
+
+    Returns
+    -------
+    geopandas.GeoDataFrame
+        Copy of the input frame transformed into the target CRS.
     """
     if gdf.crs is None:
         raise ValueError("Spatial inputs must declare a CRS")
@@ -38,6 +51,19 @@ def ensure_metric_crs(gdf, logger):
     sufficient: State Plane feet, for example, must not be interpreted as
     meters.  The model therefore establishes a metric analysis CRS once from
     the domain and transforms all other spatial inputs into that CRS.
+
+    Parameters
+    ----------
+    gdf : geopandas.GeoDataFrame
+        Spatial frame with a declared CRS and geometry column.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+
+    Returns
+    -------
+    geopandas.GeoDataFrame
+        Original or reprojected spatial frame with meter-based linear units.
     """
     if gdf.crs is None:
         raise ValueError("Spatial inputs must declare a CRS; a missing CRS cannot be safely inferred")
@@ -64,13 +90,44 @@ def ensure_metric_crs(gdf, logger):
 
 
 def read_domain(path: Path, logger):
+    """Load the domain boundary and establish a metric analysis CRS.
+
+    Parameters
+    ----------
+    path : Path
+        Path to the source file or GeoPackage read by this operation.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+
+    Returns
+    -------
+    geopandas.GeoDataFrame
+        Domain boundary with normalized columns in a projected metric CRS.
+    """
     layer = "domain" if path.suffix.lower() == ".gpkg" and "domain" in list_geopackage_tables(path) else None
     domain = ensure_metric_crs(read_geodataframe(path, layer=layer), logger)
     return domain.rename(columns={c: c.lower() for c in domain.columns})
 
 
 def prepare_parcel_geometry(parcels, domain):
-    """Measure in the domain's metric CRS after the same polygon intersection."""
+    """Measure in the domain's metric CRS after the same polygon intersection.
+
+    Parameters
+    ----------
+    parcels : pandas.DataFrame or geopandas.GeoDataFrame
+        Parcel rows with identifiers and physical dimensions; spatial
+        operations also require geometry and CRS.
+    domain : geopandas.GeoDataFrame or object
+        Modeled domain boundary or prepared domain used to restrict spatial
+        inputs.
+
+    Returns
+    -------
+    geopandas.GeoDataFrame
+        Clipped parcel geometries with area in square meters/hectares and
+        perimeter in meters.
+    """
     import geopandas as gpd
     if parcels.crs is None:
         raise ValueError("Parcels layer must declare a CRS")
@@ -82,7 +139,24 @@ def prepare_parcel_geometry(parcels, domain):
 
 
 def read_parcel_layer(parcels_path, layer, *, reader=read_geodataframe):
-    """Load parcel features without substituting row positions for identifiers."""
+    """Load parcel features without substituting row positions for identifiers.
+
+    Parameters
+    ----------
+    parcels_path : str or pathlib.Path
+        Path to the source file or GeoPackage read by this operation.
+    layer : str
+        Spatial GeoPackage layer name.
+    reader : callable, optional
+        Reader callable used to obtain the requested spatial or attribute input
+        table.
+
+    Returns
+    -------
+    geopandas.GeoDataFrame
+        Parcel geometries with their actual source parcel identifiers retained
+        as ``pid``.
+    """
     try:
         parcels = reader(
             parcels_path, layer=layer, fid_as_index=True
@@ -125,7 +199,26 @@ def read_parcel_layer(parcels_path, layer, *, reader=read_geodataframe):
 
 
 def clipped_parcel_dimensions(path, layer, domain_path, source_ids):
-    """Measure the intersection of each source parcel with the domain boundary."""
+    """Measure the intersection of each source parcel with the domain boundary.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        Path to the source file or GeoPackage read by this operation.
+    layer : str
+        Spatial GeoPackage layer name.
+    domain_path : str or pathlib.Path
+        Source domain boundary used for parcel clipping and its metric analysis
+        CRS.
+    source_ids : sequence or set of str
+        Complete source parcel identifiers before domain clipping.
+
+    Returns
+    -------
+    dict
+        Parcel IDs mapped to ``(area_ha, perimeter_m)`` for their clipped
+        geometries.
+    """
     domain = read_domain(domain_path, logging.getLogger(__name__))
     parcels = read_parcel_layer(path, layer)
     parcels["pid"] = parcels["pid"].map(lambda value: normalize_landscape_id(str(value)))
@@ -138,7 +231,26 @@ def clipped_parcel_dimensions(path, layer, domain_path, source_ids):
 
 
 def projected_parcel_dimensions(path, layer, target_crs, *, pid_is_fid):
-    """Measure unclipped polygons after projecting into the requested metric CRS."""
+    """Measure unclipped polygons after projecting into the requested metric CRS.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        Path to the source file or GeoPackage read by this operation.
+    layer : str
+        Spatial GeoPackage layer name.
+    target_crs : object
+        Target CRS accepted by pyproj; measurement operations require projected
+        meter units.
+    pid_is_fid : bool
+        Whether the GeoPackage feature ID is the canonical parcel primary key.
+
+    Returns
+    -------
+    dict
+        Parcel IDs mapped to projected ``(area_ha, perimeter_m)`` without
+        domain clipping.
+    """
     try:
         import fiona
         from pyproj import CRS, Transformer

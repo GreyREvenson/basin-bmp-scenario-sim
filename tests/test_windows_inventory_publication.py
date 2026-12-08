@@ -14,6 +14,18 @@ from test_inventory_evaluation import strategy, config
 
 
 def _windows_denial(code):
+    """Create a Windows permission error for the retry regression.
+
+    Parameters
+    ----------
+    code : object
+        Code supplied by the fixture or patched caller.
+
+    Returns
+    -------
+    PermissionError
+        Constructed or selected ``exc`` fixture value.
+    """
     exc = PermissionError(13, 'Access is denied')
     exc.winerror = code
     return exc
@@ -22,6 +34,19 @@ def _windows_denial(code):
 @pytest.mark.parametrize('workflow', ['generation', 'evaluation', 'streaming'])
 @pytest.mark.parametrize('code', [5, 32])
 def test_independent_manifest_publication_retries(tmp_path, monkeypatch, workflow, code):
+    """Verify independent manifest publication retries.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    workflow : str
+        Execution workflow selected for the comparison.
+    code : int
+        Code selected by the parameterized test.
+    """
     s, e = tmp_path / 's.yaml', tmp_path / 'e.yaml'
     s.write_text(yaml.safe_dump(strategy()), encoding='utf-8')
     e.write_text(yaml.safe_dump(config()), encoding='utf-8')
@@ -33,6 +58,20 @@ def test_independent_manifest_publication_retries(tmp_path, monkeypatch, workflo
     attempts, delays = [], []
 
     def replace(source, target):
+        """Inject transient publication failures before calling the real replacement.
+
+        Parameters
+        ----------
+        source : object
+            Input source read, copied or compared by the helper.
+        target : object
+            Destination or target specification selected for the test.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``original``.
+        """
         if target == destination:
             attempts.append(source)
             if len(attempts) <= 2:
@@ -61,6 +100,19 @@ def test_independent_manifest_publication_retries(tmp_path, monkeypatch, workflo
 
 @pytest.mark.parametrize('code,expected_attempts', [(5, 7), (32, 7), (None, 1)])
 def test_failed_evaluation_publication_leaves_incomplete_manifest(tmp_path, monkeypatch, code, expected_attempts):
+    """Verify failed evaluation publication leaves incomplete manifest.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    code : None or int
+        Code selected by the parameterized test.
+    expected_attempts : int
+        Expected attempts selected by the parameterized test.
+    """
     s, e = tmp_path / 's.yaml', tmp_path / 'e.yaml'
     s.write_text(yaml.safe_dump(strategy()), encoding='utf-8')
     e.write_text(yaml.safe_dump(config()), encoding='utf-8')
@@ -71,6 +123,20 @@ def test_failed_evaluation_publication_leaves_incomplete_manifest(tmp_path, monk
     calls, delays = [], []
 
     def denied(source, target):
+        """Inject the failure required by the surrounding regression case.
+
+        Parameters
+        ----------
+        source : object
+            Input source read, copied or compared by the helper.
+        target : object
+            Destination or target specification selected for the test.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``original``.
+        """
         if target == destination:
             calls.append(target)
             assert json.loads(target.read_text(encoding='utf-8'))['status'] == 'incomplete'

@@ -23,6 +23,23 @@ from test_phase15_strategy_comparison import _strategy_data
 
 
 def _settings(tmp_path, design="independent", **changes):
+    """Write bootstrap settings with a declared independent or paired design.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    design : str, optional
+        Design supplied by the fixture or patched caller. Defaults to
+        ``'independent'``.
+    **changes : dict
+        Keyword options used to configure the synthetic input or patched call.
+
+    Returns
+    -------
+    object
+        Constructed or selected ``filename`` fixture value.
+    """
     cfg = {
         "schema_version": 1, "sampling_design": design,
         "sampling_design_confirmed": True,
@@ -38,6 +55,15 @@ def _settings(tmp_path, design="independent", **changes):
 
 
 def _reseed(path: Path, base_seed: int):
+    """Reset fixture random streams to the specified reproducible seed.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem location read or written by the helper.
+    base_seed : int
+        Base seed from which fixture realization streams are derived.
+    """
     ensemble = json.loads(path.read_text())
     ensemble["base_seed"] = base_seed
     seeds = ensemble_worker_seeds(base_seed, ensemble["n_scenarios"])
@@ -48,6 +74,18 @@ def _reseed(path: Path, base_seed: int):
 
 
 def _independent(tmp_path):
+    """Prepare strategy ensembles with independent realization seeds.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+
+    Returns
+    -------
+    tuple
+        Fixture values in the order ``selection``, ``targets``, ``paths``.
+    """
     selection, targets, paths = _strategy_data(
         tmp_path, mode="comparable", confirm=True, model_id="one-model-v1")
     _reseed(paths[1], 9999)
@@ -55,6 +93,18 @@ def _independent(tmp_path):
 
 
 def _paired(tmp_path):
+    """Prepare strategy ensembles with aligned draws and controlled differences.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+
+    Returns
+    -------
+    tuple
+        Fixture values in the order ``selection``, ``targets``, ``paths``.
+    """
     selection, targets, paths = _strategy_data(
         tmp_path, mode="comparable", confirm=True, model_id="one-model-v1")
     one = json.loads(paths[0].read_text())
@@ -71,6 +121,13 @@ def _paired(tmp_path):
 
 
 def test_independent_bootstrap_differences_and_reproducible_results(tmp_path):
+    """Verify independent bootstrap differences and reproducible results.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     selection, targets, paths = _independent(tmp_path)
     settings = _settings(tmp_path)
     chart = tmp_path / "intervals.svg"
@@ -102,6 +159,13 @@ def test_independent_bootstrap_differences_and_reproducible_results(tmp_path):
 
 
 def test_paired_bootstrap_preserves_within_draw_differences(tmp_path):
+    """Verify paired bootstrap preserves within draw differences.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     selection, targets, _ = _paired(tmp_path)
     cfg = _settings(tmp_path, "paired")
     report = analyze_strategy_uncertainty(
@@ -121,6 +185,13 @@ def test_paired_bootstrap_preserves_within_draw_differences(tmp_path):
 
 
 def test_seed_overlap_requires_paired_design_not_an_automatic_inference(tmp_path):
+    """Verify seed overlap requires paired design not an automatic inference.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     selection, targets, _ = _paired(tmp_path)
     report = tmp_path / "report.json"
     report.write_bytes(b"previously published")
@@ -130,6 +201,13 @@ def test_seed_overlap_requires_paired_design_not_an_automatic_inference(tmp_path
 
 
 def test_incorrect_pairing_fails_before_overwriting_report(tmp_path):
+    """Verify incorrect pairing fails before overwriting report.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     selection, targets, paths = _independent(tmp_path)
     dest = tmp_path / "report.json"
     dest.write_bytes(b"previous report")
@@ -139,6 +217,13 @@ def test_incorrect_pairing_fails_before_overwriting_report(tmp_path):
 
 
 def test_paired_rejects_matching_seeds_if_scenario_ids_differ(tmp_path):
+    """Verify paired rejects matching seeds if scenario ids differ.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     selection, targets, paths = _paired(tmp_path)
     data = json.loads(paths[1].read_text())
     data["first_scenario_id"] += 1
@@ -152,6 +237,13 @@ def test_paired_rejects_matching_seeds_if_scenario_ids_differ(tmp_path):
 
 
 def test_noncomparable_and_incompatible_backends_rejected(tmp_path):
+    """Verify noncomparable and incompatible backends rejected.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     selection, targets, paths = _strategy_data(tmp_path)
     with pytest.raises(ValueError, match="explicitly confirmed comparable"):
         write_strategy_uncertainty(selection, targets, _settings(tmp_path), tmp_path / "report.json")
@@ -183,12 +275,30 @@ def test_noncomparable_and_incompatible_backends_rejected(tmp_path):
     ({"pairing_id": "not-for-independent"}, "pairing_id"),
 ])
 def test_invalid_uncertainty_config_rejected(tmp_path, changes, reason):
+    """Verify invalid uncertainty config rejected.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    changes : dict
+        Changes selected by the parameterized test.
+    reason : str
+        Reason selected by the parameterized test.
+    """
     path = _settings(tmp_path, **changes)
     with pytest.raises(ValueError, match=reason):
         UncertaintyConfig.read(path)
 
 
 def test_pairing_id_is_required_and_no_single_scenario_bootstrap(tmp_path):
+    """Verify pairing id is required and no single scenario bootstrap.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     with pytest.raises(ValueError, match="pairing_id"):
         UncertaintyConfig.read(_settings(tmp_path, "paired", pairing_id=""))
     selection, targets, paths = _independent(tmp_path)
@@ -203,6 +313,7 @@ def test_pairing_id_is_required_and_no_single_scenario_bootstrap(tmp_path):
 
 
 def test_outperformance_probability_respects_ties_and_benefit_direction():
+    """Verify outperformance probability respects ties and benefit direction."""
     import numpy as np
     a = np.array([0., 2.])
     b = np.array([1., 2.])
@@ -214,6 +325,13 @@ def test_outperformance_probability_respects_ties_and_benefit_direction():
 
 
 def test_destinations_are_protected_and_cli_operates(tmp_path):
+    """Verify destinations are protected and CLI operates.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     selection, targets, paths = _independent(tmp_path)
     settings = _settings(tmp_path)
     with pytest.raises(ValueError, match="must not overwrite"):
@@ -229,6 +347,13 @@ def test_destinations_are_protected_and_cli_operates(tmp_path):
 
 
 def test_no_budget_yields_null_budget_metrics(tmp_path):
+    """Verify no budget yields null budget metrics.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     selection, targets, _ = _independent(tmp_path)
     cfg = json.loads(targets.read_text())
     del cfg["budget_usd"]
@@ -241,6 +366,13 @@ def test_no_budget_yields_null_budget_metrics(tmp_path):
 
 
 def test_chart_label_escapes_html_and_rejects_invalid_target(tmp_path):
+    """Verify chart label escapes html and rejects invalid target.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     selection, targets, _ = _independent(tmp_path)
     raw = json.loads(selection.read_text())
     raw["strategies"][0]["name"] = "Wetland <&>"
@@ -253,6 +385,13 @@ def test_chart_label_escapes_html_and_rejects_invalid_target(tmp_path):
 
 
 def test_three_strategies_produce_all_ordered_pairs_and_distinct_seed_streams(tmp_path):
+    """Verify three strategies produce all ordered pairs and distinct seed streams.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     selection, targets, paths = _strategy_data(
         tmp_path, mode="comparable", confirm=True, model_id="one-model-v1",
         with_third=True)
@@ -270,6 +409,13 @@ def test_three_strategies_produce_all_ordered_pairs_and_distinct_seed_streams(tm
 
 
 def test_corrupted_source_preserves_prior_report_and_chart(tmp_path):
+    """Verify corrupted source preserves prior report and chart.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     selection, targets, paths = _independent(tmp_path)
     previous = tmp_path / "existing.json"
     chart = tmp_path / "existing.svg"

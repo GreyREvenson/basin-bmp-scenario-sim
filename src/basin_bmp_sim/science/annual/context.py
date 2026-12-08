@@ -21,6 +21,23 @@ class AnnualScientificContext:
     _sample_efficiency_map = _sample_efficiency_map
 
     def __init__(self, cfg: Dict[str, Any], prepared: PreparedAnnualInputs, logger, seed: int) -> None:
+        """Initialize an isolated annual scientific context from prepared inputs.
+
+        Parameters
+        ----------
+        cfg : mapping
+            Native annual model configuration with resolved input paths and the
+            scientific settings required by this loader or evaluator.
+        prepared : PreparedAnnualInputs
+            Read-only prepared scientific inputs shared across independently
+            initialized realizations.
+        logger : logging.Logger
+            Logger receiving validation, preparation, or realization diagnostics;
+            framework loggers also support the verbose level.
+        seed : int
+            Unsigned 64-bit seed for reproducible initialization of the
+            realization.
+        """
         if not isinstance(prepared, PreparedAnnualInputs):
             raise TypeError("AnnualScientificContext requires PreparedAnnualInputs")
         self.cfg = cfg

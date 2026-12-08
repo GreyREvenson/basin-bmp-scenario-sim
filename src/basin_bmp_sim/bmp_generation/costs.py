@@ -35,6 +35,23 @@ def feedlot_bmp_cost_quantities(inputs: Mapping[str, Any], host_pid: str, cps: i
     Multiple AFOs sharing a host are treated by one parcel/BMP placement, so
     their operation-level dimensions are added. A missing area override uses
     the actual AFO footprint. Length is never inferred from parcel area.
+
+    Parameters
+    ----------
+    inputs : Mapping[str, Any]
+        Prepared animal-feeding-operation inputs, including operation, animal,
+        and receiving-field data when configured.
+    host_pid : str
+        Canonical parcel identifier; a host identifies the physical placement
+        site.
+    cps : int
+        Conservation practice code identifying the physical or response method.
+
+    Returns
+    -------
+    tuple of float and float or None
+        Total feedlot footprint in hectares and the configured linear cost
+        length in meters for the host/practice, respectively.
     """
     operations = [op for op in inputs.get("operations", ()) if str(op["pid"]) == str(host_pid)]
     if not operations:
@@ -140,8 +157,9 @@ def _sample_cost_rate(self: Any, row: pd.Series, cps: Union[int, str]) -> float:
 
     Parameters
     ----------
-    self : Model
-        Sampling context providing cost inputs and the RNG.
+    self : AnnualPlacementContext or object
+        Costing context supplying the current cost sampler and logger; its
+        random generator advances when a distribution is sampled.
     row : pd.Series
         Cost table row.
     cps : int or str
@@ -174,8 +192,9 @@ def _representative_cost_rate(self: Any, row: pd.Series, cps: Optional[Union[int
 
     Parameters
     ----------
-    self : Model
-        Sampling context providing cost inputs and the RNG.
+    self : AnnualPlacementContext or object
+        Prepared costing context with cost tables, configuration,
+        representative physical dimensions, and logging/sampling helpers.
     row : pd.Series
         Cost table row.
     cps : int or str, optional
@@ -231,8 +250,9 @@ def _scale_cost_rate_to_total(
 
     Parameters
     ----------
-    self : Model
-        Sampling context providing cost inputs and the RNG.
+    self : AnnualPlacementContext or object
+        Prepared costing context with cost tables, configuration,
+        representative physical dimensions, and logging/sampling helpers.
     cps : int or str
         BMP CPS code.
     rate_value : float
@@ -244,6 +264,9 @@ def _scale_cost_rate_to_total(
     use_selection_heuristics : bool, optional
         Whether to use representative selection-time geometry heuristics
         instead of realized placement geometry.
+    cost_length_m : Optional[float]
+        Realized linear design length in meters for length-based cost
+        components.
 
     Returns
     -------
@@ -298,12 +321,18 @@ def _get_bmp_cost(
 
     Parameters
     ----------
-    self : Model
-        Sampling context providing cost inputs and the RNG.
+    self : AnnualPlacementContext or object
+        Prepared costing context with cost tables, configuration,
+        representative physical dimensions, and logging/sampling helpers.
     cps : int or str
         BMP CPS code.
     quantity : float
         Realized BMP quantity used for costing, such as area or length.
+    feedlot : bool
+        Whether to use explicitly prepared feedlot cost dimensions.
+    cost_length_m : Optional[float]
+        Realized linear design length in meters for length-based cost
+        components.
 
     Returns
     -------
@@ -369,8 +398,9 @@ def _select_cost_rate_median(
 
     Parameters
     ----------
-    self : Model
-        Sampling context providing cost inputs and the RNG.
+    self : AnnualPlacementContext or object
+        Prepared costing context with cost tables, configuration,
+        representative physical dimensions, and logging/sampling helpers.
     row : pd.Series
         Cost table row.
     cps : int or str, optional
@@ -395,8 +425,9 @@ def _estimate_costs_for_probabilities(self: Any) -> pd.DataFrame:
 
     Parameters
     ----------
-    self : Model
-        Sampling context providing cost inputs and the RNG.
+    self : AnnualPlacementContext or object
+        Prepared costing context with cost tables, configuration,
+        representative physical dimensions, and logging/sampling helpers.
 
     Returns
     -------

@@ -22,6 +22,20 @@ if TYPE_CHECKING:
 
 
 def _input_paths(cfg, base):
+    """Collect scientific inputs and their protected database or shapefile sidecars.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Resolved native annual model and placement configuration.
+    base : pathlib.Path
+        Directory against which relative configuration asset paths resolve.
+
+    Returns
+    -------
+    list of pathlib.Path
+        Declared input files or directories plus recognized sidecar paths.
+    """
     paths = []
     for _, path in scientific_input_references(cfg, base):
         paths.append(path)
@@ -35,7 +49,26 @@ def _input_paths(cfg, base):
 
 
 def validate_native_output(cfg, *, config_path=None, replay_dir=None, allow_driver_log=False) -> Path:
-    """Require a new/empty output directory, separate from all known inputs."""
+    """Require a new/empty output directory, separate from all known inputs.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Resolved native annual model and placement configuration.
+    config_path : str or pathlib.Path or None, optional
+        Source configuration file used to resolve and protect declared inputs.
+    replay_dir : str or pathlib.Path or None, optional
+        Directory containing one completed annual replay file per requested
+        scenario; None generates new realizations.
+    allow_driver_log : bool, optional
+        Whether an existing ordinary log.txt file may occupy the otherwise empty
+        output directory.
+
+    Returns
+    -------
+    pathlib.Path
+        Resolved output directory after disjointness and emptiness checks.
+    """
     directory = _resolved(cfg[CFG_OUTPUTS])
     base = _resolved(config_path).parent if config_path is not None else Path.cwd()
     validate_output_paths([directory], [config_path, replay_dir, Path(__file__).resolve().parents[1],
@@ -59,6 +92,22 @@ def reserve_native_output(cfg, *, n_scenarios: int, replay_dir=None) -> Path:
 
     The driver logger may already have created log.txt. An exclusive manifest
     creation prevents a second driver from claiming the same directory.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Resolved native annual model and placement configuration.
+    n_scenarios : int
+        Positive number of annual realizations to execute or validate.
+    replay_dir : str or pathlib.Path or None, optional
+        Directory containing one completed annual replay file per requested
+        scenario; None generates new realizations.
+
+    Returns
+    -------
+    pathlib.Path
+        Reserved output directory containing an exclusively created incomplete
+        manifest.
     """
     directory = validate_native_output(cfg, replay_dir=replay_dir, allow_driver_log=True)
     directory.mkdir(parents=True, exist_ok=True)
@@ -70,7 +119,17 @@ def reserve_native_output(cfg, *, n_scenarios: int, replay_dir=None) -> Path:
 
 
 def finish_native_output(directory: Path, *, requested: int, completed: int) -> None:
-    """Publish the simulation file inventory after successful output collection."""
+    """Publish the simulation file inventory after successful output collection.
+
+    Parameters
+    ----------
+    directory : pathlib.Path
+        Owned native output directory containing per-scenario artifacts.
+    requested : int
+        Number of physical inventories or annual realizations requested.
+    completed : int
+        Number of successfully completed annual realizations.
+    """
     files = sorted(p.relative_to(directory).as_posix() for p in directory.rglob("*")
                    if p.is_file() and p != directory / NATIVE_RUN_MANIFEST)
     write_json_atomic(directory / NATIVE_RUN_MANIFEST, {
@@ -80,7 +139,25 @@ def finish_native_output(directory: Path, *, requested: int, completed: int) -> 
 
 
 def _parcel_load_table(sid, ctx, baseline_rates, final_rates):
-    """Preserve the model's parcel and pollutant order in its before/after table."""
+    """Preserve the model's parcel and pollutant order in its before/after table.
+
+    Parameters
+    ----------
+    sid : int
+        One-based native scenario ID.
+    ctx : AnnualScientificContext
+        Scientific domain defining parcel and pollutant order.
+    baseline_rates : numpy.ndarray
+        Baseline parcel by pollutant load rates in kg/ha/year.
+    final_rates : numpy.ndarray
+        Final parcel by pollutant load rates in kg/ha/year.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per parcel with scenario identity and baseline/final annual load
+        rates.
+    """
     rows = []
     for idx, pid in enumerate(ctx.parcel_ids):
         row = {"scenario": sid, "pid": str(pid)}
@@ -100,7 +177,27 @@ def write_annual_scenario(
     collector: BMPSummaryCollector,
     logger,
 ) -> None:
-    """Serialize a completed realization's replay, diagnostics and summary tables."""
+    """Serialize a completed realization's replay, diagnostics and summary tables.
+
+    Parameters
+    ----------
+    directory : pathlib.Path
+        Owned native output directory containing per-scenario artifacts.
+    replay : AnnualReplayRecord
+        Completed physical and scientific realization to retain for exact
+        replay.
+    model : AnnualModelRealization
+        Completed model containing final loads, response state and AFO
+        accounting.
+    baseline_rates : numpy.ndarray
+        Pre-placement parcel by pollutant load rates in kg/ha/year.
+    bmp_records : list of dict
+        Completed per-placement physical, cost and scientific accounting rows.
+    collector : BMPSummaryCollector
+        Accumulator holding BMP-family and scenario-level accounting summaries.
+    logger : logging.Logger
+        Logger receiving diagnostic and progress messages.
+    """
     from basin_bmp_sim.science.accounting.afo import build_load_component_rows, build_operation_budget_rows
     from basin_bmp_sim.science.formulations.plet_rusle.diagnostics import build_parameter_diagnostics
 
@@ -108,6 +205,20 @@ def write_annual_scenario(
     replay.save(directory / "scenario_definitions" / f"s{sid}.json")
 
     def write_table(name, table):
+        """Write one scenario table to its canonical Parquet location.
+
+        Parameters
+        ----------
+        name : str
+            Output table subdirectory name.
+        table : pandas.DataFrame
+            Completed scenario rows to serialize atomically.
+
+        Returns
+        -------
+        pathlib.Path
+            Published per-scenario Parquet file.
+        """
         path = directory / name / f"s{sid}.parquet"
         io._write_parquet_atomic(table, path, logger=logger)
         return path

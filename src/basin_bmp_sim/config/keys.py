@@ -66,7 +66,21 @@ CFG_POLLUTANT_LOAD_RATE_PATHWAY_FRACTIONS = "pollutant_load_rate_pathway_fractio
 
 
 def ci_get(d: Mapping[str, Any], key: str) -> Any:
-    """Return the unique case-insensitive match, or None if the key is absent."""
+    """Return the unique case-insensitive match, or None if the key is absent.
+
+    Parameters
+    ----------
+    d : dict
+        Configuration mapping that must have at most one key equivalent to the
+        requested spelling ignoring case.
+    key : str
+        Requested configuration key; matching is case-insensitive.
+
+    Returns
+    -------
+    Any
+        The unique case-insensitive match, or None if the key is absent.
+    """
     key_l = str(key).lower()
     matches = [v for k, v in d.items() if str(k).lower() == key_l]
     if len(matches) > 1:

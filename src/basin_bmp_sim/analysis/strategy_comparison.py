@@ -10,7 +10,33 @@ from basin_bmp_sim.common.validation import finite
 
 
 def physical_strategy_row(name, inventory_dir, manifest_sha256, inventories, strategy, budget):
-    """Describe implementation over the full set of physical inventories."""
+    """Describe implementation over the full set of physical inventories.
+
+    Parameters
+    ----------
+    name : str
+        Unique strategy label used in the comparison report.
+    inventory_dir : str or pathlib.Path
+        Completed physical-inventory directory recorded in report
+        provenance.
+    manifest_sha256 : str
+        SHA-256 digest of the consumed run manifest.
+    inventories : sequence of dict
+        Distinct physical inventory records; scientific replicates must not
+        duplicate the physical population.
+    strategy : dict
+        Resolved physical strategy, including parcel and practice
+        definitions and optional features.
+    budget : float or None
+        Whole-inventory affordability threshold in USD; None disables the
+        budget comparison.
+
+    Returns
+    -------
+    dict
+        Strategy metadata and physical summaries covering all generated
+        inventories.
+    """
     records = list(inventories.values())
     row = {
         'name': name,
@@ -26,6 +52,23 @@ def physical_strategy_row(name, inventory_dir, manifest_sha256, inventories, str
 
 
 def _exact_distributions(results, metrics):
+    """Build exact empirical distributions from retained scientific responses.
+
+    Parameters
+    ----------
+    results : sequence of dict
+        Verified scientific evaluation records with inventory identities and
+        declared metric values.
+    metrics : sequence of MetricSpec
+        Declared scalar metrics, including units, spatial locations and
+        paired-baseline support.
+
+    Returns
+    -------
+    dict
+        Exact distributions indexed by metric, location and response
+        quantity.
+    """
     distributions = {}
     for metric in metrics:
         quantities = ('scenario', 'baseline', 'change') if metric.paired_baseline else ('scenario',)
@@ -42,7 +85,51 @@ def _exact_distributions(results, metrics):
 
 def retained_evaluation_fields(evaluation_dir, manifest_sha256, inventories, strategy, results, metrics,
                                manifest, evaluation_summary, targets, budget, effectiveness, objectives):
-    """Summarize each evaluated inventory once and all of its retained responses."""
+    """Summarize each evaluated inventory once and all of its retained responses.
+
+    Parameters
+    ----------
+    evaluation_dir : str or pathlib.Path
+        Completed retained-evaluation directory recorded in report
+        provenance.
+    manifest_sha256 : str
+        SHA-256 digest of the consumed run manifest.
+    inventories : sequence of dict
+        Distinct physical inventory records; scientific replicates must not
+        duplicate the physical population.
+    strategy : dict
+        Resolved physical strategy, including parcel and practice
+        definitions and optional features.
+    results : sequence of dict
+        Verified scientific evaluation records with inventory identities and
+        declared metric values.
+    metrics : sequence of MetricSpec
+        Declared scalar metrics, including units, spatial locations and
+        paired-baseline support.
+    manifest : dict
+        Verified run manifest containing the evaluation design and
+        scientific provenance.
+    evaluation_summary : dict
+        Published summary of the retained evaluation ensemble.
+    targets : sequence of dict
+        Validated named environmental thresholds with metric, location,
+        quantity and inclusive comparison operator.
+    budget : float or None
+        Whole-inventory affordability threshold in USD; None disables the
+        budget comparison.
+    effectiveness : dict or None
+        Paired-change selector and favorable direction for cost per
+        beneficial unit; None disables this calculation.
+    objectives : sequence of dict
+        Environmental response selectors and directions used with minimized
+        implementation cost.
+
+    Returns
+    -------
+    dict
+        Scientific and evaluated-implementation summaries for retained
+        records.
+    """
     evaluated_ids = sorted({row['realization_id'] for row in results})
     evaluated = [inventories[realization_id] for realization_id in evaluated_ids]
     row = {
@@ -79,7 +166,43 @@ def retained_evaluation_fields(evaluation_dir, manifest_sha256, inventories, str
 
 def streaming_strategy_row(name, stream_dir, manifest_sha256, manifest, summary, metrics, targets,
                            budget, effectiveness, objectives):
-    """Describe the evaluated population using the completed run's aggregate statistics."""
+    """Describe the evaluated population using the completed run's aggregate statistics.
+
+    Parameters
+    ----------
+    name : str
+        Unique strategy label used in the comparison report.
+    stream_dir : str or pathlib.Path
+        Completed streaming directory whose verified aggregate statistics
+        are being compared.
+    manifest_sha256 : str
+        SHA-256 digest of the consumed run manifest.
+    manifest : dict
+        Verified run manifest containing the evaluation design and
+        scientific provenance.
+    summary : dict
+        Completed streaming summary read to assemble the comparison row.
+    metrics : sequence of MetricSpec
+        Declared scalar metrics, including units, spatial locations and
+        paired-baseline support.
+    targets : sequence of dict
+        Validated named environmental thresholds with metric, location,
+        quantity and inclusive comparison operator.
+    budget : float or None
+        Whole-inventory affordability threshold in USD; None disables the
+        budget comparison.
+    effectiveness : dict or None
+        Paired-change selector and favorable direction for cost per
+        beneficial unit; None disables this calculation.
+    objectives : sequence of dict
+        Environmental response selectors and directions used with minimized
+        implementation cost.
+
+    Returns
+    -------
+    dict
+        Strategy row assembled from verified streaming aggregates.
+    """
     # A completed summary can answer only the decision queries recorded by its run.
     if (targets != manifest['targets'] or budget != manifest['budget_usd']
             or effectiveness != manifest['cost_effectiveness']):
@@ -114,7 +237,26 @@ def streaming_strategy_row(name, stream_dir, manifest_sha256, manifest, summary,
 
 
 def pareto_comparison(rows, objectives, digits):
-    """Compare mean evaluated costs and environmental objectives, retaining exact ties."""
+    """Compare mean evaluated costs and environmental objectives, retaining exact ties.
+
+    Parameters
+    ----------
+    rows : sequence of dict
+        Named strategy summaries containing evaluated implementation costs
+        and objective means.
+    objectives : sequence of dict
+        Environmental response selectors and directions used with minimized
+        implementation cost.
+    digits : int or None
+        Significant digits used only for Pareto comparisons; None preserves
+        full precision.
+
+    Returns
+    -------
+    dict of str to bool or None
+        Strategy-name to nondominance flags, or None when no environmental
+        objectives were requested.
+    """
     if not objectives:
         return None
     matrix = []

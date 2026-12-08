@@ -37,6 +37,35 @@ def manure_surface_export_kg(
     Default: applied nutrient mass times its annual export fraction.
     Opt-in: multiply each fraction by annual runoff/reference runoff and cap
     at unity. This is an empirical screening approximation, not APLE.
+
+    Parameters
+    ----------
+    applied_n_kg : float
+        Annual applied manure nutrient mass in kg/yr, for nitrogen or
+        phosphorus respectively.
+    applied_p_kg : float
+        Annual applied manure nutrient mass in kg/yr, for nitrogen or
+        phosphorus respectively.
+    tn_surface_export_fraction : float
+        Fraction of applied nitrogen or phosphorus exported by the surface
+        pathway in the modeled year.
+    tp_surface_export_fraction : float
+        Fraction of applied nitrogen or phosphorus exported by the surface
+        pathway in the modeled year.
+    runoff_adjusted_export : bool
+        Whether field export fractions are adjusted by annual runoff relative
+        to the reference runoff.
+    runoff_mm : float | None
+        Annual surface runoff depth in mm/yr used when runoff adjustment is
+        enabled.
+    reference_runoff_mm : float | None
+        Positive annual reference runoff depth in mm/yr used by the runoff
+        adjustment.
+
+    Returns
+    -------
+    dict[str, float]
+        Same-year manure-attributable surface TN/TP exports (kg/year).
     """
     n = _finite(applied_n_kg, "applied_n_kg")
     p = _finite(applied_p_kg, "applied_p_kg")
@@ -62,6 +91,31 @@ def initialize_mass_balance(
 
     Pathway load rates are measured in kg/ha/year. The manure allocation
     ledger records kg, and is unaffected by subsequent BMP applications.
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext or object
+        Annual scientific context providing the full parcel/pollutant order,
+        prepared model inputs, named random streams, and scientific
+        configuration; realization loads are owned separately by the response
+        state.
+    response_state : AnnualResponseState
+        Mutable response state for the current realization, including pathway
+        loads and AFO accounting.
+    state : PletRusleState or None, optional
+        Realized PLET hydrology and load state, or ``None`` for a statistical
+        realization using explicitly supplied AFO hydrology.
+
+    Returns
+    -------
+    tuple of list of dict
+        Realized receiver assignments and the baseline manure mass ledger,
+        respectively. Ledger masses are kg/yr; response-state pathway arrays
+        are modified in place.
+
+    Notes
+    -----
+    The response state receives baseline direct-feedlot and manure-field source arrays and mutable operation recovery state. The returned baseline ledger is not recomputed by later BMP applications.
     """
     inputs = ctx.afo_inputs
     if not inputs or inputs.get("method") != "mass_based":
@@ -252,8 +306,47 @@ def initialize_mass_balance(
 
 def _hydrology(
     inputs: Mapping, pid: str, state: Any, idx: int, ctx: Any, *, response_state: AnnualResponseState,
-) -> tuple[float, float, float | None]:
-    """Runoff and actual (not runoff-day-corrected) precipitation, in mm/yr."""
+) -> tuple[float | None, float | None, float | None]:
+    """Runoff and actual (not runoff-day-corrected) precipitation, in mm/yr.
+
+    Parameters
+    ----------
+    inputs : Mapping
+        Prepared animal-feeding-operation inputs, including operation, animal,
+        and receiving-field data when configured.
+    pid : str
+        Canonical parcel identifier; a host identifies the physical placement
+        site.
+    state : PletRusleState or None
+        Realized PLET state; ``None`` selects prepared statistical AFO
+        hydrology and per-realization caching.
+    idx : int
+        Full-domain parcel index matching ``pid``, used to address realized
+        PLET parameters.
+    ctx : AnnualScientificContext or object
+        Annual scientific context providing the full parcel/pollutant order,
+        prepared model inputs, named random streams, and scientific
+        configuration; realization loads are owned separately by the response
+        state.
+    response_state : AnnualResponseState
+        Mutable response state for the current realization, including pathway
+        loads and AFO accounting.
+
+    Returns
+    -------
+    tuple of float or None
+        Annual runoff depth in mm/yr, actual precipitation depth in mm/yr, and
+        rain-day count. Statistical inputs may omit unused quantities. PLET
+        returns no separate rain-day count, and precipitation is ``None`` when
+        it cannot be reconstructed from AVG_RAIN because the rainfall
+        correction is zero.
+
+    Raises
+    ------
+    ValueError
+        If a statistical AFO parcel lacks the prepared hydrology inputs
+        required by its configured source-loading method.
+    """
     if state is None:
         supplied = inputs["hydrology"].get(pid)
         if not supplied:
@@ -278,6 +371,11 @@ def _hydrology(
     rain = params.get("annual_precip_in")
     if rain is None:
         correction = float(params.get("rain_correction_fraction", 1.0))
+        if correction == 0.0:
+            # AVG_RAIN still determines runoff, but actual annual rainfall
+            # cannot be recovered by undoing a zero correction. PLET manure
+            # export needs only the runoff component of this result.
+            return runoff_mm, None, None
         rain = (
             float(params["avg_rain_in"])
             * float(params["rain_days"])

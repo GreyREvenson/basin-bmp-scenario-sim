@@ -19,6 +19,7 @@ PACKAGE = Path(__file__).resolve().parents[1] / "src" / "basin_bmp_sim"
 
 
 def test_no_obsolete_import_surfaces() -> None:
+    """Verify no obsolete import surfaces."""
     removed = (
         "config/distributions.py", "config/units.py", "config/validation/domains.py",
     )
@@ -46,6 +47,7 @@ def test_no_obsolete_import_surfaces() -> None:
 
 
 def test_low_level_science_has_no_loader_or_driver_dependency() -> None:
+    """Verify low level science has no loader or driver dependency."""
     for package in ("science", "domain", "bmp_generation"):
         assert (PACKAGE / package).is_dir(), package
         for source in (PACKAGE / package).rglob("*.py"):
@@ -95,6 +97,7 @@ def test_scientific_response_does_not_import_generation_or_replay() -> None:
 
 
 def test_one_owner_for_repeated_helpers() -> None:
+    """Verify one owner for repeated helpers."""
     functions = {}
     for source in PACKAGE.rglob("*.py"):
         tree = ast.parse(source.read_text(encoding="utf-8"))
@@ -109,6 +112,7 @@ def test_one_owner_for_repeated_helpers() -> None:
 
 
 def test_shared_functions_preserve_values_and_override_precedence() -> None:
+    """Verify shared functions preserve values and override precedence."""
     assert is_nonblank("  x  ")
     assert not is_nonblank(" ")
     assert not is_nonblank(np.nan)

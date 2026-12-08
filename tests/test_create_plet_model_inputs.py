@@ -27,6 +27,13 @@ HUC_B = "123456789002"
 
 
 def _write_synthetic_workbook(path: Path) -> None:
+    """Write a small workbook containing the required PLET input sheets.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem location read or written by the helper.
+    """
     watershed = pd.DataFrame(
         {
             "WATERSHED": [HUC_A, HUC_B],
@@ -99,6 +106,18 @@ def _write_synthetic_workbook(path: Path) -> None:
 
 @pytest.fixture
 def synthetic_inputs(tmp_path: Path) -> tuple[Path, Path]:
+    """Write a synthetic PLET workbook and its HUC12 geometry.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+
+    Returns
+    -------
+    tuple[Path, Path]
+        Fixture values in the order ``workbook``, ``geometry``.
+    """
     workbook = tmp_path / "synthetic_plet.xlsx"
     geometry = tmp_path / "synthetic_huc12.gpkg"
     _write_synthetic_workbook(workbook)
@@ -112,6 +131,15 @@ def synthetic_inputs(tmp_path: Path) -> tuple[Path, Path]:
 def test_workbook_reads_after_geospatial_io_exit_cleanly(
     module_name: str, tmp_path: Path,
 ) -> None:
+    """Verify workbook reads after geospatial I/O exit cleanly.
+
+    Parameters
+    ----------
+    module_name : str
+        Module name selected by the parameterized test.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     workbook = tmp_path / "synthetic_plet.xlsx"
     geometry = tmp_path / "synthetic_huc12.gpkg"
     _write_synthetic_workbook(workbook)
@@ -155,6 +183,18 @@ def test_workbook_reads_after_geospatial_io_exit_cleanly(
 
 
 def _raster(bounds):
+    """Create an in-memory NLCD raster containing known land-cover classes.
+
+    Parameters
+    ----------
+    bounds : tuple of float
+        Spatial bounding coordinates for the synthetic geometry or raster.
+
+    Returns
+    -------
+    NLCDImage
+        Result of the fixture call to ``utility.NLCDImage``.
+    """
     with MemoryFile() as mem:
         with mem.open(driver="GTiff", width=20, height=10, count=1,
                       dtype="uint8", crs="EPSG:5070",
@@ -166,6 +206,18 @@ def _raster(bounds):
 
 
 def _parcel_fixture(path: Path):
+    """Write two parcels and their initial scientific override tables.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem location read or written by the helper.
+
+    Returns
+    -------
+    geopandas.GeoDataFrame
+        Constructed or selected ``parcels`` fixture value.
+    """
     parcels = gpd.GeoDataFrame(
         {"pid": [1, 2], "geometry": [box(-290, 10, -30, 290),
                                       box(30, 10, 290, 290)]}, crs="EPSG:5070",
@@ -182,6 +234,13 @@ def _parcel_fixture(path: Path):
 
 
 def _hucs():
+    """Build the two synthetic HUC12 polygons in geographic coordinates.
+
+    Returns
+    -------
+    object
+        Response supplied by the fixture for this regression.
+    """
     return gpd.GeoDataFrame(
         {"huc12": [HUC_A, HUC_B],
          "geometry": [box(-300, -50, 0, 350), box(0, -50, 300, 350)]},
@@ -190,6 +249,15 @@ def _hucs():
 
 
 def test_workbook_numeric_tables_and_reconstruction(caplog, synthetic_inputs):
+    """Verify workbook numeric tables and reconstruction.
+
+    Parameters
+    ----------
+    caplog : pytest.LogCaptureFixture
+        Fixture recording log messages emitted during the test.
+    synthetic_inputs : object
+        Synthetic scientific input fixture shared by the test cases.
+    """
     workbook, _ = synthetic_inputs
     with caplog.at_level(logging.WARNING, logger=utility.LOGGER.name):
         tables, hydrology = utility.workbook_tables(workbook, {HUC_A, HUC_B})
@@ -239,6 +307,13 @@ def test_workbook_numeric_tables_and_reconstruction(caplog, synthetic_inputs):
 
 
 def test_synthetic_existing_inputs_cover_missing_workbook_fields(tmp_path: Path):
+    """Verify synthetic existing inputs cover missing workbook fields.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     package = tmp_path / "synthetic_parcels.gpkg"
     with sqlite3.connect(package) as con:
         for parameter in ("r", "k", "ls", "c", "p"):
@@ -288,10 +363,35 @@ def test_synthetic_existing_inputs_cover_missing_workbook_fields(tmp_path: Path)
 
 
 def test_sheet_4_missing_and_invalid_huc_values_fail(monkeypatch, synthetic_inputs):
+    """Verify sheet 4 missing and invalid HUC values fail.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    synthetic_inputs : object
+        Synthetic scientific input fixture shared by the test cases.
+    """
     workbook, _ = synthetic_inputs
     real_huc_sheet = utility._huc_sheet
 
     def sheet_with_missing_huc(workbook, name, fields):
+        """Remove one HUC row from the nutrient-content workbook sheet.
+
+        Parameters
+        ----------
+        workbook : pathlib.Path
+            Path used for the workbook fixture or test output.
+        name : str
+            Name used to identify the fixture, table or output in this test.
+        fields : object
+            Fields selected for the tabular fixture or validation.
+
+        Returns
+        -------
+        object
+            Response supplied by the fixture for this regression.
+        """
         frame = real_huc_sheet(workbook, name, fields)
         return frame.drop(index=HUC_B) if name == "4. Nutrient and E.Coli Content" else frame
 
@@ -300,6 +400,22 @@ def test_sheet_4_missing_and_invalid_huc_values_fail(monkeypatch, synthetic_inpu
         utility.workbook_tables(workbook, {HUC_A, HUC_B})
 
     def sheet_with_invalid_pct(workbook, name, fields):
+        """Replace a soil nutrient percentage with an invalid value.
+
+        Parameters
+        ----------
+        workbook : pathlib.Path
+            Path used for the workbook fixture or test output.
+        name : str
+            Name used to identify the fixture, table or output in this test.
+        fields : object
+            Fields selected for the tabular fixture or validation.
+
+        Returns
+        -------
+        object
+            Constructed or selected ``frame`` fixture value.
+        """
         frame = real_huc_sheet(workbook, name, fields)
         if name == "4. Nutrient and E.Coli Content":
             frame.loc[HUC_A, "SOIL_N_CONC"] = 101
@@ -311,6 +427,15 @@ def test_sheet_4_missing_and_invalid_huc_values_fail(monkeypatch, synthetic_inpu
 
 
 def test_ambiguous_pairs_use_neighboring_unique_huc_geometry(caplog, synthetic_inputs):
+    """Verify ambiguous pairs use neighboring unique HUC geometry.
+
+    Parameters
+    ----------
+    caplog : pytest.LogCaptureFixture
+        Fixture recording log messages emitted during the test.
+    synthetic_inputs : object
+        Synthetic scientific input fixture shared by the test cases.
+    """
     workbook, geometry = synthetic_inputs
     export = utility.read_initial_plet_export(workbook)
     hucs = gpd.read_file(geometry, layer="huc12")[["huc12", "geometry"]]
@@ -340,6 +465,7 @@ def test_ambiguous_pairs_use_neighboring_unique_huc_geometry(caplog, synthetic_i
 
 
 def test_reconstruction_rejects_no_solution_and_unanchored_ambiguity():
+    """Verify reconstruction rejects no solution and unanchored ambiguity."""
     sample = pd.DataFrame([{"huc12": HUC_A, "avg_rain_in": 999,
                             "rain_days": 100, "annual_precip_in": 40}])
     with pytest.raises(ValueError, match="no Rcor/RDcor grid solution"):
@@ -350,6 +476,7 @@ def test_reconstruction_rejects_no_solution_and_unanchored_ambiguity():
 
 
 def test_nlcd_dominant_cover_and_unmapped_code():
+    """Verify nlcd dominant cover and unmapped code."""
     parcels = gpd.GeoDataFrame(
         {"pid": [1, 2], "geometry": [box(-290, 10, -30, 290),
                                       box(30, 10, 290, 290)]}, crs="EPSG:5070")
@@ -358,6 +485,18 @@ def test_nlcd_dominant_cover_and_unmapped_code():
     assert all("NLCD 2024" in note and utility.NLCD_SERVICE_URL in note
                for note in classified["notes"])
     def unmapped(bounds):
+        """Return valid raster cells whose land-cover class lacks a mapping.
+
+        Parameters
+        ----------
+        bounds : tuple of float
+            Spatial bounding coordinates for the synthetic geometry or raster.
+
+        Returns
+        -------
+        NLCDImage
+            Result of the fixture call to ``utility.NLCDImage``.
+        """
         with MemoryFile(_raster(bounds).data) as mem:
             with mem.open() as basin_bmp_sim:
                 profile = basin_bmp_sim.profile
@@ -370,12 +509,31 @@ def test_nlcd_dominant_cover_and_unmapped_code():
 
 
 def test_nlcd_assumptions_are_visible(caplog):
+    """Verify nlcd assumptions are visible.
+
+    Parameters
+    ----------
+    caplog : pytest.LogCaptureFixture
+        Fixture recording log messages emitted during the test.
+    """
     parcels = gpd.GeoDataFrame(
         {"pid": [802, 803], "geometry": [box(0, 0, 30, 30), box(30, 0, 60, 30)]},
         crs="EPSG:5070",
     )
 
     def barren(bounds):
+        """Return a raster containing barren and wetland land-cover classes.
+
+        Parameters
+        ----------
+        bounds : tuple of float
+            Spatial bounding coordinates for the synthetic geometry or raster.
+
+        Returns
+        -------
+        NLCDImage
+            Result of the fixture call to ``utility.NLCDImage``.
+        """
         with MemoryFile() as mem:
             with mem.open(driver="GTiff", width=2, height=1, count=1,
                           dtype="uint8", crs="EPSG:5070",
@@ -409,7 +567,26 @@ def test_nlcd_assumptions_are_visible(caplog):
 
 
 def test_nlcd_area_weighted_fractions_include_tiny_parcel_without_pixel_center(caplog):
+    """Verify nlcd area weighted fractions include tiny parcel without pixel center.
+
+    Parameters
+    ----------
+    caplog : pytest.LogCaptureFixture
+        Fixture recording log messages emitted during the test.
+    """
     def raster(bounds):
+        """Return a small in-memory NLCD raster with known class values.
+
+        Parameters
+        ----------
+        bounds : tuple of float
+            Spatial bounding coordinates for the synthetic geometry or raster.
+
+        Returns
+        -------
+        NLCDImage
+            Result of the fixture call to ``utility.NLCDImage``.
+        """
         with MemoryFile() as mem:
             with mem.open(driver="GTiff", width=2, height=1, count=1, dtype="uint8",
                           crs="EPSG:5070", transform=from_origin(0, 30, 30, 30),
@@ -433,6 +610,18 @@ def test_nlcd_area_weighted_fractions_include_tiny_parcel_without_pixel_center(c
     assert "cropland=20.00%" in details[1] and "forest=80.00%" in details[1]
 
     def nodata(bounds):
+        """Return an NLCD raster whose only cell is declared nodata.
+
+        Parameters
+        ----------
+        bounds : tuple of float
+            Spatial bounding coordinates for the synthetic geometry or raster.
+
+        Returns
+        -------
+        NLCDImage
+            Result of the fixture call to ``utility.NLCDImage``.
+        """
         with MemoryFile() as mem:
             with mem.open(driver="GTiff", width=1, height=1, count=1, dtype="uint8",
                           crs="EPSG:5070", transform=from_origin(0, 30, 30, 30),
@@ -444,6 +633,18 @@ def test_nlcd_area_weighted_fractions_include_tiny_parcel_without_pixel_center(c
         utility.parcel_nlcd_land_cover(parcels.iloc[[0]], source=nodata)
 
     def partially_nodata(bounds):
+        """Return an NLCD raster containing one valid and one nodata cell.
+
+        Parameters
+        ----------
+        bounds : tuple of float
+            Spatial bounding coordinates for the synthetic geometry or raster.
+
+        Returns
+        -------
+        NLCDImage
+            Result of the fixture call to ``utility.NLCDImage``.
+        """
         with MemoryFile() as mem:
             with mem.open(driver="GTiff", width=2, height=1, count=1, dtype="uint8",
                           crs="EPSG:5070", transform=from_origin(0, 30, 30, 30),
@@ -462,6 +663,18 @@ def test_nlcd_area_weighted_fractions_include_tiny_parcel_without_pixel_center(c
                for record in caplog.records)
 
     def undeclared_nodata(bounds):
+        """Return zero-valued NLCD cells without a declared nodata marker.
+
+        Parameters
+        ----------
+        bounds : tuple of float
+            Spatial bounding coordinates for the synthetic geometry or raster.
+
+        Returns
+        -------
+        NLCDImage
+            Result of the fixture call to ``utility.NLCDImage``.
+        """
         with MemoryFile() as mem:
             with mem.open(driver="GTiff", width=1, height=1, count=1, dtype="uint8",
                           crs="EPSG:5070", transform=from_origin(0, 30, 30, 30)) as dataset:
@@ -473,19 +686,62 @@ def test_nlcd_area_weighted_fractions_include_tiny_parcel_without_pixel_center(c
 
 
 def test_nlcd_arcgis_latest_year_and_export_are_validated(monkeypatch):
+    """Verify nlcd arcgis latest year and export are validated.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     class Response:
+        """Test double implementing Response."""
         def __init__(self, payload=None, content=b""):
+            """Initialize the test double and its stored inputs.
+
+            Parameters
+            ----------
+            payload : object, optional
+                Synthetic serialized or scientific payload used by the test. Defaults to
+                ``None``.
+            content : bytes, optional
+                Content supplied by the fixture or patched caller. Defaults to ``b''``.
+            """
             self.payload = payload
             self.content = content
 
         def raise_for_status(self):
+            """Apply the configured HTTP status behavior of the response double."""
             pass
 
         def json(self):
+            """Return the JSON payload stored by the response double.
+
+            Returns
+            -------
+            object
+                Response supplied by the fixture for this regression.
+            """
             return self.payload
 
     calls = []
     def get(url, *, params=None, timeout=None):
+        """Serve mocked NLCD metadata, image URL and raster responses.
+
+        Parameters
+        ----------
+        url : str
+            Requested URL intercepted by the network test double.
+        params : object, optional
+            Parameters supplied to the model or request test double. Defaults to
+            ``None``.
+        timeout : float or None, optional
+            Timeout in seconds accepted by the patched operation. Defaults to ``None``.
+
+        Returns
+        -------
+        Response
+            Result of the fixture call to ``Response``.
+        """
         calls.append((url, params))
         if url.endswith("/query"):
             return Response({"features": [{"attributes": {"Year": 2021}},
@@ -512,12 +768,46 @@ def test_nlcd_arcgis_latest_year_and_export_are_validated(monkeypatch):
     }
 
     def invalid_year(url, *, params=None, timeout=None):
+        """Return catalog metadata without the required NLCD year field.
+
+        Parameters
+        ----------
+        url : str
+            Requested URL intercepted by the network test double.
+        params : object, optional
+            Parameters supplied to the model or request test double. Defaults to
+            ``None``.
+        timeout : float or None, optional
+            Timeout in seconds accepted by the patched operation. Defaults to ``None``.
+
+        Returns
+        -------
+        Response
+            Result of the fixture call to ``Response``.
+        """
         return Response({"features": [{"attributes": {"date": 2024}}]})
     monkeypatch.setattr(utility.requests, "get", invalid_year)
     with pytest.raises(RuntimeError, match="invalid Year"):
         utility.download_nlcd((-300, -300, 300, 300))
 
     def bad_href(url, *, params=None, timeout=None):
+        """Return an insecure image URL after a valid NLCD catalog response.
+
+        Parameters
+        ----------
+        url : str
+            Requested URL intercepted by the network test double.
+        params : object, optional
+            Parameters supplied to the model or request test double. Defaults to
+            ``None``.
+        timeout : float or None, optional
+            Timeout in seconds accepted by the patched operation. Defaults to ``None``.
+
+        Returns
+        -------
+        Response
+            Result of the fixture call to ``Response``.
+        """
         if url.endswith("/query"):
             return Response({"features": [{"attributes": {"Year": 2024}}]})
         return Response({"href": "http://example.com/nlcd.tif"})
@@ -527,6 +817,13 @@ def test_nlcd_arcgis_latest_year_and_export_are_validated(monkeypatch):
 
 
 def test_nlcd_verbose_logs_parcel_class_percentages(caplog):
+    """Verify nlcd verbose logs parcel class percentages.
+
+    Parameters
+    ----------
+    caplog : pytest.LogCaptureFixture
+        Fixture recording log messages emitted during the test.
+    """
     parcels = gpd.GeoDataFrame(
         {"pid": [1, 2], "geometry": [box(-290, 10, -30, 290),
                                       box(30, 10, 290, 290)]}, crs="EPSG:5070")
@@ -541,11 +838,36 @@ def test_nlcd_verbose_logs_parcel_class_percentages(caplog):
 
 
 def test_cli_verbose_writes_audit_log_and_console_warning(tmp_path, monkeypatch, capsys):
+    """Verify CLI verbose writes audit log and console warning.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    capsys : pytest.CaptureFixture
+        Fixture capturing standard output and standard error.
+    """
     log_path = tmp_path / "audit.log"
     parcels = tmp_path / "parcels.gpkg"
     workbook = tmp_path / "export.xlsx"
     calls = []
     def prepare(*args, **kwargs):
+        """Record preparation options and emit representative scientific warnings.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+
+        Returns
+        -------
+        tuple
+            Ordered fixture values assembled for the regression.
+        """
         calls.append((args, kwargs))
         utility.LOGGER.info("NLCD parcel pid=1 category_percentages=[cropland=100.00%]")
         utility.LOGGER.warning("TSS PLACEHOLDER: review zero surface concentrations")
@@ -565,6 +887,17 @@ def test_cli_verbose_writes_audit_log_and_console_warning(tmp_path, monkeypatch,
 def test_offline_end_to_end_preserves_existing_overrides(
     tmp_path, monkeypatch, synthetic_inputs,
 ):
+    """Verify offline end to end preserves existing overrides.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    synthetic_inputs : object
+        Synthetic scientific input fixture shared by the test cases.
+    """
     workbook, _ = synthetic_inputs
     parcel_path = tmp_path / "site.gpkg"
     _parcel_fixture(parcel_path)
@@ -629,11 +962,39 @@ def test_offline_end_to_end_preserves_existing_overrides(
         ).fetchone() == (10,)
         assert con.execute("SELECT count(*) FROM input_runoff_day_fraction").fetchone() == (2,)
     class Logger:
+        """Test double implementing Logger."""
         def verbose(self, *args, **kwargs):
+            """Accept a verbose-level message in the test logger.
+
+            Parameters
+            ----------
+            *args : tuple
+                Positional arguments accepted by the fixture or patched callable.
+            **kwargs : dict
+                Keyword options used to configure the synthetic input or patched call.
+            """
             pass
         def warning(self, *args, **kwargs):
+            """Accept a warning-level message in the test logger.
+
+            Parameters
+            ----------
+            *args : tuple
+                Positional arguments accepted by the fixture or patched callable.
+            **kwargs : dict
+                Keyword options used to configure the synthetic input or patched call.
+            """
             pass
         def info(self, *args, **kwargs):
+            """Accept a info-level message in the test logger.
+
+            Parameters
+            ----------
+            *args : tuple
+                Positional arguments accepted by the fixture or patched callable.
+            **kwargs : dict
+                Keyword options used to configure the synthetic input or patched call.
+            """
             pass
 
     logger = Logger()
@@ -676,6 +1037,17 @@ def test_offline_end_to_end_preserves_existing_overrides(
 
 
 def test_ssurgo_mode_writes_dominant_hsg(tmp_path, monkeypatch, synthetic_inputs):
+    """Verify ssurgo mode writes dominant hsg.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    synthetic_inputs : object
+        Synthetic scientific input fixture shared by the test cases.
+    """
     workbook, _ = synthetic_inputs
     parcel_path = tmp_path / "site.gpkg"
     _parcel_fixture(parcel_path)
@@ -698,6 +1070,17 @@ def test_ssurgo_mode_writes_dominant_hsg(tmp_path, monkeypatch, synthetic_inputs
 def test_custom_parcel_layer_becomes_canonical_with_ids_and_metadata(
     tmp_path, monkeypatch, synthetic_inputs,
 ):
+    """Verify custom parcel layer becomes canonical with ids and metadata.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    synthetic_inputs : object
+        Synthetic scientific input fixture shared by the test cases.
+    """
     workbook, _ = synthetic_inputs
     package = tmp_path / "alternate.gpkg"
     source = gpd.GeoDataFrame(
@@ -743,6 +1126,17 @@ def test_custom_parcel_layer_becomes_canonical_with_ids_and_metadata(
 def test_noncanonical_layer_rejects_existing_canonical_table_before_download(
     tmp_path, monkeypatch, synthetic_inputs,
 ):
+    """Verify noncanonical layer rejects existing canonical table before download.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    synthetic_inputs : object
+        Synthetic scientific input fixture shared by the test cases.
+    """
     workbook, _ = synthetic_inputs
     package = tmp_path / "conflict.gpkg"
     gpd.GeoDataFrame({"pid": [1], "geometry": [box(0, 0, 1, 1)]},
@@ -757,6 +1151,17 @@ def test_noncanonical_layer_rejects_existing_canonical_table_before_download(
 
 
 def test_noncanonical_layer_requires_pid_feature_key(tmp_path, monkeypatch, synthetic_inputs):
+    """Verify noncanonical layer requires PID feature key.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    synthetic_inputs : object
+        Synthetic scientific input fixture shared by the test cases.
+    """
     workbook, _ = synthetic_inputs
     package = tmp_path / "wrong_key.gpkg"
     gpd.GeoDataFrame({"pid": [1], "geometry": [box(0, 0, 1, 1)]},

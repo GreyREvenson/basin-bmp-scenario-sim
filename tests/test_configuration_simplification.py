@@ -16,11 +16,37 @@ from test_inventory_evaluation import strategy, config
 
 
 def dump(path, obj):
+    """Write a YAML fixture and return its path.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem location read or written by the helper.
+    obj : object
+        Obj supplied by the fixture or patched caller.
+
+    Returns
+    -------
+    pathlib.Path
+        Constructed or selected ``path`` fixture value.
+    """
     path.write_text(yaml.safe_dump(obj), encoding='utf-8')
     return path
 
 
 def costs(tmp):
+    """Write a cost CSV containing fixed and quantile-based components.
+
+    Parameters
+    ----------
+    tmp : pathlib.Path
+        Path used for the tmp fixture or test output.
+
+    Returns
+    -------
+    pathlib.Path
+        Constructed or selected ``path`` fixture value.
+    """
     path = tmp / 'cost.csv'
     path.write_text('cps,cost_component,unit,value,min,p05,p50,p95,max\n'
                     '340,seed,USD/ha,,35,40,52,72,85\n'
@@ -29,6 +55,13 @@ def costs(tmp):
 
 
 def test_csv_components_equivalent_and_provenance(tmp_path):
+    """Verify CSV components equivalent and provenance.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     cost = costs(tmp_path)
     source = strategy()
     source['cost_table'] = cost.name
@@ -51,6 +84,13 @@ def test_csv_components_equivalent_and_provenance(tmp_path):
 
 
 def test_missing_csv_cost_is_unknown(tmp_path):
+    """Verify missing CSV cost is unknown.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / 'cost.csv'
     path.write_text('cps,unit,value\n329,USD/project,10\n')
     cfg = dict(strategy(), cost_table=path.name)
@@ -64,6 +104,15 @@ def test_missing_csv_cost_is_unknown(tmp_path):
 
 @pytest.mark.parametrize('workflow', ['streaming', 'decoupled'])
 def test_inline_study_and_cost_source(tmp_path, workflow):
+    """Verify inline study and cost source.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    workflow : str
+        Execution workflow selected for the comparison.
+    """
     cost = costs(tmp_path)
     defaults = strategy()
     defaults.pop('max_placements'); defaults.pop('practices')
@@ -91,6 +140,13 @@ def test_inline_study_and_cost_source(tmp_path, workflow):
 
 
 def test_scientific_asset_discovery_is_explicit_and_protected(tmp_path):
+    """Verify scientific asset discovery is explicit and protected.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     domain = tmp_path / 'domain.gpkg'; domain.touch()
     excretion = tmp_path / 'excretion.csv'; excretion.touch()
     afo = tmp_path / 'afo.gpkg'; afo.touch()
@@ -108,6 +164,13 @@ def test_scientific_asset_discovery_is_explicit_and_protected(tmp_path):
 
 
 def test_inline_gis_uniform_eligibility_expands_per_strategy(tmp_path):
+    """Verify inline GIS uniform eligibility expands per strategy.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     import sqlite3
     from contextlib import closing
     with closing(sqlite3.connect(tmp_path / 'parcels.gpkg')) as conn:

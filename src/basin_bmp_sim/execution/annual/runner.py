@@ -49,6 +49,18 @@ class AnnualEnsembleRunner:
     """Schedule annual realizations using separately prepared native inputs."""
 
     def __init__(self, cfg, data, logger):
+        """Prepare scientific and placement inputs shared by native annual workers.
+
+        Parameters
+        ----------
+        cfg : mapping
+            Resolved native annual model and placement configuration.
+        data : dict
+            Loaded native input tables and run settings, including scenario count
+            and random seed.
+        logger : logging.Logger
+            Logger receiving diagnostic and progress messages.
+        """
         self.cfg = cfg
         self.logger = logger
         self.n_scenarios = data.get(DATA_N_SCENARIOS)
@@ -63,6 +75,12 @@ class AnnualEnsembleRunner:
         The method spawns workers when configured, executes each scenario,
         merges their plot records, and writes the canonical outlet trajectory
         parquet file.
+
+        Parameters
+        ----------
+        replay_dir : str or pathlib.Path or None, optional
+            Directory containing one completed annual replay file per requested
+            scenario; None generates new realizations.
 
         Returns
         -------
@@ -124,6 +142,9 @@ def _run_one_scenario(
         Seed for the worker-specific random number generator.
     outputs_dir : pathlib.Path
         Directory where scenario outputs should be written.
+    scenario_definition : AnnualReplayRecord or None, optional
+        Recorded realization to replay, or None to sample a new one using the
+        worker seed.
 
     Returns
     -------

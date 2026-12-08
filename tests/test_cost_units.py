@@ -1,3 +1,5 @@
+"""Regression tests for cost units."""
+
 import math
 import pandas as pd
 
@@ -14,27 +16,98 @@ from basin_bmp_sim.domain.annual_input_keys import (
 
 
 class DummyLogger:
+    """Test double implementing Dummy Logger."""
     def log(self, *args, **kwargs):
+        """Accept a log message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         pass
 
     def debug(self, *args, **kwargs):
+        """Accept a debug-level message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         pass
 
     def verbose(self, *args, **kwargs):
+        """Accept a verbose-level message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         pass
 
     def info(self, *args, **kwargs):
+        """Accept a info-level message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         pass
 
     def warning(self, *args, **kwargs):
+        """Accept a warning-level message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         pass
 
     def error(self, *args, **kwargs):
+        """Accept a error-level message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         pass
 
 
 class DummyModel:
+    """Test double implementing Dummy Model."""
     def __init__(self, bmp_cost_df, *, avg_area_ha=2.0, avg_perim_m=100.0, buffer_depth_ft=35.0):
+        """Initialize the test double and its stored inputs.
+
+        Parameters
+        ----------
+        bmp_cost_df : object
+            Bmp cost df supplied by the fixture or patched caller.
+        avg_area_ha : float, optional
+            Avg area ha supplied by the fixture or patched caller. Defaults to ``2.0``.
+        avg_perim_m : float, optional
+            Avg perim m supplied by the fixture or patched caller. Defaults to
+            ``100.0``.
+        buffer_depth_ft : float, optional
+            Buffer depth ft supplied by the fixture or patched caller. Defaults to
+            ``35.0``.
+        """
         self.logger = DummyLogger()
         self.cfg = {
             CFG_BUFFER_DEPTH_FT: buffer_depth_ft,
@@ -47,6 +120,21 @@ class DummyModel:
         }
 
     def _sample_from_stats(self, stats, kind=None):
+        """Sample from stats for this regression.
+
+        Parameters
+        ----------
+        stats : object
+            Fixed or stochastic specification used by the sampling fixture.
+        kind : str or None, optional
+            Variant of the synthetic input or operation to exercise. Defaults to
+            ``None``.
+
+        Returns
+        -------
+        float
+            Result of the fixture call to ``float``.
+        """
         if "value" in stats:
             return float(stats["value"])
         if "p50" in stats:
@@ -56,11 +144,26 @@ class DummyModel:
         raise AssertionError(f"Unexpected stats for deterministic test: {stats}")
 
     def _select_cost_rate_median(self, row, cps=None):
+        """Delegate median cost-rate selection through the test model.
+
+        Parameters
+        ----------
+        row : object
+            Row supplied by the fixture or patched caller.
+        cps : int or None, optional
+            Conservation practice code selected for the test. Defaults to ``None``.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``_select_cost_rate_median``.
+        """
         from basin_bmp_sim.bmp_generation.costs import _select_cost_rate_median
         return _select_cost_rate_median(self, row, cps=cps)
 
 
 def test_get_bmp_cost_uses_canonical_area_unit_without_conversion_error():
+    """Verify get BMP cost uses canonical area unit without conversion error."""
     df = pd.DataFrame(
         [
             {
@@ -78,6 +181,7 @@ def test_get_bmp_cost_uses_canonical_area_unit_without_conversion_error():
 
 
 def test_get_bmp_cost_uses_canonical_project_unit_without_area_scaling():
+    """Verify get BMP cost uses canonical project unit without area scaling."""
     df = pd.DataFrame(
         [
             {
@@ -95,6 +199,7 @@ def test_get_bmp_cost_uses_canonical_project_unit_without_area_scaling():
 
 
 def test_get_bmp_cost_sums_all_component_rows_for_each_placement():
+    """Verify get BMP cost sums all component rows for each placement."""
     df = pd.DataFrame(
         [
             {
@@ -125,6 +230,7 @@ def test_get_bmp_cost_sums_all_component_rows_for_each_placement():
 
 
 def test_get_bmp_cost_resamples_each_component_for_each_bmp_placement():
+    """Verify get BMP cost resamples each component for each BMP placement."""
     df = pd.DataFrame(
         [
             {COL_CPS: 340, COL_COST_COMPONENT: "seed", COL_UNIT: "usd/ha", "p50": 50.0},
@@ -137,6 +243,21 @@ def test_get_bmp_cost_resamples_each_component_for_each_bmp_placement():
     call_count = {"n": 0}
 
     def sample_from_stats(stats, kind=None):
+        """Sample from stats for this regression.
+
+        Parameters
+        ----------
+        stats : object
+            Fixed or stochastic specification used by the sampling fixture.
+        kind : str or None, optional
+            Variant of the synthetic input or operation to exercise. Defaults to
+            ``None``.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``next``.
+        """
         call_count["n"] += 1
         return next(draws)
 
@@ -151,6 +272,7 @@ def test_get_bmp_cost_resamples_each_component_for_each_bmp_placement():
 
 
 def test_get_bmp_cost_sums_mixed_area_and_project_components():
+    """Verify get BMP cost sums mixed area and project components."""
     df = pd.DataFrame(
         [
             {
@@ -175,6 +297,7 @@ def test_get_bmp_cost_sums_mixed_area_and_project_components():
 
 
 def test_get_bmp_cost_uses_buffer_length_conversion_for_usd_per_m():
+    """Verify get BMP cost uses buffer length conversion for USD per m."""
     df = pd.DataFrame(
         [
             {
@@ -196,6 +319,7 @@ def test_get_bmp_cost_uses_buffer_length_conversion_for_usd_per_m():
 
 
 def test_get_bmp_cost_selection_fallback_uses_average_area_for_area_units_when_quantity_nonpositive():
+    """Verify get BMP cost selection fallback uses average area for area units when quantity nonpositive."""
     df = pd.DataFrame(
         [
             {
@@ -213,6 +337,7 @@ def test_get_bmp_cost_selection_fallback_uses_average_area_for_area_units_when_q
 
 
 def test_estimate_costs_for_probabilities_prefers_lower_total_cost():
+    """Verify estimate costs for probabilities prefers lower total cost."""
     df = pd.DataFrame(
         [
             {
@@ -241,6 +366,7 @@ def test_estimate_costs_for_probabilities_prefers_lower_total_cost():
 
 
 def test_estimate_costs_for_probabilities_uses_representative_total_cost_for_area_units():
+    """Verify estimate costs for probabilities uses representative total cost for area units."""
     df = pd.DataFrame(
         [
             {
@@ -269,6 +395,7 @@ def test_estimate_costs_for_probabilities_uses_representative_total_cost_for_are
 
 
 def test_estimate_costs_for_probabilities_sums_component_rows():
+    """Verify estimate costs for probabilities sums component rows."""
     df = pd.DataFrame(
         [
             {COL_CPS: 340, COL_COST_COMPONENT: "seed", COL_UNIT: "usd/ha", "value": 50.0},
@@ -290,6 +417,7 @@ def test_estimate_costs_for_probabilities_sums_component_rows():
 
 
 def test_cost_unit_alias_usd_per_ha_behaves_like_canonical_usd_per_ha():
+    """Verify cost unit alias USD per ha behaves like canonical USD per ha."""
     df = pd.DataFrame(
         [
             {
@@ -307,6 +435,7 @@ def test_cost_unit_alias_usd_per_ha_behaves_like_canonical_usd_per_ha():
 
 
 def test_cost_unit_alias_usd_per_project_behaves_like_canonical_usd_per_project():
+    """Verify cost unit alias USD per project behaves like canonical USD per project."""
     df = pd.DataFrame(
         [
             {

@@ -20,6 +20,20 @@ from test_inventory_evaluation import strategy, config
 
 
 def _write(tmp, nested=False):
+    """Write the configuration or result artifact required by the test.
+
+    Parameters
+    ----------
+    tmp : pathlib.Path
+        Path used for the tmp fixture or test output.
+    nested : bool, optional
+        Nested supplied by the fixture or patched caller. Defaults to ``False``.
+
+    Returns
+    -------
+    tuple
+        Fixture values in the order ``s``, ``e``, ``cfg``.
+    """
     s, e = tmp / 'strategy.yaml', tmp / 'evaluation.yaml'
     strategy_cfg = strategy()
     strategy_cfg['n_realizations'] = 7
@@ -39,16 +53,41 @@ def _write(tmp, nested=False):
 
 
 def _summary(out):
+    """Read the published streaming summary from the output directory.
+
+    Parameters
+    ----------
+    out : pathlib.Path
+        Path used for the out fixture or test output.
+
+    Returns
+    -------
+    object
+        Result of the fixture call to ``json.loads``.
+    """
     return json.loads((out/'summary.json').read_text())
 
 
 def _counts(out):
+    """Count retained inventories and evaluations in the streaming database.
+
+    Parameters
+    ----------
+    out : pathlib.Path
+        Path used for the out fixture or test output.
+
+    Returns
+    -------
+    tuple
+        Result of the fixture call to ``tuple``.
+    """
     with closing(sqlite3.connect(out/'stream.sqlite')) as db:
         return tuple(db.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]
                      for table in ('inventories','evaluations'))
 
 
 def test_seed_access_matches_spawn():
+    """Verify seed access matches spawn."""
     prepared = BMPStrategy(strategy())
     expected = [int(x.generate_state(1, dtype=np.uint64)[0])
                 for x in np.random.SeedSequence(prepared.base_seed).spawn(prepared.n_realizations)]
@@ -58,6 +97,15 @@ def test_seed_access_matches_spawn():
 
 @pytest.mark.parametrize('nested', [False, True])
 def test_streaming_matches_decoupled(tmp_path, nested):
+    """Verify streaming matches decoupled.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    nested : bool
+        Nested selected by the parameterized test.
+    """
     s,e,cfg = _write(tmp_path, nested)
     inv, ev, out = [tmp_path/p for p in ('inv','ev','stream')]
     generate_inventories(s, inv)
@@ -66,6 +114,18 @@ def test_streaming_matches_decoupled(tmp_path, nested):
     rows = list(iter_retained_evaluations(out))
     old = [json.loads(p.read_text()) for p in ev.glob('evaluation_*.json')]
     def index(records):
+        """Map fixture coordinates to raster row and column indices.
+
+        Parameters
+        ----------
+        records : object
+            Recorded rows or lifecycle events inspected by the helper.
+
+        Returns
+        -------
+        dict
+            Response supplied by the fixture for this regression.
+        """
         return {(r['realization_id'],r.get('parameter_set_id',1),r.get('replicate_id',1)):
                 r for r in records}
     assert index(rows) == index(old)
@@ -92,6 +152,13 @@ def test_streaming_matches_decoupled(tmp_path, nested):
 
 
 def test_parallel_and_reservoir_match_serial(tmp_path):
+    """Verify parallel and reservoir match serial.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     s,e,_ = _write(tmp_path, True)
     left,right = tmp_path/'left',tmp_path/'right'
     for out,workers,batch in ((left,1,1),(right,2,3)):
@@ -105,6 +172,13 @@ def test_parallel_and_reservoir_match_serial(tmp_path):
 
 
 def test_compact_selection_and_summary_only(tmp_path):
+    """Verify compact selection and summary only.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     s,e,_ = _write(tmp_path)
     out = tmp_path/'summary'
     runner.stream_ensemble(s,e,out,retention='summary',spatial=False)
@@ -120,11 +194,36 @@ def test_compact_selection_and_summary_only(tmp_path):
 
 @pytest.mark.parametrize('failure', ['worker', 'retained_record'])
 def test_resume_after_failed_batch(tmp_path, monkeypatch, failure):
+    """Verify resume after failed batch.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    failure : str
+        Failure selected by the parameterized test.
+    """
     source, evaluation, _ = _write(tmp_path, nested=True)
     out = tmp_path / 'interrupted'
     original = InventoryWorker.evaluate
 
     def fail(self, inventory_id):
+        """Inject the failure required by the surrounding regression case.
+
+        Parameters
+        ----------
+        self : InventoryWorker
+            Worker instance whose evaluation method is temporarily patched.
+        inventory_id : object
+            Inventory id supplied by the fixture or patched caller.
+
+        Returns
+        -------
+        tuple
+            Fixture values in the order ``inventory``, ``rows``, ``policy``.
+        """
         if inventory_id == 7 and failure == 'worker':
             raise RuntimeError('worker failed')
         inventory, rows, policy = original(self, inventory_id)
@@ -165,6 +264,15 @@ def test_resume_after_failed_batch(tmp_path, monkeypatch, failure):
 
 
 def test_resume_publishes_manifest_after_completed_checkpoint(tmp_path, monkeypatch):
+    """Verify resume publishes manifest after completed checkpoint.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     from basin_bmp_sim.outputs import stream_store
 
     source, evaluation, _ = _write(tmp_path)
@@ -172,6 +280,15 @@ def test_resume_publishes_manifest_after_completed_checkpoint(tmp_path, monkeypa
     publish = stream_store.publish_json
 
     def fail_manifest(path, payload):
+        """Inject the failure required by the surrounding regression case.
+
+        Parameters
+        ----------
+        path : pathlib.Path
+            Filesystem location read or written by the helper.
+        payload : object
+            Synthetic serialized or scientific payload used by the test.
+        """
         if path.name == 'run_manifest.json':
             raise OSError('interrupted before manifest publication')
         publish(path, payload)
@@ -196,11 +313,29 @@ def test_resume_publishes_manifest_after_completed_checkpoint(tmp_path, monkeypa
 
 
 def test_changed_input_invalidates_checkpoint(tmp_path,monkeypatch):
+    """Verify changed input invalidates checkpoint.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     s,e,_ = _write(tmp_path)
     raw = s.read_bytes()
     out = tmp_path/'changed'
     original = InventoryWorker.evaluate
     def changed(self,i):
+        """Change a source asset during execution to exercise integrity checks.
+
+        Parameters
+        ----------
+        self : InventoryWorker
+            Worker instance whose evaluation method is temporarily patched.
+        i : int
+            Index selecting the fixture item or realization.
+        """
         s.write_bytes(raw+b'\n# changed\n')
         raise RuntimeError('worker failed')
     monkeypatch.setattr(InventoryWorker,'evaluate',changed)
@@ -213,6 +348,13 @@ def test_changed_input_invalidates_checkpoint(tmp_path,monkeypatch):
 
 
 def test_modified_completed_database_rejected(tmp_path):
+    """Verify modified completed database rejected.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     s,e,_ = _write(tmp_path)
     out = tmp_path/'tamper'
     runner.stream_ensemble(s,e,out)
@@ -225,6 +367,13 @@ def test_modified_completed_database_rejected(tmp_path):
 
 
 def test_cost_effectiveness_and_unknown_budget(tmp_path):
+    """Verify cost effectiveness and unknown budget.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     s,e,cfg = _write(tmp_path, True)
     strategy_cfg = yaml.safe_load(s.read_text())
     del strategy_cfg['practices'][0]['cost_components']
@@ -239,6 +388,13 @@ def test_cost_effectiveness_and_unknown_budget(tmp_path):
 
 
 def test_analyze_streaming_summary_without_retained_records(tmp_path):
+    """Verify analyze streaming summary without retained records.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
 
     s, e, cfg = _write(tmp_path, True)
@@ -269,6 +425,13 @@ def test_analyze_streaming_summary_without_retained_records(tmp_path):
 
 
 def test_analyze_streaming_and_decoupled(tmp_path):
+    """Verify analyze streaming and decoupled.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
 
     s, e, cfg = _write(tmp_path, True)
@@ -293,6 +456,15 @@ def test_analyze_streaming_and_decoupled(tmp_path):
 
 
 def test_summary_reader_and_completed_resume_reject_changed_manifest_and_config(tmp_path, monkeypatch):
+    """Verify summary reader and completed resume reject changed manifest and config.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     s, e, _ = _write(tmp_path)
     out = tmp_path / 'stream'
     runner.stream_ensemble(s, e, out, retention='summary')
@@ -319,6 +491,15 @@ def test_summary_reader_and_completed_resume_reject_changed_manifest_and_config(
 
 
 def test_summary_reader_rejects_transient_change_to_consumed_bytes(tmp_path, monkeypatch):
+    """Verify summary reader rejects transient change to consumed bytes.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     strategy_path, evaluation_path, _ = _write(tmp_path)
     out = tmp_path / 'stream'
     runner.stream_ensemble(strategy_path, evaluation_path, out, retention='summary')
@@ -330,6 +511,18 @@ def test_summary_reader_rejects_transient_change_to_consumed_bytes(tmp_path, mon
     read_bytes = Path.read_bytes
 
     def read_during_replacement(path):
+        """Read during replacement for this regression.
+
+        Parameters
+        ----------
+        path : pathlib.Path
+            Filesystem location read or written by the helper.
+
+        Returns
+        -------
+        bytes
+            Result of the fixture call to ``read_bytes``.
+        """
         if path != summary_path:
             return read_bytes(path)
         path.write_bytes(replacement)

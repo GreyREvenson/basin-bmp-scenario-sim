@@ -60,6 +60,22 @@ def _base_cfg(
     n_jobs: int,
     bmp_limit_n: int,
 ) -> dict[str, Any]:
+    """Construct the base native configuration for a regression case.
+
+    Parameters
+    ----------
+    outputs : pathlib.Path
+        Outputs supplied by the fixture or patched caller.
+    n_jobs : int
+        Number of parallel jobs configured for the model run.
+    bmp_limit_n : int
+        Native stopping threshold for the number of BMP placements.
+
+    Returns
+    -------
+    dict[str, Any]
+        Synthetic field values used by the regression.
+    """
     return {
         CFG_OUTPUTS: str(Path(outputs).resolve()),
         CFG_VERBOSE: False,
@@ -75,6 +91,13 @@ def _base_cfg(
 
 
 def _base_spatial_and_routing() -> dict[str, Any]:
+    """Build the synthetic parcel, outlet and routing inputs.
+
+    Returns
+    -------
+    dict[str, Any]
+        Fixture mapping containing ``delivery_ratios``.
+    """
     parcel_ids = ["P1", "P2", "P3"]
     parcels = pd.DataFrame(
         {
@@ -124,7 +147,27 @@ def make_statistical_case(
     random_seed: int = 202501,
     bmp_limit_n: int = 3,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Return a complete synthetic statistical-mode model case."""
+    """Return a complete synthetic statistical-mode model case.
+
+    Parameters
+    ----------
+    outputs : pathlib.Path
+        Outputs supplied by the fixture or patched caller.
+    n_jobs : int, optional
+        Number of parallel jobs configured for the model run. Defaults to ``1``.
+    n_scenarios : int, optional
+        Number of native annual realizations requested. Defaults to ``2``.
+    random_seed : int, optional
+        Seed selecting the reproducible random sequence. Defaults to ``202501``.
+    bmp_limit_n : int, optional
+        Native stopping threshold for the number of BMP placements. Defaults to
+        ``3``.
+
+    Returns
+    -------
+    tuple[dict[str, Any], dict[str, Any]]
+        Fixture values in the order ``cfg``, ``data``.
+    """
     cfg = _base_cfg(outputs, n_jobs=n_jobs, bmp_limit_n=bmp_limit_n)
     data = _base_spatial_and_routing()
 
@@ -202,6 +245,25 @@ def make_plet_rusle_case(
     The hydrology lookup is an in-memory user-input manifestation.  Its values
     are intentionally different from common PLET defaults so tests verify the
     configured table is used rather than any hidden source-level fallback.
+
+    Parameters
+    ----------
+    outputs : pathlib.Path
+        Outputs supplied by the fixture or patched caller.
+    n_jobs : int, optional
+        Number of parallel jobs configured for the model run. Defaults to ``1``.
+    n_scenarios : int, optional
+        Number of native annual realizations requested. Defaults to ``2``.
+    random_seed : int, optional
+        Seed selecting the reproducible random sequence. Defaults to ``202503``.
+    bmp_limit_n : int, optional
+        Native stopping threshold for the number of BMP placements. Defaults to
+        ``3``.
+
+    Returns
+    -------
+    tuple[dict[str, Any], dict[str, Any]]
+        Fixture values in the order ``cfg``, ``data``.
     """
     cfg = _base_cfg(outputs, n_jobs=n_jobs, bmp_limit_n=bmp_limit_n)
     data = _base_spatial_and_routing()

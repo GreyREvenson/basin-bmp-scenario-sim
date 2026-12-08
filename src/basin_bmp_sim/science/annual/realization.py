@@ -66,6 +66,25 @@ class AnnualModelRealization:
 
     @classmethod
     def initialize(cls, ctx: Any, logger) -> "AnnualModelRealization":
+        """Initialize the annual baseline and its mutable scientific response state.
+
+        Parameters
+        ----------
+        ctx : AnnualScientificContext or object
+            Annual scientific context providing the full parcel/pollutant order,
+            prepared model inputs, named random streams, and scientific
+            configuration; realization loads are owned separately by the response
+            state.
+        logger : logging.Logger
+            Logger receiving validation, preparation, or realization diagnostics;
+            framework loggers also support the verbose level.
+
+        Returns
+        -------
+        AnnualModelRealization
+            New realization owning sampled baseline loads, mutable scenario loads,
+            pathway/AFO response state, and empty placement accounting.
+        """
         methods = build_method_plan(ctx.cfg, ctx.load_generation_mode)
         response_state = AnnualResponseState()
         baseline, load_state, afo, ledger = methods.initialize_baseline(
@@ -77,6 +96,21 @@ class AnnualModelRealization:
         """Apply physical treatment and AFO recovery, preserving RNG ordering.
 
         Cost is intentionally sampled *after* this call by the generator.
+
+        Parameters
+        ----------
+        placement_plan : BMPResponseInputs
+            Realized placement, design, efficiencies, failure flag, and response
+            scale.
+        sid : int
+            One-based realization identifier used in outputs or reproducible random
+            streams.
+
+        Returns
+        -------
+        PendingPlacementResponse
+            Pending treatment record with affected parcels and signed mass changes.
+            Mutable scenario/pathway loads are changed before final accounting.
         """
         ctx = self.ctx
         load_rates = self.load_rates
@@ -170,7 +204,21 @@ class AnnualModelRealization:
         )
 
     def complete_placement(self, response: PendingPlacementResponse) -> dict:
-        """Reconcile parcel changes and compute scientifically derived metrics."""
+        """Reconcile parcel changes and compute scientifically derived metrics.
+
+        Parameters
+        ----------
+        response : PendingPlacementResponse
+            Pending scientific changes to reconcile and expose as one completed BMP
+            record.
+
+        Returns
+        -------
+        dict
+            Completed placement record with reconciled treatment/removal metrics
+            and the full mass-accounting boundary. Delivered reductions are
+            accumulated on the realization.
+        """
         ctx = self.ctx
         load_rates = self.load_rates
         bmp_rec = response.bmp_record

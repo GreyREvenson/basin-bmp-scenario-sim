@@ -26,25 +26,70 @@ class _InjectedFailure(RuntimeError):
 class _TrackedEvaluator:
     """Observe lifetime calls while retaining the evaluator's optional methods."""
     def __init__(self, target):
+        """Wrap a prepared evaluator and initialize observed cleanup counts.
+
+        Parameters
+        ----------
+        target : callable
+            Prepared scientific evaluator whose optional capabilities remain
+            available through delegation.
+        """
         self.target = target
         self.close_calls = 0
         self.delegated_close_calls = 0
         self.closed = False
 
     def __getattr__(self, name):
+        """Delegate optional evaluator capabilities without changing their semantics.
+
+        Parameters
+        ----------
+        name : str
+            Evaluator attribute requested by contract validation or execution.
+
+        Returns
+        -------
+        object
+            Attribute exposed by the wrapped evaluator.
+        """
         return getattr(self.target, name)
 
     def __call__(self, inventory, rng):
+        """Delegate one scientific evaluation while tracking lifecycle independently.
+
+        Parameters
+        ----------
+        inventory : dict
+            Validated physical inventory, including ordered placements, designs and
+            costs.
+        rng : numpy.random.Generator
+            Framework-owned random generator for this scientific evaluation.
+
+        Returns
+        -------
+        dict
+            Unmodified scientific metric values returned by the wrapped evaluator.
+        """
         return self.target(inventory, rng)
 
     @property
     def close(self):
+        """Expose observed cleanup while preserving invalid noncallable close attributes.
+
+        Returns
+        -------
+        callable or object
+            Tracking cleanup hook, or the original invalid noncallable attribute for
+            contract validation.
+        """
         method = getattr(self.target, 'close', None)
         if method is not None and not callable(method):
             return method  # Preserve the actual contract violation for open_evaluator.
         return self._close
 
     def _close(self):
+        """Invoke the optional close hook and record successful lifetime completion.
+        """
         self.close_calls += 1
         method = getattr(self.target, 'close', None)
         if method is not None:
@@ -60,6 +105,18 @@ def accept_study(study_path) -> dict:
     then repeats A. A third instance executes A and an injected caller failure
     checks the existing optional cleanup path. Scientific outputs are validated
     by the same evaluator boundary used by normal execution.
+
+    Parameters
+    ----------
+    study_path : str or pathlib.Path
+        Path to the study YAML declaring strategies, evaluation and analysis
+        settings.
+
+    Returns
+    -------
+    dict
+        Versioned acceptance evidence with per-case repeatability, inventory-
+        isolation and lifetime checks bound to the study/source identity.
     """
     prepared = prepare_verification_study(study_path)
     before = source_identity(prepared.source)
@@ -79,6 +136,21 @@ def accept_study(study_path) -> dict:
             sessions = []
 
             def tracked_factory(parameters, assets):
+                """Prepare and register an evaluator whose cleanup calls can be observed.
+
+                Parameters
+                ----------
+                parameters : dict
+                    Scientific parameter values passed to the selected evaluator factory.
+                assets : mapping of str to pathlib.Path
+                    Declared scientific input files or directories resolved to absolute
+                    paths.
+
+                Returns
+                -------
+                _TrackedEvaluator
+                    Tracked prepared evaluator retained for lifetime assertions.
+                """
                 session = _TrackedEvaluator(factory(parameters, assets))
                 sessions.append(session)
                 return session
@@ -86,6 +158,22 @@ def accept_study(study_path) -> dict:
             validated = 0
 
             def evaluate(evaluator, identifier):
+                """Evaluate one probe inventory with a reproducible replicate-one seed.
+
+                Parameters
+                ----------
+                evaluator : callable
+                    Prepared scientific model exposing metric_specs and any requested
+                    optional capabilities.
+                identifier : int
+                    Selected inventory ID from the current strategy probe pair.
+
+                Returns
+                -------
+                dict
+                    Validated scientific result, also counted toward the observed probe
+                    total.
+                """
                 nonlocal validated
                 kwargs = ({'seed_override': experiment_evaluation_seed(seed, parameter_set, identifier, 1)}
                           if experiment else {})
@@ -145,6 +233,13 @@ def accept_study(study_path) -> dict:
 
 
 def main(argv=None):
+    """Run configured evaluator acceptance probes and publish their evidence.
+
+    Parameters
+    ----------
+    argv : sequence of str or None, optional
+        Command-line arguments; None uses the process command line.
+    """
     parser = argparse.ArgumentParser(description='Verify a configured inventory evaluator using representative study inventories.')
     parser.add_argument('study_yaml')
     parser.add_argument('report_json')

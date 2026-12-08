@@ -113,6 +113,14 @@ class InputVariableSpec:
 
 
 def _build_input_variable_specs() -> dict[str, InputVariableSpec]:
+    """Build the canonical input-variable schema from registered specifications.
+
+    Returns
+    -------
+    dict of str to InputVariableSpec
+        Input variable specifications keyed by canonical table name, with
+        units, key columns, domains, and scope rules.
+    """
     registry: dict[str, InputVariableSpec] = {}
     for parameter, table in PARCEL_PARAMETER_INPUT_TABLES.items():
         kind = (
@@ -188,7 +196,19 @@ KNOWN_INPUT_TABLES = frozenset(INPUT_VARIABLE_SPECS)
 
 
 def required_input_tables(mode: str) -> frozenset[str]:
-    """Return tables that must exist across the selected input scopes for a mode."""
+    """Return tables that must exist across the selected input scopes for a mode.
+
+    Parameters
+    ----------
+    mode : str
+        Load-generation mode, normally ``statistical`` or ``plet_rusle``.
+
+    Returns
+    -------
+    frozenset of str
+        Canonical variable-table names that must be present across configured
+        scopes for the selected load-generation mode.
+    """
     normalized = str(mode).strip().lower()
     return frozenset(
         spec.table
@@ -198,7 +218,20 @@ def required_input_tables(mode: str) -> frozenset[str]:
 
 
 def _matches_schema_version(value: Any) -> bool:
-    """Compare SQLite number or numeric text metadata to the declared version."""
+    """Compare SQLite number or numeric text metadata to the declared version.
+
+    Parameters
+    ----------
+    value : int, float or str
+        Schema-version metadata read from SQLite; numeric text is permitted,
+        but Boolean, nonfinite, and nonintegral values are not.
+
+    Returns
+    -------
+    bool
+        Whether the finite integral metadata value equals the supported
+        GeoPackage input schema version.
+    """
     if isinstance(value, str):
         text = value.strip()
         if not text.isascii() or "_" in text:
@@ -216,7 +249,25 @@ def _validate_input_package_schema(
     *, input_tables: Optional[Mapping[str, Any]] = None,
     include_strategy: bool = True,
 ) -> None:
-    """Reject unknown input tables and require mode-specific tables."""
+    """Reject unknown input tables and require mode-specific tables.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    load_mode : str
+        Load-generation mode, normally ``statistical`` or ``plet_rusle``.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+    input_tables : Optional[Mapping[str, Any]]
+        Already resolved input tables keyed by logical table name; absent
+        tables may be read from configured sources.
+    include_strategy : bool
+        Whether to load placement-selection and economic inputs in addition to
+        the scientific inputs.
+    """
     # Keep the declarative table registry usable without importing its I/O stack.
     from basin_bmp_sim.common.io import (
         list_geopackage_tables, read_geopackage_table, read_geopackage_table_info,

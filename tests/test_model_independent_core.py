@@ -8,6 +8,13 @@ import basin_bmp_sim
 
 
 def test_generate_and_evaluate_without_native_dependencies(tmp_path):
+    """Verify generate and evaluate without native dependencies.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     code = '''
 import importlib.abc
 import json

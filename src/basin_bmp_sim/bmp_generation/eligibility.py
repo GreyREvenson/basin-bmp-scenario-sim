@@ -47,6 +47,33 @@ class BMPEligibilityPool:
         deterministic_bmps: bool = False,
         eligible_cps_by_pid: Mapping[str, Iterable[int]] | None = None,
     ) -> None:
+        """Prepare the physical site/practice eligibility state for one realization.
+
+        Parameters
+        ----------
+        selection_pids : Sequence[str]
+            Selectable site identifiers in the original selection-table order.
+        bmp_cps : Sequence[int]
+            Available practice codes in their configured order.
+        bmp_probabilities : Sequence[float]
+            Relative practice-selection weights aligned with configured practice
+            codes.
+        feedlot_bmp_cps : Iterable[int]
+            Practice codes explicitly configured to target feedlot sources.
+        afo_host_pids : Iterable[str]
+            Parcels hosting configured animal feeding operations.
+        parcel_probabilities : Sequence[float]
+            Relative site-selection weights aligned with selection identifiers.
+        deterministic_parcels : bool
+            Whether parcel or practice selection follows configured order instead
+            of weighted random draws.
+        deterministic_bmps : bool
+            Whether parcel or practice selection follows configured order instead
+            of weighted random draws.
+        eligible_cps_by_pid : Mapping[str, Iterable[int]] | None
+            Explicit physical practice eligibility by site; ``None`` uses the
+            default site rules.
+        """
         self.selection_pids = tuple(str(pid) for pid in selection_pids)
         self.bmp_cps = tuple(int(cps) for cps in bmp_cps)
         self.bmp_probabilities = np.asarray(bmp_probabilities, dtype=float)
@@ -80,6 +107,17 @@ class BMPEligibilityPool:
 
         A CPS cannot be repeated on a parcel, and feedlot-only BMPs require
         an AFO host parcel. This is the *only* place for siting rules.
+
+        Parameters
+        ----------
+        pid : str
+            Canonical parcel identifier; a host identifies the physical placement
+            site.
+
+        Returns
+        -------
+        list[int]
+            Indices of CPS codes physically eligible on ``pid``.
         """
         pid = str(pid)
         applied = self.applied_by_pid[pid]
@@ -96,6 +134,17 @@ class BMPEligibilityPool:
         A zero BMP probability does not make a practice physically ineligible:
         deterministic BMP order may still select it. In stochastic mode it
         cannot be drawn, so it cannot keep a parcel active.
+
+        Parameters
+        ----------
+        pid : str
+            Canonical parcel identifier; a host identifies the physical placement
+            site.
+
+        Returns
+        -------
+        list[int]
+            Eligible CPS indices with positive probability if BMPs are random.
         """
         eligible = self.eligible_indices(pid)
         if self.deterministic_bmps:
@@ -104,17 +153,53 @@ class BMPEligibilityPool:
                 and self.bmp_probabilities[idx] > 0.0]
 
     def _parcel_has_selection_weight(self, selection_index: int) -> bool:
+        """Check whether a selectable parcel has usable weight under its policy.
+
+        Parameters
+        ----------
+        selection_index : int
+            Zero-based index into the ordered selection-site arrays.
+
+        Returns
+        -------
+        bool
+            Whether the selection row is usable under deterministic selection or
+            carries positive stochastic parcel weight.
+        """
         if self.deterministic_parcels:
             return True
         weight = self.parcel_probabilities[selection_index]
         return bool(np.isfinite(weight) and weight > 0.0)
 
     def active_selection_indices(self) -> np.ndarray:
-        """Indices of selectable parcels, in original input-table order."""
+        """Indices of selectable parcels, in original input-table order.
+
+        Returns
+        -------
+        np.ndarray
+            Indices of selectable parcels, in original input-table order.
+        """
         return np.flatnonzero(self._active)
 
     def select_bmp(self, pid: str, rng: np.random.Generator, cursor: int) -> tuple[int, int]:
-        """Select a BMP after parcel selection; return CPS and updated cursor."""
+        """Select a BMP after parcel selection; return CPS and updated cursor.
+
+        Parameters
+        ----------
+        pid : str
+            Canonical parcel identifier; a host identifies the physical placement
+            site.
+        rng : np.random.Generator
+            Random generator for the current evaluation or selection step.
+        cursor : int
+            Current position in the deterministic practice-selection sequence.
+
+        Returns
+        -------
+        tuple of int
+            Selected conservation-practice code and updated deterministic practice
+            cursor, respectively.
+        """
         indices = self.selectable_indices(pid)
         if not indices:
             raise ValueError(f"Parcel {pid} has no selectable BMPs")
@@ -132,7 +217,16 @@ class BMPEligibilityPool:
         return self.bmp_cps[indices[selected]], cursor
 
     def record_placement(self, pid: str, cps: int) -> None:
-        """Consume a parcel/CPS combination after successful implementation."""
+        """Consume a parcel/CPS combination after successful implementation.
+
+        Parameters
+        ----------
+        pid : str
+            Canonical parcel identifier; a host identifies the physical placement
+            site.
+        cps : int
+            Conservation practice code identifying the physical or response method.
+        """
         pid, cps = str(pid), int(cps)
         if cps not in {self.bmp_cps[i] for i in self.selectable_indices(pid)}:
             raise ValueError(f"CPS {cps} is not selectable on parcel {pid}")

@@ -46,6 +46,9 @@ def calculate_plet_pathway_load_rates(
         Groundwater pollutant concentrations or concentration table, if configured.
     pollutants : Sequence[str]
         Pollutant names in model order.
+    process_methods : PletProcessMethods or None, optional
+        Resolved runoff, infiltration, sediment, and nutrient kernels; ``None``
+        selects the registered PLET/RUSLE implementations.
 
     Returns
     -------

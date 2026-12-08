@@ -26,6 +26,19 @@ GOLDEN = json.loads(
 
 
 def _normalize(value):
+    """Convert output scalars to stable JSON-comparable values.
+
+    Parameters
+    ----------
+    value : object
+        Candidate value supplied to the behavior under test.
+
+    Returns
+    -------
+    int, float, bool, str or None
+        Built-in scalar suitable for stable JSON comparisons. Missing and
+        nonfinite numeric values become ``None``.
+    """
     if value is None or value is pd.NA:
         return None
     if isinstance(value, (float, np.floating)) and not math.isfinite(float(value)):
@@ -40,6 +53,22 @@ def _normalize(value):
 
 
 def _capture_case(monkeypatch, tmp_path: Path, case: str) -> dict:
+    """Capture case for this regression.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    case : str
+        Parametrized combination of inputs and expectations.
+
+    Returns
+    -------
+    dict
+        Fixture mapping containing ``tables``, ``trajectory``.
+    """
     base = _single_mass_afo_payload(statistical=False) if case == "afo_mass_plet" else _shared_payload()
     cps = {"plet_infield": 340, "plet_wetland": 656,
            "plet_grassed": 412, "statistical_infield": 340,
@@ -61,6 +90,17 @@ def _capture_case(monkeypatch, tmp_path: Path, case: str) -> dict:
     written = {}
 
     def capture(df: pd.DataFrame, path: Path, *, logger):
+        """Record produced scientific values for subsequent assertions.
+
+        Parameters
+        ----------
+        df : pandas.DataFrame
+            Tabular fixture supplied to the transformation or validator.
+        path : pathlib.Path
+            Filesystem location read or written by the helper.
+        logger : object
+            Logger or logger double used to record diagnostic messages.
+        """
         written[str(path.parent.name) + "/" + path.name] = {
             str(col): [_normalize(v) for v in df[col].tolist()] for col in df.columns
         }
@@ -80,6 +120,17 @@ def _capture_case(monkeypatch, tmp_path: Path, case: str) -> dict:
 
 
 def _compare_values(a, b, path=""):
+    """Compare the recorded scientific values for regression equivalence.
+
+    Parameters
+    ----------
+    a : object
+        A supplied by the fixture or patched caller.
+    b : object
+        B supplied by the fixture or patched caller.
+    path : str, optional
+        Filesystem location read or written by the helper. Defaults to ``''``.
+    """
     if isinstance(a, dict):
         assert isinstance(b, dict) and a.keys() == b.keys(), path
         for k in a:
@@ -96,6 +147,16 @@ def _compare_values(a, b, path=""):
 
 @pytest.mark.parametrize("case", sorted(GOLDEN))
 def test_matches_original_branch_seeded_outputs(case, monkeypatch, tmp_path):
-    """All numeric tables, BMP details, and outlet trajectories match baseline."""
+    """All numeric tables, BMP details, and outlet trajectories match baseline.
+
+    Parameters
+    ----------
+    case : object
+        Parametrized combination of inputs and expectations.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     actual = _capture_case(monkeypatch, tmp_path, case)
     _compare_values(GOLDEN[case], actual)

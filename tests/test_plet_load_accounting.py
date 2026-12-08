@@ -13,6 +13,13 @@ from basin_bmp_sim.science.sediment.rusle_delivery import rusle_sediment_load_ra
 
 
 def _parameters() -> dict[str, float]:
+    """Build fixed PLET hydrology and pollutant-generation coefficients.
+
+    Returns
+    -------
+    dict[str, float]
+        Synthetic field values used by the regression.
+    """
     return {
         "annual_precip_in": 40.0,
         "rain_days": 100.0,

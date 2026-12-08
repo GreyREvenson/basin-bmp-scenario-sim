@@ -14,29 +14,32 @@ from basin_bmp_sim.science.random_streams import scientific_stream
 def _sample_efficiency_map(self: Any, cps: Union[int, str], pol_idx: int) -> Dict[str, float]:
     """Sample one BMP efficiency for every active pathway.
 
-        Input validation guarantees complete coverage. In PLET/RUSLE mode this
-        means surface is explicitly required and subsurface is either explicitly
-        supplied or has already been inserted as a fixed zero distribution.
-        Statistical mode requires explicit coverage for every active user-defined
-        pathway.
+    Input validation guarantees complete coverage. In PLET/RUSLE mode this
+    means surface is explicitly required and subsurface is either explicitly
+    supplied or has already been inserted as a fixed zero distribution.
+    Statistical mode requires explicit coverage for every active user-defined
+    pathway.
 
-        Parameters
-        ----------
-        cps : Union[int, str]
-            Conservation Practice Standard (CPS) code or codes.
-        pol_idx : int
-            Zero-based index of the pollutant.
+    Parameters
+    ----------
+    self : AnnualScientificContext or object
+        Scientific context supplying prepared practice/pollutant/pathway
+        efficiency distributions, active pathway names, and the current
+        efficiency sampler.
+    cps : Union[int, str]
+        Conservation Practice Standard (CPS) code or codes.
+    pol_idx : int
+        Zero-based index of the pollutant.
 
-        Returns
-        -------
-        Dict[str, float]
-            Sampled BMP efficiencies keyed by active pathway.
+    Returns
+    -------
+    Dict[str, float]
+        Sampled BMP efficiencies keyed by active pathway.
 
-        Raises
-        ------
-        ValueError
-            If BMP efficiency coverage is incomplete for the requested CPS, pollutant, or active pathway.
-        
+    Raises
+    ------
+    ValueError
+        If BMP efficiency coverage is incomplete for the requested CPS, pollutant, or active pathway.
     """
     entry = self.bmp_efficiency_stats[int(cps)][pol_idx]
     pathways = _active_pathways(self)
@@ -59,7 +62,28 @@ def _sample_efficiency_map(self: Any, cps: Union[int, str], pol_idx: int) -> Dic
 
 
 def sample_bmp_response(ctx: Any, cps: int, *, identity=()) -> tuple[tuple[tuple[tuple[str, float], ...], ...], bool, float]:
-    """Draw efficiency and failure without selecting or designing a BMP."""
+    """Draw efficiency and failure without selecting or designing a BMP.
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext or object
+        Annual scientific context providing the full parcel/pollutant order,
+        prepared model inputs, named random streams, and scientific
+        configuration; realization loads are owned separately by the response
+        state.
+    cps : int
+        Conservation practice code identifying the physical or response method.
+    identity : tuple, optional
+        Stable placement identity used to address response draws without
+        depending on processing order.
+
+    Returns
+    -------
+    tuple
+        Immutable efficiency tuples in pollutant/pathway order, the Bernoulli
+        failure flag, and the realized efficiency multiplier, respectively. No
+        placement or design is drawn.
+    """
     maps = []
     for pol_idx, pol in enumerate(ctx.pollutants):
         with scientific_stream(ctx, "bmp_efficiency", *identity, str(pol)):

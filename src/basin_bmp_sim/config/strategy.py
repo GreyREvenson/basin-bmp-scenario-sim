@@ -12,6 +12,23 @@ from basin_bmp_sim.config.parcel_source import parcel_source_path, domain_source
 
 
 def cost_source_path(config, base):
+    """Resolve an optional external BMP cost table relative to its configuration.
+
+    Parameters
+    ----------
+    config : dict
+        Physical strategy configuration with parcel/feature choices, practices,
+        design/cost assumptions, selection policy, and stopping controls; paths
+        are resolved relative to the supplied base when external assets are
+        allowed.
+    base : pathlib.Path
+        Base directory used to resolve relative input paths.
+
+    Returns
+    -------
+    pathlib.Path or None
+        Resolved cost-table path, or ``None`` when costs are supplied inline.
+    """
     if 'cost_table' not in config:
         return None
     path = (base / text(config['cost_table'], 'cost_table')).resolve(strict=True)
@@ -21,12 +38,47 @@ def cost_source_path(config, base):
 
 
 def strategy_sources(config, base):
+    """Collect the physical and economic files referenced by a strategy.
+
+    Parameters
+    ----------
+    config : dict
+        Physical strategy configuration with parcel/feature choices, practices,
+        design/cost assumptions, selection policy, and stopping controls; paths
+        are resolved relative to the supplied base when external assets are
+        allowed.
+    base : pathlib.Path
+        Base directory used to resolve relative input paths.
+
+    Returns
+    -------
+    list of pathlib.Path
+        Declared parcel, domain, and economic source paths that require
+        integrity checks.
+    """
     return [p for p in (parcel_source_path(config, base), domain_source_path(config, base),
                         cost_source_path(config, base)) if p is not None]
 
 
 def absolute_strategy_paths(config, base):
-    """Make an inline strategy relocatable into a study-owned snapshot."""
+    """Make an inline strategy relocatable into a study-owned snapshot.
+
+    Parameters
+    ----------
+    config : dict
+        Physical strategy configuration with parcel/feature choices, practices,
+        design/cost assumptions, selection policy, and stopping controls; paths
+        are resolved relative to the supplied base when external assets are
+        allowed.
+    base : pathlib.Path
+        Base directory used to resolve relative input paths.
+
+    Returns
+    -------
+    dict
+        Deep copy of the strategy with declared parcel, clipping-domain, and
+        cost source paths made absolute; the input mapping is unchanged.
+    """
     result = deepcopy(config)
     package = parcel_source_path(result, base)
     domain = domain_source_path(result, base)
@@ -41,7 +93,25 @@ def absolute_strategy_paths(config, base):
 
 
 def resolve_strategy(config, base):
-    """Resolve spatial and economic data into the ordinary physical contract."""
+    """Resolve spatial and economic data into the ordinary physical contract.
+
+    Parameters
+    ----------
+    config : dict
+        Physical strategy configuration with parcel/feature choices, practices,
+        design/cost assumptions, selection policy, and stopping controls; paths
+        are resolved relative to the supplied base when external assets are
+        allowed.
+    base : pathlib.Path
+        Base directory used to resolve relative input paths.
+
+    Returns
+    -------
+    dict
+        Independent physical strategy with external
+        parcel/eligibility/dimension and cost-table inputs expanded into the
+        ordinary inline contract.
+    """
     result = deepcopy(config)
     costs = cost_source_path(result, base)
     if costs is not None:

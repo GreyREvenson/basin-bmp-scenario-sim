@@ -21,6 +21,38 @@ def apply_afo_feedlot_manure_effect(
     applied sequentially. The returned changes in kg/year are signed increases
     in receiving-field surface exports, after earlier field BMP treatment.
     No recovery effect is inferred from a CPS code or a runoff efficiency.
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext or object
+        Annual scientific context providing the full parcel/pollutant order,
+        prepared model inputs, named random streams, and scientific
+        configuration; realization loads are owned separately by the response
+        state.
+    host_pid : str
+        Canonical parcel identifier; a host identifies the physical placement
+        site.
+    cps : int
+        Conservation practice code identifying the physical or response method.
+    load_rates : np.ndarray
+        Parcel-by-pollutant areal loads in kg/ha/yr; mutable arrays are updated
+        when applying treatment.
+    response_state : AnnualResponseState
+        Mutable response state for the current realization, including pathway
+        loads and AFO accounting.
+    bmp_effect_scale : float
+        Realized multiplier on the BMP effect, including the configured failure
+        reduction.
+    realized_recovery_gains : tuple[float, ...] | None
+        Replay-provided recovery fractions; otherwise draw the configured
+        gains.
+
+    Returns
+    -------
+    list of dict
+        Receiver-level changes with operation, practice, parcel/pollutant
+        indices, and added surface export in kg/yr. Pathway loads, total areal
+        loads, and collection state are updated in place.
     """
     inputs = getattr(ctx, "afo_inputs", None) or {}
     if inputs.get("method") != "mass_based":

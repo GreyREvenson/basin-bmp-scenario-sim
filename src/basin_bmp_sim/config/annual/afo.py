@@ -19,6 +19,7 @@ from basin_bmp_sim.common.table_normalization import (
     validate_unique_rows,
 )
 from basin_bmp_sim.config.annual.assets import bundled_excretion_reference
+from basin_bmp_sim.config.annual.tables import _normalize_integer_identifier_value
 from basin_bmp_sim.common.statistics_validation import validate_named_parameter_stats
 from basin_bmp_sim.config.input_distributions import validate_stats_rows
 from basin_bmp_sim.science.afo.parameters import (
@@ -29,6 +30,18 @@ from basin_bmp_sim.science.formulations.plet_rusle.parameters import normalize_p
 
 
 def _need_columns(df: pd.DataFrame, name: str, required: Sequence[str]) -> None:
+    """Require the specified columns in an animal-operation input table.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        AFO attribute table whose required columns are checked before
+        preparation.
+    name : str
+        AFO table label used in the missing-column error.
+    required : Sequence[str]
+        Column names that must occur in the table.
+    """
     missing = set(required).difference(df.columns)
     if missing:
         raise ValueError(f"{name} is missing required columns: {sorted(missing)}")
@@ -37,7 +50,21 @@ def _need_columns(df: pd.DataFrame, name: str, required: Sequence[str]) -> None:
 def reference_excretion_factors(
     path: str | Path | None = None,
 ) -> dict[str, dict[str, dict[str, Any]]]:
-    """Load native D384.1 rate statistics and required representative masses."""
+    """Load native D384.1 rate statistics and required representative masses.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path or None, optional
+        Optional CSV replacement for the bundled manure excretion reference;
+        ``None`` loads the distributed reference.
+
+    Returns
+    -------
+    dict
+        Canonical species mapped to nitrogen and phosphorus daily-rate
+        distribution statistics and representative animal mass inputs; rate
+        units are kg/day per 1,000 kg live mass.
+    """
     source = as_file(bundled_excretion_reference()) if path is None else nullcontext(path)
     with source as csv_path:
         label = f"manure excretion factors ({csv_path})"
@@ -72,7 +99,21 @@ def reference_excretion_factors(
 
 
 def _afo_id(value: Any, label: str) -> str:
-    """Normalize operation IDs once, rejecting missing and whitespace-only IDs."""
+    """Normalize operation IDs once, rejecting missing and whitespace-only IDs.
+
+    Parameters
+    ----------
+    value : str or int
+        Source operation identifier; it is converted to trimmed text and must
+        be non-null and nonblank.
+    label : str
+        Input/table label included in validation errors and diagnostics.
+
+    Returns
+    -------
+    str
+        Trimmed nonempty operation identifier, preserving its meaningful text.
+    """
     if value is None or pd.isna(value):
         raise ValueError(f"{label} must contain nonblank AFO IDs")
     normalized = str(value).strip()
@@ -82,11 +123,37 @@ def _afo_id(value: Any, label: str) -> str:
 
 
 def _normalize_afo_ids(frame: pd.DataFrame, label: str) -> None:
+    """Normalize operation identifiers in place when the table contains them.
+
+    Parameters
+    ----------
+    frame : pandas.DataFrame
+        AFO table whose ``afo_id`` column is normalized in place.
+    label : str
+        Input/table label included in validation errors and diagnostics.
+    """
     if "afo_id" in frame.columns:
         frame["afo_id"] = frame["afo_id"].map(lambda value: _afo_id(value, label))
 
 
 def _read_table(conn: sqlite3.Connection, name: str, *, optional: bool = False) -> pd.DataFrame:
+    """Read an AFO attribute table while excluding geometry and annotation fields.
+
+    Parameters
+    ----------
+    conn : sqlite3.Connection
+        Open SQLite connection used to read the source tables.
+    name : str
+        SQLite table name to read from the open AFO GeoPackage connection.
+    optional : bool
+        Whether absence of the requested table is permitted.
+
+    Returns
+    -------
+    pandas.DataFrame
+        AFO attribute rows excluding geometry and annotation columns; an empty
+        frame when an optional table is absent.
+    """
     names = {str(x[0]) for x in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if name not in names:
         if optional:
@@ -105,22 +172,61 @@ def _read_table(conn: sqlite3.Connection, name: str, *, optional: bool = False) 
 
 
 def _integer_pid(value: Any, name: str) -> str:
-    if value is None or pd.isna(value):
-        raise ValueError(f"{name} must be an integer parcel ID")
-    try:
-        number = float(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{name} must be an integer parcel ID: {value!r}") from exc
-    if not np.isfinite(number) or not number.is_integer():
-        raise ValueError(f"{name} must be a finite integer parcel ID: {value!r}")
-    return str(int(number))
+    """Normalize an exact integer parcel ID to its canonical string form.
+
+    Parameters
+    ----------
+    value : int, float or str
+        Finite integral host/receiver parcel ID; exact integer strings are
+        parsed without floating-point conversion.
+    name : str
+        AFO host or receiving-field label included in identifier validation
+        errors.
+
+    Returns
+    -------
+    str
+        Canonical decimal representation of an exact integer PID, without
+        rounding large integer strings through binary floating point.
+
+    Raises
+    ------
+    ValueError
+        If the supplied host/receiver ID is not a finite integer parcel
+        identifier.
+    """
+    return str(_normalize_integer_identifier_value(value, name))
 
 
 def _require_fixed_parameter(
     row: Mapping[str, Any], name: str, label: str,
     *, low: float = 0., high: float | None = None, exclusive_low: bool = False,
 ) -> float:
-    """Reject ambiguous/distribution columns for explicitly fixed AFO fields."""
+    """Reject ambiguous/distribution columns for explicitly fixed AFO fields.
+
+    Parameters
+    ----------
+    row : mapping
+        Wide AFO input row that must provide a fixed value for the requested
+        field.
+    name : str
+        AFO parameter whose bare or fixed-value statistics column is required.
+    label : str
+        Input/table label included in validation errors and diagnostics.
+    low : float
+        Lower bound permitted for the validated or sampled value.
+    high : float | None
+        Upper bound permitted for the validated or sampled value; ``None``
+        means no upper limit where supported.
+    exclusive_low : bool
+        Whether the lower numeric bound is excluded.
+
+    Returns
+    -------
+    float
+        Validated finite fixed scalar within the requested bounds; no
+        distribution is sampled.
+    """
     stats = validate_named_parameter_stats(
         row, name, label, required=True, low=low, high=high,
         exclusive_low=exclusive_low,
@@ -137,6 +243,32 @@ def _prepare_named(record: dict, row: Mapping[str, Any], name: str, label: str,
     Bare fixed values stay scalar; prefixed statistics stay mappings, including
     prefixed fixed values. Excretion overrides always use a statistics mapping.
     Missing optional inputs are omitted, so runtime defaults remain explicit.
+
+    Parameters
+    ----------
+    record : dict
+        Mutable prepared AFO record; all original wide columns for the named
+        parameter are removed and replaced by its canonical representation.
+    row : mapping
+        Original wide AFO input row containing the named fixed value or
+        distribution statistics.
+    name : str
+        Base name shared by the bare value and prefixed statistics columns.
+    label : str
+        Input/table label included in validation errors and diagnostics.
+    as_statistics : bool
+        Whether to retain a canonical distribution specification instead of
+        returning only a fixed scalar.
+    bounds : dict
+        Bounds forwarded to ``validate_named_parameter_stats``, including
+        required, low/high, and exclusive_low when applicable.
+
+    Returns
+    -------
+    dict of str to float
+        Validated canonical statistics, or an empty mapping when the optional
+        value is absent. Matching wide columns in ``record`` are replaced with
+        the fixed scalar or statistics mapping.
     """
     stats = validate_named_parameter_stats(row, name, label, **bounds)
     bare = is_nonblank(row.get(name))
@@ -157,7 +289,53 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
                     reference_runoff_mm: float | None = None,
                     feedlot_bmp_cps: Sequence[int] = (),
                     include_cost_dimensions: bool = True) -> dict[str, Any]:
-    """Load, validate and prepare AFO inputs for repeated realizations."""
+    """Load, validate and prepare AFO inputs for repeated realizations.
+
+    Parameters
+    ----------
+    path : path-like
+        Read-only AFO GeoPackage containing operation, animal, and method-
+        specific manure tables.
+    parcels : pd.DataFrame
+        Parcel rows with identifiers and physical dimensions; spatial
+        operations also require geometry and CRS.
+    pollutants : Sequence[str]
+        Canonical pollutant names, in the order used by load arrays.
+    method : str, optional
+        Manure source formulation: ``mass_based`` for nutrient conservation or
+        ``concentration_increment`` for seasonal concentration exposure.
+    mode : str
+        Load-generation mode, normally ``statistical`` or ``plet_rusle``.
+    pathways : Sequence[str]
+        Pathway names in the order used by pathway-load arrays.
+    surface_pathway : str
+        Pathway name receiving direct feedlot or manure-attributable surface
+        loads.
+    parcel_path : path-like or None, optional
+        Parcel GeoPackage used for optional HUC-scoped statistical AFO
+        hydrology; it is separate from the AFO tables.
+    excretion_factors_path : str | Path | None
+        External excretion-factor reference; otherwise use the bundled
+        reference.
+    runoff_adjusted_export : bool
+        Whether field export fractions are adjusted by annual runoff relative
+        to the reference runoff.
+    reference_runoff_mm : float | None
+        Positive annual reference runoff depth in mm/yr used by the runoff
+        adjustment.
+    feedlot_bmp_cps : Sequence[int]
+        Practice codes explicitly configured to target feedlot sources.
+    include_cost_dimensions : bool
+        Whether to prepare optional physical dimensions needed by native
+        feedlot costing.
+
+    Returns
+    -------
+    dict
+        Prepared AFO operations, cohorts, receiving fields, projected geometry,
+        hydrology and manure/BMP settings. Fixed values and validated
+        distributions remain unsampled.
+    """
     if not isinstance(runoff_adjusted_export, bool):
         raise ValueError("manure_loading.runoff_adjusted_export must be boolean")
     if method == "mass_based":

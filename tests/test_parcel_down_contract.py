@@ -23,10 +23,26 @@ from test_create_parcel_down_table import write_gpkg
 
 
 class Logger:
-    def verbose(self,*a): pass
+    """Test double implementing Logger."""
+    def verbose(self,*a):
+        """Accept a verbose-level message in the test logger.
+
+        Parameters
+        ----------
+        *a : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        """
+        pass
 
 
 def test_strict_loader_rejects_legacy_only(tmp_path):
+    """Verify strict loader rejects legacy only.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     gpkg=write_gpkg(tmp_path/'input.gpkg')
     with sqlite3.connect(gpkg) as conn:
         conn.execute('ALTER TABLE parcel_down RENAME TO parcel_up')
@@ -37,6 +53,13 @@ def test_strict_loader_rejects_legacy_only(tmp_path):
 
 
 def test_migration_removes_legacy_and_enforces_single_destination(tmp_path):
+    """Verify migration removes legacy and enforces single destination.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     gpkg=write_gpkg(tmp_path/'input.gpkg')
     with sqlite3.connect(gpkg) as conn:
         conn.execute('ALTER TABLE parcel_down RENAME TO parcel_up')
@@ -53,6 +76,7 @@ def test_migration_removes_legacy_and_enforces_single_destination(tmp_path):
 
 
 def test_loader_one_downstream_many_sources_and_cycle_rejection():
+    """Verify loader one downstream many sources and cycle rejection."""
     d=pd.DataFrame([{'pid':1,'pid_down':3},{'pid':2,'pid_down':3},{'pid':3,'pid_down':4}])
     assert _build_parcel_down_map(d,[1,2,3,4]) == {'1':'3','2':'3','3':'4','4':None}
     with pytest.raises(ValueError,match='directed cycle'):
@@ -64,6 +88,7 @@ def test_loader_one_downstream_many_sources_and_cycle_rejection():
 
 
 def test_select_largest_even_when_below_half_and_ties_by_numeric_pid():
+    """Verify select largest even when below half and ties by numeric PID."""
     evidence=[
         {'upstream_pid':11,'downstream_pid':15,'share':.4,'origin_cells':40,'parcel_cells':100,'origin_area_m2':40},
         {'upstream_pid':11,'downstream_pid':14,'share':.4,'origin_cells':40,'parcel_cells':100,'origin_area_m2':40},
@@ -76,10 +101,36 @@ def test_select_largest_even_when_below_half_and_ties_by_numeric_pid():
 
 
 def _parcels(*polygons):
+    """Build a synthetic parcel GeoDataFrame with stable identifiers.
+
+    Parameters
+    ----------
+    *polygons : tuple
+        Positional arguments accepted by the fixture or patched callable.
+
+    Returns
+    -------
+    geopandas.GeoDataFrame
+        Result of the fixture call to ``gpd.GeoDataFrame``.
+    """
     return gpd.GeoDataFrame({'pid':list(range(1,len(polygons)+1))}, geometry=list(polygons), crs='EPSG:3857')
 
 
 def _dem(path,*,size=(10,10),transform=None,nodata=None):
+    """Write a synthetic elevation raster with the requested nodata pattern.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem location read or written by the helper.
+    size : object, optional
+        Size supplied by the fixture or patched caller. Defaults to ``(10, 10)``.
+    transform : affine.Affine or None, optional
+        Transform relating raster pixels to spatial coordinates. Defaults to
+        ``None``.
+    nodata : float or None, optional
+        Raster value representing missing data in the fixture. Defaults to ``None``.
+    """
     with rasterio.open(path,'w',driver='GTiff',height=size[0],width=size[1],count=1,
                        crs='EPSG:3857',transform=transform or from_origin(0,10,1,1),
                        dtype='float32',nodata=nodata) as dst:
@@ -89,6 +140,13 @@ def _dem(path,*,size=(10,10),transform=None,nodata=None):
 
 
 def test_dem_coverage_rejects_parcel_99_percent_outside(tmp_path):
+    """Verify DEM coverage rejects parcel 99 percent outside.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path=tmp_path/'dem.tif';_dem(path)
     parcels=_parcels(box(0,0,100,100))
     with rasterio.open(path) as ds:
@@ -97,6 +155,13 @@ def test_dem_coverage_rejects_parcel_99_percent_outside(tmp_path):
 
 
 def test_dem_coverage_rejects_nodata_inside(tmp_path):
+    """Verify DEM coverage rejects nodata inside.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path=tmp_path/'dem.tif';_dem(path,nodata=-9999)
     parcels=_parcels(box(0,0,10,10))
     with rasterio.open(path) as ds:
@@ -105,7 +170,13 @@ def test_dem_coverage_rejects_nodata_inside(tmp_path):
 
 
 def test_dem_coverage_rejects_partial_nodata_pixel_without_center(tmp_path):
-    """A narrow parcel can cross a NoData cell without containing its center."""
+    """A narrow parcel can cross a NoData cell without containing its center.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / 'partial_nodata.tif'
     _dem(path, size=(1, 2), transform=from_origin(0, 1, 1, 1), nodata=-9999)
     parcels = _parcels(box(0.8, 0.2, 1.2, 0.8))
@@ -121,7 +192,13 @@ def test_dem_coverage_rejects_partial_nodata_pixel_without_center(tmp_path):
 
 
 def test_dem_coverage_accepts_boundary_only_contact_with_nodata(tmp_path):
-    """all_touched candidate cells must not cause false-positive NoData."""
+    """all_touched candidate cells must not cause false-positive NoData.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / 'boundary_nodata.tif'
     _dem(path, size=(1, 2), transform=from_origin(0, 1, 1, 1), nodata=-9999)
     parcels = _parcels(box(1.0, 0.2, 1.2, 0.8))
@@ -130,6 +207,7 @@ def test_dem_coverage_accepts_boundary_only_contact_with_nodata(tmp_path):
 
 
 def test_overlap_detection_is_independent_of_feature_order():
+    """Verify overlap detection is independent of feature order."""
     first=box(0,0,2,2);second=box(1,0,3,2)
     for polygons in [(first,second),(second,first)]:
         with pytest.raises(ValueError,match='Overlapping parcel geometries'):
@@ -137,6 +215,13 @@ def test_overlap_detection_is_independent_of_feature_order():
 
 
 def test_manifest_geometry_hash_changes_only_with_geometry_or_ids(tmp_path):
+    """Verify manifest geometry hash changes only with geometry or ids.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     p=_parcels(box(0,0,3,3))
     dem=tmp_path/'dem.tif';_dem(dem)
     first=parcel_geometry_sha256(p,'pid')
@@ -156,7 +241,13 @@ def test_manifest_geometry_hash_changes_only_with_geometry_or_ids(tmp_path):
 
 
 def test_model_reverses_downstream_links_for_wetland_traversal(tmp_path):
-    """Two source parcels drain into the same terminal parcel."""
+    """Two source parcels drain into the same terminal parcel.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     import logging
     from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
     from basin_bmp_sim.science.annual.context import AnnualScientificContext

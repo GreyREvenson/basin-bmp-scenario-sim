@@ -22,17 +22,19 @@ logging.addLevelName(VERBOSE_LEVEL_NUM, "VERBOSE")
 
 
 def _verbose(self: logging.Logger, msg: str, *args, **kwargs) -> None:
-    """Logger.verbose(msg, ...) -> log at VERBOSE level.
+    """Emit a message at the custom VERBOSE level when enabled.
 
-        Parameters
-        ----------
-        msg : str
-            Log message format string.
-        *args : Any
-            Positional arguments passed to the logging call.
-        **kwargs : Any
-            Keyword arguments passed to the logging call.
-        
+    Parameters
+    ----------
+    self : logging.Logger
+        Logger receiving the call; this function is installed as its
+        ``verbose`` method.
+    msg : str
+        Log message format string.
+    *args : tuple
+        Values interpolated into the message by the logging implementation.
+    **kwargs : dict
+        Keyword options forwarded to ``logging.Logger.log``.
     """
     if self.isEnabledFor(VERBOSE_LEVEL_NUM):
         self.log(VERBOSE_LEVEL_NUM, msg, *args, **kwargs)
@@ -177,6 +179,18 @@ class StackIndentFormatter(logging.Formatter):
 
 class ConsoleVisibilityFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
+        """Suppress records explicitly marked for file-only logging.
+
+        Parameters
+        ----------
+        record : logging.LogRecord
+            Log record whose optional file_only flag controls console visibility.
+
+        Returns
+        -------
+        bool
+            True when the record should be emitted to the console.
+        """
         return not getattr(record, "file_only", False)
 
 

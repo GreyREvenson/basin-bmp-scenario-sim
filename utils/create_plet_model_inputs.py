@@ -94,6 +94,23 @@ class NLCDImage:
 
 
 def _sheet(workbook: pd.ExcelFile, name: str, columns: set[str]) -> pd.DataFrame:
+    """Read a workbook sheet and require its named columns.
+
+    Parameters
+    ----------
+    workbook : pd.ExcelFile
+        Open Excel workbook or workbook path, as accepted by the operation.
+    name : str
+        Exact Excel sheet name to read and normalize.
+    columns : set[str]
+        Required column names in the source worksheet or input table.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Worksheet rows with trimmed uppercase column names and all required
+        columns present.
+    """
     table = pd.read_excel(workbook, sheet_name=name)
     table.columns = [str(column).strip().upper() for column in table.columns]
     missing = columns - set(table)
@@ -103,6 +120,22 @@ def _sheet(workbook: pd.ExcelFile, name: str, columns: set[str]) -> pd.DataFrame
 
 
 def _numeric(value: object, label: str) -> float:
+    """Convert a workbook value into a finite numeric coefficient.
+
+    Parameters
+    ----------
+    value : object
+        Source scalar to normalize or validate before using it in the
+        generated inputs.
+    label : str
+        Human-readable context included in validation errors or figure
+        labels.
+
+    Returns
+    -------
+    float
+        Finite numeric workbook value.
+    """
     try:
         result = float(value)
     except (TypeError, ValueError) as exc:
@@ -113,6 +146,19 @@ def _numeric(value: object, label: str) -> float:
 
 
 def _cover(value: object) -> str:
+    """Normalize a supported land-cover category from the workbook.
+
+    Parameters
+    ----------
+    value : object
+        Source scalar to normalize or validate before using it in the
+        generated inputs.
+
+    Returns
+    -------
+    str
+        Normalized identifier or category suitable for matching and output.
+    """
     text = str(value).strip().lower().replace(" ", "_")
     if text not in LAND_COVERS:
         raise ValueError(f"Unmapped PLET land cover {value!r}; expected {LAND_COVERS}")
@@ -120,6 +166,22 @@ def _cover(value: object) -> str:
 
 
 def _huc_sheet(workbook: pd.ExcelFile, name: str, fields: set[str]) -> pd.DataFrame:
+    """Read a worksheet and normalize its watershed identifiers.
+
+    Parameters
+    ----------
+    workbook : pd.ExcelFile
+        Open Excel workbook or workbook path, as accepted by the operation.
+    name : str
+        Exact HUC12-indexed Excel sheet name to read.
+    fields : set[str]
+        Required column names in the source worksheet or input table.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Worksheet rows indexed by unique normalized twelve-digit HUC12 IDs.
+    """
     table = _sheet(workbook, name, {"WATERSHED", *fields})
     hucs = table["WATERSHED"].astype("string").str.extract(
         r"^\s*(\d{12})(?:\s*-.*)?$", expand=False
@@ -131,6 +193,21 @@ def _huc_sheet(workbook: pd.ExcelFile, name: str, fields: set[str]) -> pd.DataFr
 
 
 def _rows(records: list[dict], label: str) -> pd.DataFrame:
+    """Build a table from generated records and reject missing content.
+
+    Parameters
+    ----------
+    records : list[dict]
+        Scientific input rows assembled from the source workbook.
+    label : str
+        Human-readable context included in validation errors or figure
+        labels.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Nonempty DataFrame constructed from the supplied scientific records.
+    """
     if not records:
         raise ValueError(f"No usable {label} values in PLET workbook")
     return pd.DataFrame.from_records(records)
@@ -139,7 +216,25 @@ def _rows(records: list[dict], label: str) -> pd.DataFrame:
 def workbook_tables(
     path: Path, hucs: set[str], *, export: pd.DataFrame | None = None,
 ) -> tuple[dict[str, pd.DataFrame], dict[str, pd.DataFrame]]:
-    """Extract numeric PLET inputs; intentionally ignore exported land-use areas."""
+    """Extract numeric PLET inputs; intentionally ignore exported land-use areas.
+
+    Parameters
+    ----------
+    path : Path
+        EPA PLET workbook containing the hydrologic and pollutant input
+        sheets.
+    hucs : set of str
+        Normalized HUC12 identifiers required in the extracted forcing rows.
+    export : pd.DataFrame | None
+        Normalized PLET export rows used for climate or concentration
+        reconstruction.
+
+    Returns
+    -------
+    tuple of dict of str to pandas.DataFrame
+        Canonical scientific input tables and HUC12-indexed hydrologic
+        intermediate tables extracted from the workbook.
+    """
     if export is None:
         export = read_initial_plet_export(path)
     missing = hucs - set(export["huc12"])
@@ -267,7 +362,25 @@ def workbook_tables(
 def reconstruct_rain_factors(
     export: pd.DataFrame, hucs: gpd.GeoDataFrame, *, tolerance: float = 1e-7,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Estimate grid factors from rainfall and nearby uniquely solved HUCs."""
+    """Estimate grid factors from rainfall and nearby uniquely solved HUCs.
+
+    Parameters
+    ----------
+    export : pd.DataFrame
+        Normalized PLET export rows used for climate or concentration
+        reconstruction.
+    hucs : gpd.GeoDataFrame
+        Watershed polygons and their stable HUC identifiers.
+    tolerance : float
+        Absolute numerical tolerance for accepting reconstructed forcing
+        values.
+
+    Returns
+    -------
+    tuple of pandas.DataFrame
+        Rainfall-correction rows, runoff-day-fraction rows and
+        reconstruction audit rows.
+    """
     required = {"huc12", "avg_rain_in", "rain_days", "annual_precip_in"}
     if not required <= set(export):
         raise ValueError(f"Climate export missing {sorted(required - set(export))}")
@@ -353,6 +466,20 @@ def reconstruct_rain_factors(
 
 
 def _arcgis_result(response: requests.Response, operation: str) -> dict:
+    """Decode an ArcGIS JSON response and surface service errors.
+
+    Parameters
+    ----------
+    response : requests.Response
+        HTTP response to validate and decode.
+    operation : str
+        Service operation name included in diagnostic errors.
+
+    Returns
+    -------
+    dict
+        Decoded ArcGIS response with explicit service errors rejected.
+    """
     response.raise_for_status()
     try:
         payload = response.json()
@@ -364,7 +491,20 @@ def _arcgis_result(response: requests.Response, operation: str) -> dict:
 
 
 def download_nlcd(bounds: tuple[float, float, float, float]) -> NLCDImage:
-    """Fetch the newest published annual NLCD raster from ArcGIS ImageServer."""
+    """Fetch the newest published annual NLCD raster from ArcGIS ImageServer.
+
+    Parameters
+    ----------
+    bounds : tuple[float, float, float, float]
+        West, south, east and north bounds in WGS84 longitude/latitude
+        degrees.
+
+    Returns
+    -------
+    NLCDImage
+        Downloaded raster bytes with the selected published year and source
+        service URL.
+    """
     minx, miny, maxx, maxy = bounds
     if not all(math.isfinite(v) for v in bounds) or minx >= maxx or miny >= maxy:
         raise ValueError(f"Invalid EPSG:5070 NLCD bounds: {bounds}")
@@ -414,7 +554,25 @@ def parcel_nlcd_land_cover(
     source: Callable[[tuple[float, float, float, float]], NLCDImage] = download_nlcd,
     verbose: bool = False,
 ) -> pd.DataFrame:
-    """Classify parcels by area-weighted NLCD pixel overlap, including tiny parcels."""
+    """Classify parcels by area-weighted NLCD pixel overlap, including tiny parcels.
+
+    Parameters
+    ----------
+    parcels : gpd.GeoDataFrame
+        Parcel geometries with a declared CRS and the identifiers required
+        by the operation.
+    source : callable
+        Callback accepting WGS84 bounds and returning an NLCDImage for
+        classification.
+    verbose : bool
+        Whether to print progress details during input preparation.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Fixed land-cover input rows keyed by parcel ID, using the class with
+        greatest polygon/pixel overlap.
+    """
     projected = parcels.to_crs("EPSG:5070")
     image = source(tuple(map(float, projected.total_bounds)))
     if (not isinstance(image, NLCDImage) or not isinstance(image.data, bytes)
@@ -529,7 +687,19 @@ def parcel_nlcd_land_cover(
 
 def _replace_input_table(con: sqlite3.Connection, name: str, keys: tuple[str, ...],
                          rows: pd.DataFrame) -> None:
-    """Replace one generated attribute table without touching other input tables."""
+    """Replace one generated attribute table without touching other input tables.
+
+    Parameters
+    ----------
+    con : sqlite3.Connection
+        Open SQLite connection used for the specified table operation.
+    name : str
+        Scientific parameter name whose input_ table is replaced.
+    keys : tuple[str, ...]
+        Scientific identity columns defining the generated table key.
+    rows : pd.DataFrame
+        Prepared table rows in the schema required by the writer.
+    """
     if rows.duplicated(subset=list(keys)).any():
         raise ValueError(f"Duplicate {name} keys")
     con.execute(f'DROP TABLE IF EXISTS "{name}"')
@@ -555,6 +725,16 @@ def _replace_input_table(con: sqlite3.Connection, name: str, keys: tuple[str, ..
 
 
 def _remove_input_table(con: sqlite3.Connection, name: str) -> None:
+    """Remove a generated table and its GeoPackage registration.
+
+    Parameters
+    ----------
+    con : sqlite3.Connection
+        Open SQLite connection used for the specified table operation.
+    name : str
+        Scientific parameter name whose input_ table and registration are
+        removed.
+    """
     con.execute(f'DROP TABLE IF EXISTS "{name}"')
     con.execute("DELETE FROM gpkg_contents WHERE table_name=?", (name,))
 
@@ -562,7 +742,24 @@ def _remove_input_table(con: sqlite3.Connection, name: str) -> None:
 def _merge_hydrology_overrides(
     con: sqlite3.Connection, name: str, generated: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Keep existing land-cover/HSG rows, including their distributions."""
+    """Keep existing land-cover/HSG rows, including their distributions.
+
+    Parameters
+    ----------
+    con : sqlite3.Connection
+        Open SQLite connection used for the specified table operation.
+    name : str
+        Scientific parameter name identifying the existing input_ override
+        table.
+    generated : pd.DataFrame
+        Generated scientific-input rows to merge with existing overrides.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Existing override rows plus generated rows for missing scientific
+        keys.
+    """
     exists = con.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
     ).fetchone()
@@ -592,7 +789,16 @@ def _merge_hydrology_overrides(
 
 
 def _check_parcel_layer_conflict(path: Path, layer: str) -> None:
-    """Reject conflicts and require schema-v3 parcel feature IDs for renaming."""
+    """Reject conflicts and require schema-v3 parcel feature IDs for renaming.
+
+    Parameters
+    ----------
+    path : Path
+        Source GeoPackage checked before renaming the selected layer to
+        parcels.
+    layer : str
+        Layer or table name selected within the input GeoPackage.
+    """
     if layer == "parcels":
         return
     with sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True) as con:
@@ -617,7 +823,16 @@ def _check_parcel_layer_conflict(path: Path, layer: str) -> None:
 
 
 def _rename_parcel_layer(path: Path, layer: str) -> None:
-    """Use GDAL's GeoPackage SQL handler to rename layer and spatial metadata."""
+    """Use GDAL's GeoPackage SQL handler to rename layer and spatial metadata.
+
+    Parameters
+    ----------
+    path : Path
+        Copied GeoPackage whose selected parcel feature layer is renamed in
+        place.
+    layer : str
+        Layer or table name selected within the input GeoPackage.
+    """
     if layer == "parcels":
         return
     executable = shutil.which("ogrinfo")
@@ -656,7 +871,30 @@ def prepare_plet_inputs(
     nlcd_source: Callable[[tuple[float, float, float, float]], NLCDImage] = download_nlcd,
     verbose: bool = False,
 ) -> tuple[Path, Path]:
-    """Build both outputs; injectable NLCD source enables offline tests."""
+    """Build both outputs; injectable NLCD source enables offline tests.
+
+    Parameters
+    ----------
+    parcel_path : Path
+        Input parcel GeoPackage path.
+    parcel_layer : str
+        Name of the parcel feature layer in the GeoPackage.
+    workbook : Path
+        Open Excel workbook or workbook path, as accepted by the operation.
+    sssurgo_hsg_true : bool
+        Whether to generate soil hydrologic groups from SSURGO instead of
+        requiring existing parcel attributes.
+    nlcd_source : Callable[[tuple[float, float, float, float]], NLCDImage]
+        Callback accepting WGS84 bounds and returning a georeferenced NLCD
+        image.
+    verbose : bool
+        Whether to print progress details during input preparation.
+
+    Returns
+    -------
+    tuple of pathlib.Path
+        Prepared parcel and HUC forcing GeoPackage paths.
+    """
     if not parcel_path.is_file() or not workbook.is_file():
         raise FileNotFoundError(f"Parcel GeoPackage and workbook must exist: {parcel_path}, {workbook}")
     output = parcel_path.with_name(f"{parcel_path.stem}_plet.gpkg")
@@ -734,6 +972,7 @@ def prepare_plet_inputs(
 
 
 def main() -> None:
+    """Prepare parcel and HUC12 scientific inputs from an EPA PLET workbook."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("parcels", type=Path, help="Input parcel GeoPackage")
     parser.add_argument("parcel_layer", help="Parcel polygon layer name")

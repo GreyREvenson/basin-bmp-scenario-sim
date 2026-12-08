@@ -1,3 +1,5 @@
+"""Regression tests for plotting even more."""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -21,23 +23,68 @@ from basin_bmp_sim.analysis.reporting.annual_trajectory_figures import _build_li
 
 
 class DummyLogger:
+    """Test double implementing Dummy Logger."""
     def __init__(self) -> None:
+        """Initialize the test double and its stored inputs."""
         self.messages: list[tuple[str, str]] = []
 
     def log(self, *args, **kwargs):
+        """Accept a log message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         return None
 
     def verbose(self, message, *args, **kwargs):
+        """Accept a verbose-level message in the test logger.
+
+        Parameters
+        ----------
+        message : str
+            Diagnostic message or expected error text for the test case.
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         self.messages.append(("verbose", str(message)))
 
     def info(self, message, *args, **kwargs):
+        """Accept a info-level message in the test logger.
+
+        Parameters
+        ----------
+        message : str
+            Diagnostic message or expected error text for the test case.
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         self.messages.append(("info", str(message)))
 
     def warning(self, message, *args, **kwargs):
+        """Accept a warning-level message in the test logger.
+
+        Parameters
+        ----------
+        message : str
+            Diagnostic message or expected error text for the test case.
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         self.messages.append(("warning", str(message)))
 
 
 def test_build_line_segments_orders_scenarios_by_scenario_id() -> None:
+    """Verify build line segments orders scenarios by scenario id."""
     by_scenario = {
         5: [(1.0, 10.0)],
         2: [(2.0, 20.0)],
@@ -58,6 +105,7 @@ def test_build_line_segments_orders_scenarios_by_scenario_id() -> None:
 
 
 def test_build_line_segments_single_scenario_multiple_points_preserves_internal_order() -> None:
+    """Verify build line segments single scenario multiple points preserves internal order."""
     by_scenario = {
         3: [(4.0, 1.0), (2.0, 2.0), (8.0, 3.0)],
     }
@@ -78,6 +126,13 @@ def test_build_line_segments_single_scenario_multiple_points_preserves_internal_
 
 
 def test_make_summary_plots_warns_once_for_nonpositive_target_denominator_across_multiple_scenarios(tmp_path) -> None:
+    """Verify make summary plots warns once for nonpositive target denominator across multiple scenarios.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     logger = DummyLogger()
     cfg = {
         CFG_BMP_COST: "bmp_cost.csv",
@@ -110,6 +165,13 @@ def test_make_summary_plots_warns_once_for_nonpositive_target_denominator_across
 
 
 def test_make_summary_plots_warns_once_for_nonpositive_mean_denominator_across_multiple_scenarios(tmp_path) -> None:
+    """Verify make summary plots warns once for nonpositive mean denominator across multiple scenarios.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     logger = DummyLogger()
     cfg = {
         CFG_BMP_COST: "bmp_cost.csv",
@@ -142,6 +204,13 @@ def test_make_summary_plots_warns_once_for_nonpositive_mean_denominator_across_m
 
 
 def test_make_summary_plots_with_only_total_axis_does_not_emit_denominator_warnings(tmp_path) -> None:
+    """Verify make summary plots with only total axis does not emit denominator warnings.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     logger = DummyLogger()
     cfg = {CFG_BMP_COST: "bmp_cost.csv"}
     data = {

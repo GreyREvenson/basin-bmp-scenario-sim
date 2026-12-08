@@ -24,6 +24,21 @@ from basin_bmp_sim.outputs.streaming import load_streaming_summary
 
 
 def _strategy_sources(strategies, directory):
+    """Resolve distinct strategy result directories from an analysis configuration.
+
+    Parameters
+    ----------
+    strategies : list of dict
+        Named completed inventory/evaluation or streaming sources to compare.
+    directory : pathlib.Path
+        Analysis configuration directory used to resolve relative result paths.
+
+    Returns
+    -------
+    list of tuple
+        Ordered strategy name, inventory directory and evaluation/stream
+        directory triples; a missing component is None.
+    """
     sources, names = [], set()
     for spec in list_value(strategies, 'strategies', nonempty=True):
         fields(spec, {'name'}, {'inventory_dir', 'evaluation_dir', 'stream_dir'}, 'strategy')
@@ -43,7 +58,22 @@ def _strategy_sources(strategies, directory):
 
 
 def analyze_strategies(config_path, output_path):
-    """Analyze verified completed runs; comparisons are descriptive, never ID-paired."""
+    """Analyze verified completed runs; comparisons are descriptive, never ID-paired.
+
+    Parameters
+    ----------
+    config_path : str or pathlib.Path
+        Path to the workflow YAML configuration.
+    output_path : str or pathlib.Path
+        New JSON report destination, disjoint from configurations and completed
+        run inputs.
+
+    Returns
+    -------
+    pathlib.Path
+        Published descriptive comparison report after rechecking input artifact
+        identities.
+    """
     source = Path(config_path).resolve(strict=True)
     out = Path(output_path).resolve()
     raw, config_digest = read_bytes_with_sha256(source)
@@ -139,6 +169,19 @@ def analyze_strategies(config_path, output_path):
 
 
 def main(argv=None):
+    """Parse analysis CLI arguments and publish a completed comparison report.
+
+    Parameters
+    ----------
+    argv : sequence of str or None, optional
+        Command-line arguments; None uses the process command line.
+
+    Returns
+    -------
+    int
+        Zero on success; argument or validation failures terminate through
+        argparse.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('configuration')
     parser.add_argument('output', help='New JSON report file')

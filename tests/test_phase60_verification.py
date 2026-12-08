@@ -22,6 +22,25 @@ from basin_bmp_sim.verification.report_contract import (
 
 
 def _study(root, *, retention='detailed', fixture=False, options=None):
+    """Write the strategy, evaluation and study definitions for this test.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Path used for the root fixture or test output.
+    retention : str, optional
+        Retention supplied by the fixture or patched caller. Defaults to
+        ``'detailed'``.
+    fixture : bool, optional
+        Prepared fixture supplying the inputs for this case. Defaults to ``False``.
+    options : object, optional
+        Options supplied by the fixture or patched caller. Defaults to ``None``.
+
+    Returns
+    -------
+    pathlib.Path
+        Path to the prepared fixture or requested output.
+    """
     root.mkdir(parents=True, exist_ok=True)
     strategy = {'schema_version': 1, 'base_seed': 17, 'n_realizations': 3, 'max_placements': 2,
                 'practices': [{'cps': 340, 'weight': 1, 'design_family': 'infield',
@@ -51,6 +70,13 @@ def _study(root, *, retention='detailed', fixture=False, options=None):
 
 
 def _identity():
+    """Build consistent source-identity fields for release-evidence tests.
+
+    Returns
+    -------
+    dict
+        Mapping of the configured fields returned to the caller.
+    """
     return dict(configuration_sha256='a'*64, scientific_inputs_sha256='b'*64,
                 evaluation_contract_sha256=evaluation_contract_sha256(),
                 framework_source_sha256=framework_source_sha256(),
@@ -58,6 +84,13 @@ def _identity():
 
 
 def _acceptance():
+    """Build a complete evaluator acceptance report for release-gate tests.
+
+    Returns
+    -------
+    dict
+        Mapping of the configured fields returned to the caller.
+    """
     checks = dict.fromkeys(ACCEPTANCE_CHECKS, True)
     cases = [{'strategy': 'first', 'parameter_set_id': 1, 'inventory_ids': [1, 2], 'replicate_id': 1,
               'validated_evaluations': 5, 'checks': checks.copy(), 'closed_lifetimes': 3,
@@ -69,6 +102,18 @@ def _acceptance():
 
 
 def _portability(system):
+    """Build a completed platform-portability report for gate validation.
+
+    Parameters
+    ----------
+    system : object
+        System supplied by the fixture or patched caller.
+
+    Returns
+    -------
+    dict
+        Mapping of the configured fields returned to the caller.
+    """
     rows = [{'strategy': 'first', 'inventories': 3, 'evaluations': 3, 'summary_sha256': 'e'*64,
              'retained_inventories': {'count': 3, 'sha256': 'f'*64},
              'retained_evaluations': {'count': 3, 'sha256': '1'*64}}]
@@ -81,6 +126,22 @@ def _portability(system):
 
 
 def _write(root, name, data):
+    """Write the configuration or result artifact required by the test.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Path used for the root fixture or test output.
+    name : str
+        Name used to identify the fixture, table or output in this test.
+    data : object
+        Synthetic data consumed or modified by the test helper.
+
+    Returns
+    -------
+    pathlib.Path
+        Constructed or selected ``target`` fixture value.
+    """
     root.mkdir(parents=True, exist_ok=True)
     target = root / name
     target.write_text(json.dumps(data), encoding='utf-8')
@@ -88,6 +149,13 @@ def _write(root, name, data):
 
 
 def test_real_acceptance_checks_repeatability_and_optional_cleanup(tmp_path):
+    """Verify real acceptance checks repeatability and optional cleanup.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     marker = tmp_path / 'closed.jsonl'
     study = _study(tmp_path / 'inputs', fixture=True, options={'marker_file': str(marker)})
     result = acceptance.accept_study(study)
@@ -101,12 +169,26 @@ def test_real_acceptance_checks_repeatability_and_optional_cleanup(tmp_path):
 
 
 def test_acceptance_rejects_state_carried_between_inventory_calls(tmp_path):
+    """Verify acceptance rejects state carried between inventory calls.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     study = _study(tmp_path / 'inputs', fixture=True, options={'leak_state': True})
     with pytest.raises(ValueError, match='same_instance_repeat'):
         acceptance.accept_study(study)
 
 
 def test_failed_acceptance_keeps_previous_evidence(tmp_path):
+    """Verify failed acceptance keeps previous evidence.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     study = _study(tmp_path / 'inputs', fixture=True, options={'fail_close': True})
     target = tmp_path / 'acceptance.json'
     target.write_bytes(b'previous evidence')
@@ -117,6 +199,15 @@ def test_failed_acceptance_keeps_previous_evidence(tmp_path):
 
 
 def test_input_output_overlap_is_rejected_before_evaluator_runs(tmp_path, monkeypatch):
+    """Verify input output overlap is rejected before evaluator runs.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     study = _study(tmp_path / 'inputs')
     before = study.read_bytes()
     monkeypatch.setattr(acceptance, 'accept_study', lambda *a, **k: pytest.fail('must protect inputs before execution'))
@@ -126,6 +217,15 @@ def test_input_output_overlap_is_rejected_before_evaluator_runs(tmp_path, monkey
 
 
 def test_framework_source_target_is_rejected_before_evaluator_runs(tmp_path, monkeypatch):
+    """Verify framework source target is rejected before evaluator runs.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     study = _study(tmp_path / 'inputs')
     source = Path(acceptance.__file__).resolve()
     original = source.read_bytes()
@@ -136,6 +236,13 @@ def test_framework_source_target_is_rejected_before_evaluator_runs(tmp_path, mon
 
 
 def test_identity_is_path_independent_and_tracks_scientific_assets(tmp_path):
+    """Verify identity is path independent and tracks scientific assets.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     study = _study(tmp_path / 'first')
     asset = study.parent / 'assets'
     asset.mkdir()
@@ -158,6 +265,15 @@ def test_identity_is_path_independent_and_tracks_scientific_assets(tmp_path):
 
 @pytest.mark.parametrize('retention', ['summary', 'detailed'])
 def test_real_spawn_resume_and_reporting_evidence(tmp_path, retention):
+    """Verify real spawn resume and reporting evidence.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    retention : str
+        Retention selected by the parameterized test.
+    """
     pytest.importorskip('matplotlib')
     study = _study(tmp_path / 'inputs', retention=retention)
     report = portability.verify_portability(study, workers=2)
@@ -173,6 +289,13 @@ def test_real_spawn_resume_and_reporting_evidence(tmp_path, retention):
 
 
 def test_verification_requires_meaningful_parallel_workload(tmp_path):
+    """Verify verification requires meaningful parallel workload.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     study = _study(tmp_path / 'inputs')
     source = study.parent / 'strategy.yaml'
     config = yaml.safe_load(source.read_text())
@@ -183,6 +306,13 @@ def test_verification_requires_meaningful_parallel_workload(tmp_path):
 
 
 def test_single_inventory_batches_cannot_claim_multiple_worker_execution(tmp_path):
+    """Verify single inventory batches cannot claim multiple worker execution.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     study = _study(tmp_path / 'inputs')
     data = yaml.safe_load(study.read_text())
     data['streaming']['batch_size'] = 1
@@ -192,6 +322,15 @@ def test_single_inventory_batches_cannot_claim_multiple_worker_execution(tmp_pat
 
 
 def test_acceptance_rejects_inputs_changed_during_probe(tmp_path, monkeypatch):
+    """Verify acceptance rejects inputs changed during probe.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     study = _study(tmp_path / 'inputs')
     identity = source_identity(study)
     changed = dict(identity, scientific_inputs_sha256='0'*64)
@@ -204,6 +343,17 @@ def test_acceptance_rejects_inputs_changed_during_probe(tmp_path, monkeypatch):
 @pytest.mark.parametrize('kind', ['acceptance', 'portability'])
 @pytest.mark.parametrize('version', [1, 2, 3, 4, 5.0, True, None])
 def test_historical_or_noninteger_schema_cannot_be_relabelled(tmp_path, kind, version):
+    """Verify historical or noninteger schema cannot be relabelled.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    kind : str
+        Variant of the synthetic input or operation to exercise.
+    version : None or bool or float or int
+        Version selected by the parameterized test.
+    """
     report = _acceptance() if kind == 'acceptance' else _portability('Linux')
     report[f'{kind}_schema_version'] = version
     path = _write(tmp_path, 'old.json', report)
@@ -214,6 +364,13 @@ def test_historical_or_noninteger_schema_cannot_be_relabelled(tmp_path, kind, ve
 
 
 def test_new_schema_with_old_scope_is_rejected(tmp_path):
+    """Verify new schema with old scope is rejected.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     report = _acceptance()
     report['scope'] = 'project_annual_bmi_black_box_verification'
     with pytest.raises(ValueError, match='schema or scope'):
@@ -221,6 +378,13 @@ def test_new_schema_with_old_scope_is_rejected(tmp_path):
 
 
 def test_root_success_flags_cannot_hide_failed_individual_probe(tmp_path):
+    """Verify root success flags cannot hide failed individual probe.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     report = _acceptance()
     report['cases'][0]['checks']['same_instance_repeat'] = False
     report['result_sha256'] = content_digest(report['cases'])
@@ -229,6 +393,13 @@ def test_root_success_flags_cannot_hide_failed_individual_probe(tmp_path):
 
 
 def test_gate_rejects_stale_evaluator_entrypoint(tmp_path):
+    """Verify gate rejects stale evaluator entrypoint.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     report = _acceptance()
     report['evaluator_source_sha256'] = '0'*64
     with pytest.raises(ValueError, match='different evaluator entrypoint source'):
@@ -236,6 +407,13 @@ def test_gate_rejects_stale_evaluator_entrypoint(tmp_path):
 
 
 def test_gate_requires_two_platforms_and_matching_source_input_evidence(tmp_path):
+    """Verify gate requires two platforms and matching source input evidence.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     paths = {k: _write(tmp_path, f'{k}.json', v) for k,v in {
         'acceptance': _acceptance(), 'windows': _portability('Windows'), 'linux': _portability('Linux')}.items()}
     assert not release_gate.evaluate_release_gate(acceptance=paths['acceptance'], linux=paths['linux'])['ready']
@@ -251,6 +429,17 @@ def test_gate_requires_two_platforms_and_matching_source_input_evidence(tmp_path
                                         ('inventory_count', 1), ('result_sha256', '0'*64),
                                         ('operating_system', 'Linux')])
 def test_gate_rejects_incomplete_or_inconsistent_portability(tmp_path, field, value):
+    """Verify gate rejects incomplete or inconsistent portability.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    field : str
+        Input field whose value or validation is being exercised.
+    value : object
+        Candidate value supplied to the behavior under test.
+    """
     report = _portability('Windows')
     report[field] = value
     with pytest.raises(ValueError):
@@ -259,6 +448,15 @@ def test_gate_rejects_incomplete_or_inconsistent_portability(tmp_path, field, va
 
 @pytest.mark.parametrize('field', ['configuration_sha256', 'evaluation_contract_sha256', 'framework_source_sha256', 'evaluator_source_sha256'])
 def test_gate_rejects_invalid_identity(tmp_path, field):
+    """Verify gate rejects invalid identity.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    field : str
+        Input field whose value or validation is being exercised.
+    """
     report = _acceptance()
     report[field] = 'invalid'
     with pytest.raises(ValueError, match='valid source and configuration'):
@@ -266,6 +464,15 @@ def test_gate_rejects_invalid_identity(tmp_path, field):
 
 
 def test_stale_other_platform_report_cannot_replace_local_evidence(tmp_path, monkeypatch):
+    """Verify stale other platform report cannot replace local evidence.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     study = _study(tmp_path / 'inputs')
     directory = tmp_path / 'evidence'
     directory.mkdir()
@@ -284,6 +491,13 @@ def test_stale_other_platform_report_cannot_replace_local_evidence(tmp_path, mon
 
 
 def test_failed_gate_does_not_replace_prior_report(tmp_path):
+    """Verify failed gate does not replace prior report.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     broken = tmp_path / 'broken.json'
     broken.write_bytes(b'not json')
     target = tmp_path / 'review.json'
@@ -294,6 +508,13 @@ def test_failed_gate_does_not_replace_prior_report(tmp_path):
 
 
 def test_strict_gate_publishes_pending_status_and_exits_nonzero(tmp_path):
+    """Verify strict gate publishes pending status and exits nonzero.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     target = tmp_path / 'pending.json'
     with pytest.raises(SystemExit) as exc:
         release_gate.main(['--report', str(target), '--require-ready'])
@@ -302,6 +523,7 @@ def test_strict_gate_publishes_pending_status_and_exits_nonzero(tmp_path):
 
 
 def test_reference_audit_accepts_public_contract_and_rejects_native_internals():
+    """Verify reference audit accepts public contract and rejects native internals."""
     assert release_gate.audit_reference_evaluator()['passed']
     assert release_gate.audit_reference_evaluator('from basin_bmp_sim.contracts.evaluation import MetricSpec')['passed']
     with pytest.raises(ValueError, match='private framework'):
@@ -309,6 +531,13 @@ def test_reference_audit_accepts_public_contract_and_rejects_native_internals():
 
 
 def test_atomic_evidence_writer_rejects_nonfinite_without_touching_existing_file(tmp_path):
+    """Verify atomic evidence writer rejects nonfinite without touching existing file.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / 'report.json'
     path.write_bytes(b'valid previous evidence')
     with pytest.raises(ValueError):

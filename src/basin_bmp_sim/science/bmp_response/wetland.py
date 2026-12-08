@@ -34,24 +34,36 @@ def _simulate_wetland(
 
     Parameters
     ----------
-    self : Model
-        Active simulation model instance.
+    self : AnnualScientificContext or object
+        Scientific context supplying ordered pollutants/pathways, parcel areas
+        in hectares, configured load fractions, and the diagnostic logger;
+        mutable loads are supplied separately.
     parcel_idx : int
         Index of the parcel receiving the wetland BMP.
     eff_maps : sequence of dict[str, float]
         Effectiveness maps, one per pollutant, keyed by pathway name.
     load_rates : numpy.ndarray
-        Parcel-by-pollutant areal load-rate array updated in place.
+        Areal load-rate array shaped ``(n_parcels, n_pollutants)``, in
+        kg/ha/yr, updated in place.
     bmp_rec : dict[str, Any]
         Record for the current BMP placement, updated with wetland metadata.
     bmp_mass_rate_outputs : dict[str, numpy.ndarray]
-        Accumulators for treated and removed pollutant loads.
+        Per-pollutant vectors of treated and signed removed annual mass,
+        in kg/yr, updated in place.
     design : BMPDesign
         Wetland geometry and treated parcel fractions for this placement.
+    response_state : AnnualResponseState
+        Mutable response state for the current realization, including pathway
+        loads and AFO accounting.
+    targets_feedlot : bool
+        Whether treatment applies to the direct feedlot source rather than the
+        parcel background source.
 
     Returns
     -------
     None
+        Load arrays, pathway response state, and treatment/removal accumulators
+        are updated in place.
     """
     with log_scope(label="simulate_wetland", logger=self.logger):
         self.logger.verbose("calling simulate_wetland")

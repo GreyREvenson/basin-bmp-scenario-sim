@@ -18,6 +18,13 @@ from basin_bmp_sim.outputs.annual_ensemble import ensemble_worker_seeds
 
 def _synthetic_ensemble():
     # Flattened [pollutant, outlet] order; signed removal includes negative.
+    """Construct a small annual ensemble with known response and cost values.
+
+    Returns
+    -------
+    dict
+        Synthetic field values used by the regression.
+    """
     removed = [(12, -2, 0, 5), (8, 0, 0, -1), (0, 0, 0, 6), (-4, 0, 0, 12)]
     costs = [100, 60, 0, 200]
     index_manifest = {
@@ -49,6 +56,22 @@ def _synthetic_ensemble():
 
 
 def _analysis_config(tmp_path, targets=None, **kwargs):
+    """Build the analysis configuration for the synthetic ensemble.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    targets : object, optional
+        Targets supplied by the fixture or patched caller. Defaults to ``None``.
+    **kwargs : dict
+        Keyword options used to configure the synthetic input or patched call.
+
+    Returns
+    -------
+    object
+        Constructed or selected ``path`` fixture value.
+    """
     if targets is None:
         targets = [
             {"name": "N reduction", "pollutant": "N", "outlet_oid": "a",
@@ -62,6 +85,13 @@ def _analysis_config(tmp_path, targets=None, **kwargs):
 
 
 def test_target_probability_budget_joint_and_cost_effectiveness(tmp_path):
+    """Verify target probability budget joint and cost effectiveness.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     config = DecisionSupportConfig.read(_analysis_config(tmp_path, budget_usd=100))
     report = analyze_ensemble(_synthetic_ensemble(), config, source_sha256="abc")
     assert report["source_ensemble_sha256"] == "abc"
@@ -89,6 +119,13 @@ def test_target_probability_budget_joint_and_cost_effectiveness(tmp_path):
 
 
 def test_zero_or_negative_removals_have_undefined_ratio_but_count_as_failures(tmp_path):
+    """Verify zero or negative removals have undefined ratio but count as failures.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     config = DecisionSupportConfig.read(_analysis_config(tmp_path, targets=[{
         "name": "No reduction", "pollutant": "N", "outlet_oid": "b",
         "minimum_removed_mass_kg": 0,
@@ -103,6 +140,13 @@ def test_zero_or_negative_removals_have_undefined_ratio_but_count_as_failures(tm
 
 
 def test_zero_scenarios_within_budget_has_null_conditional_probability(tmp_path):
+    """Verify zero scenarios within budget has null conditional probability.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     ensemble = _synthetic_ensemble()
     for record, summary in zip(ensemble["scenarios"], ensemble["scenario_summaries"]):
         summary["total_cost_usd"] = 1
@@ -129,6 +173,17 @@ def test_zero_scenarios_within_budget_has_null_conditional_probability(tmp_path)
     ]}, "must be >="),
 ])
 def test_invalid_analysis_configuration_rejected(tmp_path, change, match):
+    """Verify invalid analysis configuration rejected.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    change : dict
+        Input change or paired environmental change exercised by the test.
+    match : str
+        Pattern expected in the reported error or diagnostic text.
+    """
     filename = _analysis_config(tmp_path)
     raw = json.loads(filename.read_text())
     raw.update(change)
@@ -149,6 +204,17 @@ def test_invalid_analysis_configuration_rejected(tmp_path, change, match):
     (lambda e: e.pop("scenarios"), "Incomplete ensemble original"),
 ])
 def test_invalid_ensemble_rejected(tmp_path, mutation, match):
+    """Verify invalid ensemble rejected.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    mutation : object
+        Mutation applied to the otherwise valid test input.
+    match : str
+        Pattern expected in the reported error or diagnostic text.
+    """
     ensemble = _synthetic_ensemble()
     mutation(ensemble)
     cfg = DecisionSupportConfig.read(_analysis_config(tmp_path))
@@ -157,6 +223,13 @@ def test_invalid_ensemble_rejected(tmp_path, mutation, match):
 
 
 def test_unknown_target_prevents_report_overwrite_and_preserves_ensemble(tmp_path):
+    """Verify unknown target prevents report overwrite and preserves ensemble.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     ensemble_file = tmp_path / "ensemble.json"
     ensemble_file.write_text(json.dumps(_synthetic_ensemble()))
     original = ensemble_file.read_bytes()
@@ -175,6 +248,13 @@ def test_unknown_target_prevents_report_overwrite_and_preserves_ensemble(tmp_pat
 
 
 def test_analysis_is_repeatable_and_source_hash_is_exact(tmp_path):
+    """Verify analysis is repeatable and source hash is exact.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     source = tmp_path / "ensemble.json"
     source.write_text(json.dumps(_synthetic_ensemble(), indent=2))
     cfg = _analysis_config(tmp_path, budget_usd=100)
@@ -198,6 +278,19 @@ def test_analysis_is_repeatable_and_source_hash_is_exact(tmp_path):
 ])
 def test_historical_annual_results_remain_readable_without_execution(tmp_path, fixture, backend, count):
     # Captured from the pre-retirement producer, not recreated by current code.
+    """Verify historical annual results remain readable without execution.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    fixture : str
+        Prepared fixture supplying the inputs for this case.
+    backend : str
+        Backend selected by the parameterized test.
+    count : int
+        Number of records, placements or observations requested.
+    """
     frozen = Path(__file__).parent / "golden" / fixture
     source = tmp_path / "saved_ensemble.json"
     original = frozen.read_bytes()

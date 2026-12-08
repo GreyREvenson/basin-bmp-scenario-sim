@@ -91,6 +91,31 @@ def load_plet_rusle_tables(
 
     A native placement run supplies its eligible parcels for classification
     checks. Hydrology and scientific coverage use the full modeled domain.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    parcel_ids : Sequence[int]
+        Parcel identifiers in the order used by the corresponding arrays.
+    pollutants : List[str]
+        Canonical pollutant names, in the order used by load arrays.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+    selection : pandas.DataFrame or None, optional
+        Eligible parcel-selection rows used for placement classification
+        checks; scientific coverage still uses every ``parcel_id``.
+    input_tables : Optional[Mapping[str, pd.DataFrame]]
+        Already resolved input tables keyed by logical table name; absent
+        tables may be read from configured sources.
+
+    Returns
+    -------
+    tuple of dict and pandas.DataFrame
+        Prepared PLET/RUSLE parameter and surface/subsurface concentration
+        tables, followed by the resolved hydrology lookup table.
     """
     input_kwargs = {"input_tables": input_tables} if input_tables is not None else {}
     package_parameters = _assemble_parcel_parameter_source(cfg, logger, **input_kwargs)
@@ -167,7 +192,26 @@ def _assemble_parcel_parameter_source(
     logger: Any,
     *, input_tables: Optional[Mapping[str, pd.DataFrame]] = None,
 ) -> Optional[pd.DataFrame]:
-    """Assemble dedicated ``input_*`` parameter tables into the runtime long form."""
+    """Assemble dedicated ``input_*`` parameter tables into the runtime long form.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+    input_tables : Optional[Mapping[str, pd.DataFrame]]
+        Already resolved input tables keyed by logical table name; absent
+        tables may be read from configured sources.
+
+    Returns
+    -------
+    pandas.DataFrame or None
+        Long-form parcel parameter rows assembled from dedicated variable
+        tables; ``None`` when no applicable parameter tables are present.
+    """
     frames: List[pd.DataFrame] = []
     for parameter, table_name in PARCEL_PARAMETER_INPUT_TABLES.items():
         table = _read_model_input_table(
@@ -188,7 +232,26 @@ def _assemble_plet_hydrology_source(
     logger: Any,
     *, input_tables: Optional[Mapping[str, pd.DataFrame]] = None,
 ) -> pd.DataFrame:
-    """Assemble CN and infiltration tables into the existing hydrology long form."""
+    """Assemble CN and infiltration tables into the existing hydrology long form.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+    input_tables : Optional[Mapping[str, pd.DataFrame]]
+        Already resolved input tables keyed by logical table name; absent
+        tables may be read from configured sources.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Long-form curve-number and infiltration-fraction rows, retaining their
+        parcel/classification keys and distribution statistics.
+    """
     specs = (
         ("cn", GPKG_INPUT_CURVE_NUMBER),
         ("infiltration_fraction", GPKG_INPUT_INFILTRATION_FRACTION),
@@ -209,7 +272,26 @@ def _assemble_plet_concentration_source(
     logger: Any,
     *, input_tables: Optional[Mapping[str, pd.DataFrame]] = None,
 ) -> pd.DataFrame:
-    """Assemble dedicated surface/subsurface concentration variable tables."""
+    """Assemble dedicated surface/subsurface concentration variable tables.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+    input_tables : Optional[Mapping[str, pd.DataFrame]]
+        Already resolved input tables keyed by logical table name; absent
+        tables may be read from configured sources.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Unified surface/subsurface concentration rows with pollutant, pathway,
+        parcel keys, and mg/L-valued statistics.
+    """
     frames: List[pd.DataFrame] = []
     for pathway, table_name in (
         ("surface", GPKG_INPUT_SURFACE_CONCENTRATION),
@@ -236,8 +318,9 @@ def _append_parameter_defaults(
 
     Parameters
     ----------
-    table : pd.DataFrame
-        Input table containing model data.
+    table : pandas.DataFrame
+        Long-form PLET parameter statistics whose missing package-level
+        parameter defaults are to be appended.
     pollutants : Sequence[str]
         Pollutant names in model order.
 
@@ -273,7 +356,22 @@ def _append_parameter_defaults(
 def _effective_plet_classification_pairs(
     table: pd.DataFrame, parcel_ids: Sequence[str]
 ) -> List[Tuple[str, str]]:
-    """Return normalized land-cover/HSG pairs actually used by modeled parcels."""
+    """Return normalized land-cover/HSG pairs actually used by modeled parcels.
+
+    Parameters
+    ----------
+    table : pandas.DataFrame
+        Normalized long-form PLET parameter rows containing fixed
+        ``land_cover`` and ``hsg`` classifications and optional null-PID
+        defaults.
+    parcel_ids : Sequence[str]
+        Parcel identifiers in the order used by the corresponding arrays.
+
+    Returns
+    -------
+    List[Tuple[str, str]]
+        Normalized land-cover/HSG pairs actually used by modeled parcels.
+    """
 
     pairs: set[Tuple[str, str]] = set()
     for pid in map(str, parcel_ids):
@@ -356,7 +454,28 @@ def _load_parameter_stats_table(
     logger: Any,
     parcel_ids: Optional[Sequence[str]] = None,
 ) -> Optional[pd.DataFrame]:
-    """Load a parcel parameter statistics table from a frame or CSV path(s)."""
+    """Load a parcel parameter statistics table from a frame or CSV path(s).
+
+    Parameters
+    ----------
+    source : pandas.DataFrame, path-like, sequence of path-like, or None
+        Input rows or CSV path(s), with logical identifiers and
+        fixed/distribution columns. An absent source is accepted only by
+        optional loaders.
+    label : str
+        Input/table label included in validation errors and diagnostics.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+    parcel_ids : Optional[Sequence[str]]
+        Parcel identifiers in the order used by the corresponding arrays.
+
+    Returns
+    -------
+    pandas.DataFrame or None
+        Normalized long-form parameter statistics with validated explicit
+        parcel references; ``None`` for an absent optional source.
+    """
     if source is None:
         return None
     df = _load_table_source(source, [COL_PID, "parameter"], label, logger)
@@ -376,7 +495,26 @@ def _load_plet_parameter_table(
     parcel_ids: Sequence[str],
     logger: Any,
 ) -> Optional[pd.DataFrame]:
-    """Load PLET numeric parameters and fixed land-cover/HSG classifications."""
+    """Load PLET numeric parameters and fixed land-cover/HSG classifications.
+
+    Parameters
+    ----------
+    source : pandas.DataFrame, path-like, sequence of path-like, or None
+        Input rows or CSV path(s), with logical identifiers and
+        fixed/distribution columns. An absent source is accepted only by
+        optional loaders.
+    parcel_ids : Sequence[str]
+        Parcel identifiers in the order used by the corresponding arrays.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+
+    Returns
+    -------
+    pandas.DataFrame or None
+        Normalized numeric parameter rows and fixed land-cover/HSG
+        classifications, with the required classification coverage checked.
+    """
     if source is None:
         return None
     from basin_bmp_sim.science.formulations.plet_rusle.parameters import PLET_CLASSIFICATION_PARAMETERS
@@ -428,6 +566,12 @@ def _load_plet_hydrology_lookup(
         Path to the required PLET hydrology lookup CSV file.
     logger : Any
         Logger used for diagnostic and progress messages.
+    required_pairs : Optional[Sequence[Tuple[str, str]]]
+        Identifier combinations that must have complete lookup or input
+        coverage.
+    required_parcel_pairs : mapping of int to tuple of str and str, optional
+        Effective land-cover/HSG pair for each modeled parcel when the
+        hydrology lookup is parcel-scoped.
 
     Returns
     -------
@@ -553,7 +697,28 @@ def _load_pollutant_concentrations(
     logger: Any,
     parcel_ids: Optional[Sequence[str]] = None,
 ) -> Optional[pd.DataFrame]:
-    """Load the unified surface/subsurface concentration table."""
+    """Load the unified surface/subsurface concentration table.
+
+    Parameters
+    ----------
+    source : pandas.DataFrame, path-like, sequence of path-like, or None
+        Input rows or CSV path(s), with logical identifiers and
+        fixed/distribution columns. An absent source is accepted only by
+        optional loaders.
+    pollutants : List[str]
+        Canonical pollutant names, in the order used by load arrays.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+    parcel_ids : Optional[Sequence[str]]
+        Parcel identifiers in the order used by the corresponding arrays.
+
+    Returns
+    -------
+    pandas.DataFrame or None
+        Validated unified surface/subsurface concentration rows in mg/L,
+        restricted to configured pollutants; ``None`` for an absent source.
+    """
     if source is None:
         return None
     df = _load_table_source(
@@ -595,6 +760,19 @@ def _split_plet_concentrations(
     concentrations separately in its in-memory state.  Keeping that internal
     representation avoids changing scenario-state and output behavior while
     allowing users to maintain only one concentration input file.
+
+    Parameters
+    ----------
+    table : pandas.DataFrame or None
+        Unified concentration rows with a ``pathway`` column distinguishing
+        surface and subsurface values.
+
+    Returns
+    -------
+    tuple of pandas.DataFrame or None
+        Independent surface and subsurface tables with reset indices and
+        unchanged columns. An absent source gives two ``None`` values; an
+        absent pathway gives an empty frame.
     """
     if table is None:
         return None, None
@@ -609,7 +787,27 @@ def _load_parcel_huc12(
     source_parcel_ids: Sequence[int],
     logger: Any,
 ) -> pd.DataFrame:
-    """Load the dominant-HUC12 assignment for each modeled parcel."""
+    """Load the dominant-HUC12 assignment for each modeled parcel.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    parcel_ids : Sequence[int]
+        Parcel identifiers in the order used by the corresponding arrays.
+    source_parcel_ids : Sequence[int]
+        Complete source parcel identifiers before domain clipping.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Validated modeled parcel-to-HUC12 assignments, using canonical integer
+        PIDs and 12-character HUC12 codes.
+    """
     table = _read_gpkg_input_table(
         ci_get(cfg, CFG_PARCELS),
         GPKG_PARCEL_HUC12_TABLE,
@@ -659,6 +857,21 @@ def _load_plet_huc12_layer(cfg: Dict[str, Any], logger: Any) -> pd.DataFrame:
     HUC12 geometry is structural/provenance information only. PLET model
     variables are stored in separate ``input_*`` attribute tables in the same
     GeoPackage so they can use the standard fixed-value/distribution schema.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+
+    Returns
+    -------
+    pandas.DataFrame
+        HUC12 identifiers and nongeometry metadata from the configured spatial
+        HUC12 layer.
     """
     package = ci_get(cfg, CFG_HUC_PARAMETERS)
     if package is None:
@@ -713,6 +926,24 @@ def _assemble_huc12_plet_parameter_source(
 
     Every numeric HUC12-scale PLET variable uses the same distribution schema
     as parcel inputs. One row describes one HUC12/parameter combination.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    huc12_layer : pandas.DataFrame
+        HUC12 identifiers and classification metadata already read from the
+        configured spatial layer.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+
+    Returns
+    -------
+    pandas.DataFrame or None
+        Long-form HUC12 parameter rows assembled from dedicated variable tables
+        and classification metadata; ``None`` when no HUC source is configured.
     """
     package = ci_get(cfg, CFG_HUC_PARAMETERS)
     if package is None:
@@ -779,6 +1010,24 @@ def _merge_huc12_plet_parameters(
     parcels assigned to that HUC12. Unless the user supplies ``sample_group``,
     an automatic HUC12/parameter sample group is assigned so one value is drawn
     per HUC12 per scenario and shared by all parcels in that HUC12.
+
+    Parameters
+    ----------
+    parcel_source : pandas.DataFrame or None
+        Parcel-specific and null-PID default long-form PLET parameter rows.
+    parcel_huc12 : pd.DataFrame
+        Parcel-to-HUC12 assignment rows.
+    huc_source : pandas.DataFrame
+        Long-form HUC12 parameter rows to expand to their assigned modeled
+        parcels.
+    parcel_ids : Sequence[int]
+        Parcel identifiers in the order used by the corresponding arrays.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Parcel-level parameter rows after applying explicit parcel rows over
+        HUC12 rows and package-wide defaults.
     """
 
     out = parcel_source.copy()
@@ -851,7 +1100,32 @@ def _merge_huc12_plet_concentrations(
     parcel_ids: Sequence[int],
     logger: Any,
 ) -> pd.DataFrame:
-    """Apply HUC12/land-cover concentrations beneath parcel-specific rows."""
+    """Apply HUC12/land-cover concentrations beneath parcel-specific rows.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    parcel_source : pandas.DataFrame or None
+        Explicit parcel concentration rows, in mg/L, which take precedence over
+        HUC12/land-cover defaults.
+    parcel_huc12 : pd.DataFrame
+        Parcel-to-HUC12 assignment rows.
+    plet_inputs : pd.DataFrame
+        Prepared PLET parameter and classification rows keyed by parcel.
+    parcel_ids : Sequence[int]
+        Parcel identifiers in the order used by the corresponding arrays.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Parcel/pollutant/pathway concentration rows with explicit parcel values
+        taking precedence over HUC12/land-cover defaults.
+    """
 
     package = ci_get(cfg, CFG_HUC_PARAMETERS)
     if package is None:

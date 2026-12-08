@@ -18,6 +18,25 @@ from basin_bmp_sim.analysis.annual.realization_trace import write_realization_tr
 
 
 def _ensemble(monkeypatch, tmp_path, *, n=4, case="mixed_budget"):
+    """Write a selected frozen annual ensemble for trace analysis.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    n : int, optional
+        N supplied by the fixture or patched caller. Defaults to ``4``.
+    case : str, optional
+        Parametrized combination of inputs and expectations. Defaults to
+        ``'mixed_budget'``.
+
+    Returns
+    -------
+    tuple
+        Fixture values in the order ``None``, ``source``.
+    """
     frozen = Path(__file__).parent / "golden" / f"annual_result_v2_native_{case}.json"
     data = json.loads(frozen.read_bytes())
     if n != data["n_scenarios"]:
@@ -30,6 +49,15 @@ def _ensemble(monkeypatch, tmp_path, *, n=4, case="mixed_budget"):
 
 
 def test_trace_contains_actual_realized_bmp_values_and_is_deterministic(monkeypatch, tmp_path):
+    """Verify trace contains actual realized BMP values and is deterministic.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     _, source = _ensemble(monkeypatch, tmp_path)
     original = source.read_bytes()
     a, b = tmp_path / "trace_a.json", tmp_path / "trace_b.json"
@@ -57,6 +85,15 @@ def test_trace_contains_actual_realized_bmp_values_and_is_deterministic(monkeypa
 
 
 def test_phase17_accepts_automatic_trace(monkeypatch, tmp_path):
+    """Verify phase17 accepts automatic trace.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     _, source = _ensemble(monkeypatch, tmp_path, n=4)
     trace = tmp_path / "trace.json"
     write_realization_trace(source, trace)
@@ -79,6 +116,15 @@ def test_phase17_accepts_automatic_trace(monkeypatch, tmp_path):
 
 
 def test_external_requires_explicit_independent_draw_assertion(monkeypatch, tmp_path):
+    """Verify external requires explicit independent draw assertion.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     _, source = _ensemble(monkeypatch, tmp_path, n=2)
     synthetic = json.loads(source.read_text())
     synthetic["backend"] = "external"
@@ -93,6 +139,15 @@ def test_external_requires_explicit_independent_draw_assertion(monkeypatch, tmp_
 
 
 def test_invalid_and_tampered_inputs_never_replace_existing_trace(monkeypatch, tmp_path):
+    """Verify invalid and tampered inputs never replace existing trace.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     _, source = _ensemble(monkeypatch, tmp_path, n=2)
     prior = tmp_path / "existing_trace.json"
     prior.write_bytes(b"prior valid trace")
@@ -115,6 +170,15 @@ def test_invalid_and_tampered_inputs_never_replace_existing_trace(monkeypatch, t
 
 
 def test_offline_trace_cli_preserves_historical_ensemble(monkeypatch, tmp_path):
+    """Verify offline trace CLI preserves historical ensemble.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     _, source = _ensemble(monkeypatch, tmp_path, n=3)
     original = source.read_bytes()
     trace, ledger = tmp_path / "trace.json", tmp_path / "ledger.json"

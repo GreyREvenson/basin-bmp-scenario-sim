@@ -12,6 +12,13 @@ def replace_with_windows_retry(source: str | Path, destination: str | Path) -> N
 
     Do not unlink the destination on failure. A persistent permission error
     remains an error, and the caller retains responsibility for temp cleanup.
+
+    Parameters
+    ----------
+    source : str or pathlib.Path
+        Completed temporary file moved atomically into the destination path.
+    destination : str | Path
+        Destination path at which the completed artifact is published.
     """
     for attempt in range(7):
         try:

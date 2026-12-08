@@ -16,6 +16,22 @@ LOGGER = logging.getLogger(__name__)
 
 
 def _inventory(shared, host='P1', *, count=1):
+    """Generate the fixed physical inventory used by the scientific test.
+
+    Parameters
+    ----------
+    shared : object
+        Prepared annual inputs shared by the test realizations.
+    host : str, optional
+        Host supplied by the fixture or patched caller. Defaults to ``'P1'``.
+    count : int, optional
+        Number of records, placements or observations requested. Defaults to ``1``.
+
+    Returns
+    -------
+    object
+        Response supplied by the fixture for this regression.
+    """
     return BMPStrategy({
         'schema_version': 1, 'base_seed': 42, 'n_realizations': 1,
         'max_placements': count, 'deterministic_design': True,
@@ -28,6 +44,18 @@ def _inventory(shared, host='P1', *, count=1):
 
 
 def _payload(mode):
+    """Prepare annual inputs for the selected AFO loading method.
+
+    Parameters
+    ----------
+    mode : str
+        Scientific or execution mode selected for this test case.
+
+    Returns
+    -------
+    object
+        Constructed or selected ``shared`` fixture value.
+    """
     shared = _single_mass_afo_payload(statistical=mode == 'statistical')
     if mode == 'concentration':
         afo = shared['afo_inputs']
@@ -44,6 +72,19 @@ def _payload(mode):
 @pytest.mark.parametrize('mode', ['concentration', 'plet_rusle', 'statistical'])
 @pytest.mark.parametrize('feedlot', [True, False])
 def test_fixed_afo_matches_coupled_delivered_reductions(mode, feedlot, tmp_path, monkeypatch):
+    """Verify fixed AFO matches coupled delivered reductions.
+
+    Parameters
+    ----------
+    mode : str
+        Scientific or execution mode selected for this test case.
+    feedlot : bool
+        Feedlot selected by the parameterized test.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     shared = _payload(mode)
     # Scientific equivalence requires identical realized scientific parameters,
     # not identical draws from intentionally different RNG policies.
@@ -85,6 +126,13 @@ def test_fixed_afo_matches_coupled_delivered_reductions(mode, feedlot, tmp_path,
 
 
 def _separate_receiver(shared):
+    """Move manure receiving fields to a separate parcel and outlet.
+
+    Parameters
+    ----------
+    shared : object
+        Prepared annual inputs shared by the test realizations.
+    """
     afo = shared['afo_inputs']
     afo['fields'] = [{'afo_id': 'demo', 'pid': 'P2'}]
     afo['geometry']['P2'] = box(100, 0, 200, 100)
@@ -101,6 +149,13 @@ def _separate_receiver(shared):
 
 
 def test_feedlot_recovery_is_signed_at_receiving_outlet(tmp_path):
+    """Verify feedlot recovery is signed at receiving outlet.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     shared = _payload('statistical')
     _separate_receiver(shared)
     cfg = _config(tmp_path)
@@ -126,6 +181,15 @@ def test_feedlot_recovery_is_signed_at_receiving_outlet(tmp_path):
 
 @pytest.mark.parametrize('codes', [None, [], [590], [340, 340], [True], '340'])
 def test_feedlot_declaration_required(codes, tmp_path):
+    """Verify feedlot declaration required.
+
+    Parameters
+    ----------
+    codes : None or list or str
+        Conservation practice codes included in the fixture.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     shared = _payload('statistical')
     with pytest.raises(ValueError, match='feedlot_practice_codes'):
         evaluate_annual_inventory(_config(tmp_path), science_inputs(shared), _inventory(shared),
@@ -133,6 +197,13 @@ def test_feedlot_declaration_required(codes, tmp_path):
 
 
 def test_feedlot_cannot_be_placed_on_receiving_field(tmp_path):
+    """Verify feedlot cannot be placed on receiving field.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     shared = _payload('statistical')
     _separate_receiver(shared)
     with pytest.raises(ValueError, match='requires an AFO host'):
@@ -141,6 +212,15 @@ def test_feedlot_cannot_be_placed_on_receiving_field(tmp_path):
 
 
 def test_afo_sqlite_inputs_closed_and_read_only(tmp_path, monkeypatch):
+    """Verify AFO SQLite inputs closed and read only.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     import sqlite3
     from test_afo_mass import _mass_package, _load
     from basin_bmp_sim.config.annual import afo
@@ -153,6 +233,20 @@ def test_afo_sqlite_inputs_closed_and_read_only(tmp_path, monkeypatch):
     connections = []
 
     def tracked(*args, **kwargs):
+        """Capture a read-only SQLite connection and verify its URI mode.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+
+        Returns
+        -------
+        object
+            Constructed or selected ``conn`` fixture value.
+        """
         conn = connect(*args, **kwargs)
         connections.append(conn)
         assert kwargs.get('uri') and args[0].endswith('?mode=ro')

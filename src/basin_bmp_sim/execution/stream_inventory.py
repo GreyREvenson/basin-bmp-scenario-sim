@@ -33,6 +33,18 @@ from basin_bmp_sim.outputs.stream_store import open_stream_store
 
 
 def _read_yaml(path):
+    """Decode one YAML snapshot and retain the identity of the exact source bytes.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem path of the artifact being read or written.
+
+    Returns
+    -------
+    tuple of object and str
+        Decoded YAML value and SHA-256 digest of its original bytes.
+    """
     raw = path.read_bytes()
     return decode_yaml(raw), sha256(raw).hexdigest()
 
@@ -46,6 +58,49 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
     A SQLite transaction commits one verified batch's accumulator and optional
     records together. On resume the uncommitted batch is recomputed. All models
     must reset state per call and depend only on declared inputs and supplied RNG.
+
+    Parameters
+    ----------
+    strategy_path : str or pathlib.Path
+        Path to the physical inventory strategy YAML.
+    evaluation_path : str or pathlib.Path
+        Path to the scientific evaluation YAML.
+    output_dir : str or pathlib.Path
+        Destination directory for workflow outputs.
+    retention : {'summary', 'compact', 'detailed'}, optional
+        Record retention policy; all modes retain online summaries, compact
+        keeps selected metric values, and detailed keeps complete inventories
+        and evaluations.
+    workers : int
+        Positive number of evaluator processes; one runs serially in the parent.
+    batch_size : int, optional
+        Positive number of inventories per atomic checkpoint transaction.
+    resume : bool, optional
+        Whether to reopen and verify an existing checkpoint instead of reserving
+        a fresh run.
+    budget_usd : float or None, optional
+        Nonnegative USD threshold for descriptive budget attainment, or None to
+        omit that summary.
+    detail_ids : iterable of int, optional
+        Selected inventory IDs whose complete physical and evaluation records
+        are retained even in lighter modes.
+    spatial : bool, optional
+        Whether to accumulate parcel and practice spatial summaries.
+    quantile_sample_size : int, optional
+        Nonnegative bounded reservoir size for pooled metric quantiles; zero
+        disables reservoir summaries.
+    retain_metrics : iterable of str or None, optional
+        Metric names retained in compact records; None retains all declared
+        metrics.
+    cost_effectiveness : dict or None, optional
+        Paired-change objective specifying metric, location and beneficial
+        direction for descriptive cost-per-benefit summaries.
+
+    Returns
+    -------
+    pathlib.Path
+        Completed streaming manifest; verified completed resumes return the
+        existing manifest without reevaluation.
     """
     workers = integer(workers, 'workers', 1)
     batch_size = integer(batch_size, 'batch_size', 1)
@@ -75,6 +130,14 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
                                  *(p for x in [*assets.values(), *landscape_sources] for p in sqlite_companions(x))])
 
     def snapshot():
+        """Fingerprint current declared configurations, landscape, scientific assets and software.
+
+        Returns
+        -------
+        dict
+            Exact source identity after verifying that resolved input references
+            have not changed.
+        """
         if (evaluation_input_paths(config, evaluation.parent) != assets
                 or strategy_sources(raw_strategy, source.parent) != landscape_sources):
             raise ValueError('Input references changed during execution')
@@ -120,9 +183,30 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
                                        for o in range(1, experiment.parameter_sets+1)} if experiment else {}}
 
     def inputs_unchanged():
+        """Compare live input provenance with the captured run identity.
+
+        Returns
+        -------
+        bool
+            True when all current inputs and software match the initial snapshot.
+        """
         return snapshot() == provenance
 
     def make_summary(state):
+        """Build final ensemble and optional attribution summaries from committed state.
+
+        Parameters
+        ----------
+        state : dict
+            Mutable online accumulator containing completed inventory and scientific
+            evaluation statistics.
+
+        Returns
+        -------
+        dict
+            Serializable descriptive results derived entirely from the completed
+            online accumulator.
+        """
         summary = streaming_summary.report(
             state, resolved, metrics, targets, budget, spatial, experiment, effectiveness,
         )
@@ -160,6 +244,19 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
 
 
 def main(argv=None):
+    """Run or resume a streaming inventory experiment from command-line arguments.
+
+    Parameters
+    ----------
+    argv : sequence of str or None, optional
+        Command-line arguments; None uses the process command line.
+
+    Returns
+    -------
+    int
+        Zero on success; configuration, input and checkpoint errors terminate
+        through argparse.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('strategy')
     parser.add_argument('evaluation')

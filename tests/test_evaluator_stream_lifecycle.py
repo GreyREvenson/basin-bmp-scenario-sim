@@ -23,6 +23,23 @@ from test_inventory_evaluation import strategy
 
 
 def _inputs(tmp_path, *, experiment=False, **parameters):
+    """Write the strategy and evaluation inputs used by the lifecycle tests.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    experiment : bool, optional
+        Experiment supplied by the fixture or patched caller. Defaults to ``False``.
+    **parameters : dict
+        Keyword options used to configure the synthetic input or patched call.
+
+    Returns
+    -------
+    tuple
+        Fixture values in the order ``strategy_path``, ``evaluation_path``,
+        ``markers``.
+    """
     strategy_config = strategy()
     strategy_config['n_realizations'] = 5
     strategy_path = tmp_path / 'strategy.yaml'
@@ -47,11 +64,30 @@ def _inputs(tmp_path, *, experiment=False, **parameters):
 
 
 def _resource_records(markers):
+    """Read resource lifecycle events from the worker marker files.
+
+    Parameters
+    ----------
+    markers : pathlib.Path
+        Path used for the markers fixture or test output.
+
+    Returns
+    -------
+    list
+        Response supplied by the fixture for this regression.
+    """
     return [[json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()]
             for path in sorted(markers.glob('*.jsonl'))]
 
 
 def _assert_closed(records):
+    """Assert that every opened evaluator resource was closed.
+
+    Parameters
+    ----------
+    records : object
+        Recorded rows or lifecycle events inspected by the helper.
+    """
     assert records
     for events in records:
         assert events[0]['event'] == 'open'
@@ -62,7 +98,15 @@ def _assert_closed(records):
 
 @pytest.mark.parametrize('operation', ['request', 'shutdown'])
 def test_failed_session_send_releases_serialization_buffer(monkeypatch, operation):
-    """A failed pipe write must not leave exported BytesIO buffers in its traceback."""
+    """A failed pipe write must not leave exported BytesIO buffers in its traceback.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    operation : str
+        Operation selected by the parameterized test.
+    """
     gc.collect()
     unraisable = []
     monkeypatch.setattr(sys, 'unraisablehook', lambda info: unraisable.append(
@@ -70,6 +114,7 @@ def test_failed_session_send_releases_serialization_buffer(monkeypatch, operatio
     ))
 
     def fail_send():
+        """Inject the failure required by the surrounding regression case."""
         connection, peer = multiprocessing.Pipe()
         peer.close()
         with closing(connection):
@@ -93,6 +138,15 @@ def test_failed_session_send_releases_serialization_buffer(monkeypatch, operatio
 
 @pytest.mark.parametrize('workers', [1, 2])
 def test_stream_prepares_once_per_parameter_set_and_session_then_closes(tmp_path, workers):
+    """Verify stream prepares once per parameter set and session then closes.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    workers : int
+        Number of worker processes requested by the test.
+    """
     source, evaluation, markers = _inputs(tmp_path, experiment=True)
     output = tmp_path / 'output'
     stream_ensemble(source, evaluation, output, workers=workers, batch_size=2, retention='detailed')
@@ -108,6 +162,15 @@ def test_stream_prepares_once_per_parameter_set_and_session_then_closes(tmp_path
 
 @pytest.mark.parametrize('workers', [1, 2])
 def test_failed_batch_closes_every_session_without_publishing_partial_results(tmp_path, workers):
+    """Verify failed batch closes every session without publishing partial results.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    workers : int
+        Number of worker processes requested by the test.
+    """
     source, evaluation, markers = _inputs(tmp_path, fail_at=3)
     output = tmp_path / 'output'
     with pytest.raises(RuntimeError, match='fixture evaluation failed'):
@@ -121,6 +184,15 @@ def test_failed_batch_closes_every_session_without_publishing_partial_results(tm
 
 @pytest.mark.parametrize('workers', [1, 2])
 def test_partial_parameter_preparation_closes_previously_opened_evaluators(tmp_path, workers):
+    """Verify partial parameter preparation closes previously opened evaluators.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    workers : int
+        Number of worker processes requested by the test.
+    """
     source, evaluation, markers = _inputs(tmp_path, experiment=True, fail_second_preparation=True)
     output = tmp_path / 'output'
     with pytest.raises(RuntimeError, match='fixture preparation failed'):
@@ -133,6 +205,15 @@ def test_partial_parameter_preparation_closes_previously_opened_evaluators(tmp_p
 
 @pytest.mark.parametrize('workers', [1, 2])
 def test_invalid_prepared_evaluator_still_closes(tmp_path, workers):
+    """Verify invalid prepared evaluator still closes.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    workers : int
+        Number of worker processes requested by the test.
+    """
     source, evaluation, markers = _inputs(tmp_path, invalid_metrics=True)
     output = tmp_path / 'output'
     with pytest.raises(ValueError, match='metric_specs'):
@@ -143,6 +224,15 @@ def test_invalid_prepared_evaluator_still_closes(tmp_path, workers):
 
 @pytest.mark.parametrize('workers', [1, 2])
 def test_close_failure_is_observable_and_prevents_complete_publication(tmp_path, workers):
+    """Verify close failure is observable and prevents complete publication.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    workers : int
+        Number of worker processes requested by the test.
+    """
     source, evaluation, markers = _inputs(tmp_path, fail_close=True)
     output = tmp_path / 'output'
     with pytest.raises(RuntimeError, match='fixture cleanup failed'):
@@ -154,6 +244,15 @@ def test_close_failure_is_observable_and_prevents_complete_publication(tmp_path,
 
 @pytest.mark.parametrize('workers', [1, 2])
 def test_cleanup_failure_does_not_replace_evaluation_failure(tmp_path, workers):
+    """Verify cleanup failure does not replace evaluation failure.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    workers : int
+        Number of worker processes requested by the test.
+    """
     source, evaluation, markers = _inputs(tmp_path, fail_at=3, fail_close=True)
     output = tmp_path / 'output'
     with pytest.raises(RuntimeError, match='fixture evaluation failed'):
@@ -163,6 +262,15 @@ def test_cleanup_failure_does_not_replace_evaluation_failure(tmp_path, workers):
 
 
 def _kill_controller_tree(process, log):
+    """Terminate the test controller and its remaining worker processes.
+
+    Parameters
+    ----------
+    process : object
+        Process supplied by the fixture or patched caller.
+    log : object
+        Log supplied by the fixture or patched caller.
+    """
     try:
         if os.name == 'nt':
             # Child workers may be blocked on the executor if the controller is killed alone.
@@ -183,7 +291,24 @@ def _kill_controller_tree(process, log):
 
 
 def _run_failure_case(code, args, failure_marker, shutdown_timeout):
-    """Time shutdown from fault injection, independently of imports and output-pipe EOF."""
+    """Time shutdown from fault injection, independently of imports and output-pipe EOF.
+
+    Parameters
+    ----------
+    code : object
+        Code supplied by the fixture or patched caller.
+    args : object
+        Args supplied by the fixture or patched caller.
+    failure_marker : object
+        Failure marker supplied by the fixture or patched caller.
+    shutdown_timeout : object
+        Shutdown timeout supplied by the fixture or patched caller.
+
+    Returns
+    -------
+    str
+        Constructed or selected ``output`` fixture value.
+    """
     repo = Path(__file__).resolve().parents[1]
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(repo / 'src'), str(repo / 'tests')]))
     failure_marker.parent.mkdir(parents=True, exist_ok=True)
@@ -217,6 +342,15 @@ def _run_failure_case(code, args, failure_marker, shutdown_timeout):
 
 @pytest.mark.parametrize('stage', ['startup', 'evaluation'])
 def test_abrupt_worker_exit_does_not_deadlock_streaming_shutdown(tmp_path, stage):
+    """Verify abrupt worker exit does not deadlock streaming shutdown.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    stage : str
+        Stage selected by the parameterized test.
+    """
     source, evaluation, markers = _inputs(tmp_path, **({'die_at': 2} if stage == 'evaluation' else {}))
     output = tmp_path / 'output'
     code = (
@@ -235,6 +369,13 @@ def test_abrupt_worker_exit_does_not_deadlock_streaming_shutdown(tmp_path, stage
 
 
 def test_parent_failure_drains_large_pending_reply_and_closes_sessions(tmp_path):
+    """Verify parent failure drains large pending reply and closes sessions.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     source, evaluation, markers = _inputs(tmp_path, location_count=20000, wait_for_release_at=2)
     output = tmp_path / 'output'
     # Worker 2 cannot produce its reply until the parent consumes worker 1's

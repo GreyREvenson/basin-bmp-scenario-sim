@@ -13,6 +13,13 @@ from test_phase2_scenario_generation import _case
 
 
 def test_resolved_bmp_methods_stable_for_realization(monkeypatch):
+    """Verify resolved BMP methods stable for realization.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     plan = build_method_plan({}, 'statistical')
     method = plan.bmp_response(340)
     monkeypatch.delitem(RESPONSE_IMPLEMENTATIONS['infield'], method.identifier)
@@ -22,6 +29,13 @@ def test_resolved_bmp_methods_stable_for_realization(monkeypatch):
 
 
 def test_plet_state_has_single_pathway_array_and_no_legacy_groundwater(tmp_path):
+    """Verify PLET state has single pathway array and no legacy groundwater.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     shared, cfg, seed = _case('mixed_budget', tmp_path)
     ctx = AnnualScientificContext(cfg, science_inputs(shared), logging.getLogger('phase35.state'), seed)
     realization = AnnualModelRealization.initialize(ctx, ctx.logger)

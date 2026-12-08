@@ -37,6 +37,23 @@ SEED_POLICY = "numpy-seedsequence-spawn-uint64-v1"
 
 
 def _number(value, label, *, positive=False):
+    """Validate a nonnegative scalar, optionally requiring strict positivity.
+
+    Parameters
+    ----------
+    value : float
+        Physical quantity or stopping threshold that must be finite and
+        nonnegative, and optionally strictly positive.
+    label : str
+        Input/table label included in validation errors and diagnostics.
+    positive : bool, optional
+        Whether zero is rejected in addition to negative or nonfinite values.
+
+    Returns
+    -------
+    float
+        The finite validated scalar.
+    """
     result = finite(value, label, nonnegative=True)
     if positive and result == 0:
         raise ValueError(f"{label}: expected a finite positive number")
@@ -44,10 +61,45 @@ def _number(value, label, *, positive=False):
 
 
 def _rows(value, label, *, empty=False):
+    """Validate an input list and its permitted emptiness.
+
+    Parameters
+    ----------
+    value : list
+        Expected sequence of configuration records; actual list type and
+        allowed emptiness are validated.
+    label : str
+        Input/table label included in validation errors and diagnostics.
+    empty : bool, optional
+        Whether an empty list is permitted.
+
+    Returns
+    -------
+    list
+        The validated input list.
+    """
     return list_value(value, label, nonempty=not empty)
 
 
 def _cost_components(value, cps, family):
+    """Validate and normalize additive cost components for a physical practice.
+
+    Parameters
+    ----------
+    value : list of dict
+        Additive cost entries, each containing ``unit`` and canonical
+        ``statistics`` fields.
+    cps : int or str
+        Conservation practice code identifying the physical or response method.
+    family : str
+        Physical design family used to reject unsupported length-based costs;
+        required, not an optional selector.
+
+    Returns
+    -------
+    tuple
+        Ordered ``(canonical unit, statistics)`` cost components.
+    """
     result = []
     for row in _rows(value, "cost_components", empty=True):
         _fields(row, {"unit", "statistics"}, set(), "cost component")
@@ -79,6 +131,19 @@ class BMPStrategy:
     """
 
     def __init__(self, config: dict, logger=None):
+        """Validate and prepare a reusable model-independent inventory strategy.
+
+        Parameters
+        ----------
+        config : dict
+            Physical strategy configuration with parcel/feature choices, practices,
+            design/cost assumptions, selection policy, and stopping controls; paths
+            are resolved relative to the supplied base when external assets are
+            allowed.
+        logger : logging.Logger
+            Logger receiving validation, preparation, or realization diagnostics;
+            framework loggers also support the verbose level.
+        """
         _fields(config, {"schema_version", "base_seed", "n_realizations", "max_placements", "parcels", "practices"},
                 {"budget_usd", "buffer_depth_ft", "deterministic_design", "complete_landscape", "features"}, "standalone strategy")
         if _integer(config["schema_version"], "schema_version") != INVENTORY_SCHEMA_VERSION:
@@ -175,17 +240,51 @@ class BMPStrategy:
                 raise ValueError("Budget requires cost_components for every selectable practice")
 
     def worker_seeds(self):
-        """Stable independent child seeds, in realization order."""
+        """Stable independent child seeds, in realization order.
+
+        Returns
+        -------
+        generator of int
+            Unsigned 64-bit child seeds yielded in realization order.
+        """
         return (self.worker_seed(i) for i in range(1, self.n_realizations + 1))
 
     def worker_seed(self, realization_id):
-        """Address a child directly, without allocating all SeedSequence children."""
+        """Address a child directly, without allocating all SeedSequence children.
+
+        Parameters
+        ----------
+        realization_id : int
+            One-based realization identifier used in outputs or reproducible random
+            streams.
+
+        Returns
+        -------
+        int
+            Unsigned 64-bit child seed for the addressed realization.
+        """
         _integer(realization_id, "realization_id", 1, self.n_realizations)
         child = np.random.SeedSequence(self.base_seed, spawn_key=(realization_id - 1,))
         return int(child.generate_state(1, dtype=np.uint64)[0])
 
     def generate(self, realization_id: int, seed: int) -> dict:
-        """Generate one inventory, with no model response or RNG exchange."""
+        """Generate one inventory, with no model response or RNG exchange.
+
+        Parameters
+        ----------
+        realization_id : int
+            One-based realization identifier used in outputs or reproducible random
+            streams.
+        seed : int
+            Unsigned 64-bit seed for reproducible initialization of the
+            realization.
+
+        Returns
+        -------
+        dict
+            A version-1 physical inventory with placement records, total cost, and
+            stopping reason.
+        """
         _integer(realization_id, "realization_id", low=1)
         _integer(seed, "seed", high=2**64-1)
         physical_seed, cost_seed = np.random.SeedSequence(seed).spawn(2)

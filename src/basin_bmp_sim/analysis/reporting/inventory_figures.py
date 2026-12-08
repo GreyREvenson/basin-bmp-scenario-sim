@@ -17,6 +17,26 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
 
     Plotting is optional and deliberately outside simulation/checkpoint state.
     No missing data are imputed; figures identify the estimand and sample.
+
+    Parameters
+    ----------
+    report_path : str or pathlib.Path
+        Path to a completed decision report JSON file.
+    output_dir : str or pathlib.Path
+        Directory in which this operation writes its generated artifacts.
+    kinds : sequence of str or None
+        Selected plot families, or None for every applicable family.
+    metric : str or None
+        Restrict plots to this declared metric; None allows every metric.
+    location : str or None
+        Restrict plots to this declared location; None allows every
+        location.
+
+    Returns
+    -------
+    pathlib.Path
+        Published plot-index path containing generated and skipped plot
+        metadata.
     """
     source = Path(report_path).resolve(strict=True)
     out = Path(output_dir).resolve()
@@ -42,20 +62,87 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
     skipped = []
 
     def skip(kind, reason, **details):
+        """Record why a plot family could not be generated.
+
+        Parameters
+        ----------
+        kind : str
+            Plot family identifier recorded in the figure index.
+        reason : str
+            Explanation recorded when a requested plot cannot be generated.
+        **details : object
+            Additional provenance or selection fields stored in this plot-index
+            entry.
+        """
         skipped.append(dict(kind=kind, reason=reason, **details))
 
     def selected(name, loc):
+        """Check whether a metric/location passes the requested plot filters.
+
+        Parameters
+        ----------
+        name : str
+            Declared metric name selected from the strategy response schema.
+        loc : str
+            Declared spatial support identifier for the selected metric.
+
+        Returns
+        -------
+        bool
+            Whether the response passes both optional plot selectors.
+        """
         return (metric is None or name == metric) and (location is None or loc == location)
 
     def unit(row, name):
+        """Read a metric unit from the strategy declarations.
+
+        Parameters
+        ----------
+        row : dict
+            One verified scientific evaluation or strategy-summary record.
+        name : str
+            Declared metric name selected from the strategy response schema.
+
+        Returns
+        -------
+        str
+            Unit declared for the selected metric.
+        """
         return next(m['unit'] for m in row['metrics_schema'] if m['name'] == name)
 
     def figure():
+        """Create a standard Matplotlib figure and axes.
+
+        Returns
+        -------
+        tuple
+            New Matplotlib figure and axes objects.
+        """
         fig = Figure(figsize=(7.5, 4.7), layout='constrained')
         FigureCanvasSVG(fig)
         return fig, fig.subplots()
 
     def save(fig, ax, kind, title, xlabel, ylabel, **details):
+        """Publish a labeled SVG and append its provenance to the plot index.
+
+        Parameters
+        ----------
+        fig : matplotlib.figure.Figure
+            Figure object to publish and close.
+        ax : matplotlib.axes.Axes
+            Axes object receiving labels and styling.
+        kind : str
+            Plot family identifier recorded in the figure index.
+        title : str
+            Human-readable figure title.
+        xlabel : str
+            Horizontal-axis label.
+        ylabel : str
+            Vertical-axis label.
+        **details : object
+            Additional provenance or selection fields stored in this plot-index
+            entry.
+        """
         ax.set(title=title, xlabel=xlabel, ylabel=ylabel)
         if 'USD' in xlabel:
             ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f'${v/1e6:g}M' if abs(v) >= 1e6 else f'${v/1000:g}k' if abs(v) >= 1000 else f'${v:g}'))
@@ -68,6 +155,24 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
         index.append(dict(file=filename, kind=kind, title=title, **details))
 
     def label(name, loc, q, u):
+        """Format a response label with its metric, location and units.
+
+        Parameters
+        ----------
+        name : str
+            Declared metric name selected from the strategy response schema.
+        loc : str
+            Declared spatial support identifier for the selected metric.
+        q : str
+            Metric quantity displayed on the vertical axis.
+        u : str
+            Scientific unit label for the plotted response.
+
+        Returns
+        -------
+        str
+            Readable response-axis label.
+        """
         return f'{name} / {loc} — {q} ({u})'
 
     for row in rows:
@@ -256,6 +361,19 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
                  non_discriminating_strategies=[r['name'] for r, tr, t in group if all(v['fraction_lower'] == v['fraction_upper'] == tr['budget_attainment'][t['name']][0]['fraction_lower'] for v in tr['budget_attainment'][t['name']])])
 
     def cost(row):
+        """Read the mean known cost of distinct evaluated inventories.
+
+        Parameters
+        ----------
+        row : dict
+            One verified scientific evaluation or strategy-summary record.
+
+        Returns
+        -------
+        float or None
+            Mean implementation cost in USD when all evaluated inventory costs
+            are known; otherwise None.
+        """
         c = row.get('evaluated_implementation', {}).get('total_cost_usd', {})
         return c['known_cost_statistics']['mean'] if c.get('known') and not c.get('unknown') else None
 

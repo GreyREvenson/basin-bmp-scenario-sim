@@ -8,7 +8,19 @@ import pandas as pd
 
 
 def is_nonblank(value: Any) -> bool:
-    """Return whether a scalar input-cell value is present and nonblank."""
+    """Return whether a scalar input-cell value is present and nonblank.
+
+    Parameters
+    ----------
+    value : scalar
+        Input cell to inspect for None, pandas missing values or whitespace-only
+        text.
+
+    Returns
+    -------
+    bool
+        True when the scalar contains a nonblank value.
+    """
     return value is not None and not pd.isna(value) and str(value).strip() != ""
 
 
@@ -42,6 +54,17 @@ def concat_input_rows(frames):
     that dtype before concatenation (rather than letting pandas infer a dtype
     from placeholder objects). Plain integral and boolean columns are left to
     pandas because their NumPy dtypes cannot represent a missing value.
+
+    Parameters
+    ----------
+    frames : iterable of pandas.DataFrame
+        Sparse input tables to append in iteration order.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Concatenated copy with a fresh integer index and aligned nullable
+        columns.
     """
     frames = list(frames)
     columns = list(dict.fromkeys(c for frame in frames for c in frame.columns))

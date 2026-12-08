@@ -27,6 +27,19 @@ class ScientificMethodPlan:
     responses: Mapping[str, BMPResponseMethod]
 
     def bmp_response(self, cps: int) -> BMPResponseMethod:
+        """Select the registered response method for a conservation practice.
+
+        Parameters
+        ----------
+        cps : int
+            Conservation practice code identifying the physical or response method.
+
+        Returns
+        -------
+        BMPResponseMethod
+            Response implementation registered for the design family of the
+            supplied practice code.
+        """
         family = design_family(cps)
         if family not in self.responses:
             raise ValueError(f"Formulation does not support BMP response family {family!r} (CPS {cps})")
@@ -36,7 +49,21 @@ class ScientificMethodPlan:
 def _resolve_registered_methods(
     form: Formulation,
 ) -> tuple[dict[str, Callable], dict[str, BMPResponseMethod]]:
-    """Bind the registered implementations and verify the baseline's process set."""
+    """Bind the registered implementations and verify the baseline's process set.
+
+    Parameters
+    ----------
+    form : Formulation
+        Registered scientific formulation whose process and BMP methods are
+        resolved.
+
+    Returns
+    -------
+    tuple of dict
+        Process-name-to-callable mapping and physical-family-to-BMP-response
+        mapping, after validating their compatibility with the formulation
+        baseline.
+    """
     kernels = resolve_process_kernels(form.process_methods)
     responses = {
         family: resolve_response_method(family, identifier)
@@ -53,7 +80,14 @@ def _resolve_registered_methods(
 
 
 def validate_registered_formulation(formulation: Formulation) -> None:
-    """Ensure approved methods have concrete, compatible implementations."""
+    """Ensure approved methods have concrete, compatible implementations.
+
+    Parameters
+    ----------
+    formulation : Formulation
+        Registered scientific formulation whose process and BMP methods are
+        resolved.
+    """
     _resolve_registered_methods(formulation)
 
 
@@ -63,6 +97,26 @@ def build_method_plan(cfg: Mapping[str, Any], mode: str) -> ScientificMethodPlan
     Direct Python callers often pass minimal configs without a
     ``load_generation`` block; the worker's validated mode is authoritative.
     An *explicitly supplied*, conflicting load-generation mode is rejected.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native scientific configuration containing optional ``formulation`` and
+        ``load_generation`` selections.
+    mode : str
+        Load-generation mode, normally ``statistical`` or ``plet_rusle``.
+
+    Returns
+    -------
+    ScientificMethodPlan
+        Resolved formulation, baseline initializer, optional PLET process
+        bundle, and response implementations available to the worker.
+
+    Raises
+    ------
+    ValueError
+        If the selected formulation conflicts with the worker mode or declares
+        an unregistered/incompatible process set.
     """
     if mode not in ("plet_rusle", "statistical"):
         raise ValueError(f"Unsupported load-generation mode: {mode!r}")
@@ -81,6 +135,35 @@ def build_method_plan(cfg: Mapping[str, Any], mode: str) -> ScientificMethodPlan
         methods = PletProcessMethods(**kernels)
 
         def initialize(ctx, logger, *, response_state):
+            """Initialize the annual baseline and its mutable scientific response state.
+
+            Parameters
+            ----------
+            ctx : AnnualScientificContext or object
+                Annual scientific context providing the full parcel/pollutant order,
+                prepared model inputs, named random streams, and scientific
+                configuration; realization loads are owned separately by the response
+                state.
+            logger : logging.Logger
+                Logger receiving validation, preparation, or realization diagnostics;
+                framework loggers also support the verbose level.
+            response_state : AnnualResponseState
+                Mutable response state for the current realization, including pathway
+                loads and AFO accounting.
+
+            Returns
+            -------
+            baseline_load_rates : numpy.ndarray
+                Areal loads in kg/ha/yr, shaped ``(n_parcels, n_pollutants)``.
+            load_state : PletRusleState or None
+                Sampled PLET parameter/concentration/pathway state, or ``None`` for
+                the statistical formulation.
+            afo_assignments : list of dict
+                Realized operation-to-manure-receiver assignments.
+            manure_mass_ledger : list of dict
+                Baseline manure production/allocation/export records in kg/yr; empty
+                when mass-based manure loading is not enabled.
+            """
             return initialize_plet_rusle_baseline(
                 ctx, logger, response_state=response_state, process_methods=methods,
             )

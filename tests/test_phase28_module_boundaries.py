@@ -15,6 +15,7 @@ from utils.create_plet_model_inputs import _sheet
 
 
 def test_afo_submodules_have_single_canonical_owners() -> None:
+    """Verify AFO submodules have single canonical owners."""
     pkg = importlib.import_module("basin_bmp_sim.science.afo")
     assert pkg.__file__.endswith("__init__.py")
     # These symbols must not be duplicated at a legacy import location.
@@ -32,11 +33,19 @@ def test_afo_submodules_have_single_canonical_owners() -> None:
 
 
 def test_scientific_defaults_do_not_require_file_loader() -> None:
+    """Verify scientific defaults do not require file loader."""
     assert apply_plet_parameter_defaults({}, ["TN"])["load_multiplier_tn"] == 1.0
     assert apply_plet_parameter_defaults({"runoff_multiplier": 2.0})["runoff_multiplier"] == 2.0
 
 
 def test_config_path_normalization_preserves_relative_file_semantics(tmp_path: Path) -> None:
+    """Verify config path normalization preserves relative file semantics.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     config_file = tmp_path / "config" / "run.yaml"
     config = normalize_config({"parcels": "../parcels.gpkg", "parallel": {}})
     resolved = resolve_config_paths(config, config_file)
@@ -45,12 +54,20 @@ def test_config_path_normalization_preserves_relative_file_semantics(tmp_path: P
 
 
 def test_bundled_afo_reference_still_available_after_package_move() -> None:
+    """Verify bundled AFO reference still available after package move."""
     factors = reference_excretion_factors()
     assert factors
     assert "representative_mass_kg" in next(iter(factors.values()))
 
 
 def test_plet_workbook_sheet_read_avoids_deprecated_parser(tmp_path: Path) -> None:
+    """Verify PLET workbook sheet read avoids deprecated parser.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / "synthetic.xlsx"
     with pd.ExcelWriter(path, engine="xlsxwriter") as writer:
         pd.DataFrame({" col ": [1.0]}).to_excel(writer, sheet_name="Data", index=False)

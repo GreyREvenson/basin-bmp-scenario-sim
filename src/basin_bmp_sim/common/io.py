@@ -26,7 +26,18 @@ class MissingInputTableError(ValueError):
 
 
 def list_geopackage_tables(path: Union[str, Path]) -> List[str]:
-    """Return ordinary table names present in a GeoPackage/SQLite container."""
+    """Return ordinary table names present in a GeoPackage/SQLite container.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        Existing GeoPackage or SQLite database opened read-only.
+
+    Returns
+    -------
+    list of str
+        Ordinary SQLite table names in lexical order.
+    """
     package = Path(path)
     if not package.exists():
         raise FileNotFoundError(f"GeoPackage not found: {package}")
@@ -41,6 +52,20 @@ class _UniqueConfigLoader(yaml.SafeLoader):
     """Reject ambiguous mapping keys before PyYAML can overwrite values."""
 
     def construct_mapping(self, node, deep=False):
+        """Construct a YAML mapping while rejecting duplicate or unhashable keys.
+
+        Parameters
+        ----------
+        node : yaml.MappingNode
+            Parsed YAML mapping node.
+        deep : bool, optional
+            Whether nested objects are constructed recursively before returning.
+
+        Returns
+        -------
+        dict
+            Mapping with one value per unique input key.
+        """
         self.flatten_mapping(node)
         seen = set()
         for key_node, _ in node.value:
@@ -57,7 +82,18 @@ class _UniqueConfigLoader(yaml.SafeLoader):
 
 
 def decode_yaml(raw: bytes) -> Any:
-    """Decode a UTF-8 YAML snapshot, accepting a BOM and rejecting duplicate keys."""
+    """Decode a UTF-8 YAML snapshot, accepting a BOM and rejecting duplicate keys.
+
+    Parameters
+    ----------
+    raw : bytes or str
+        Serialized input to decode.
+
+    Returns
+    -------
+    object
+        Decoded YAML value; the caller validates the expected document schema.
+    """
     return yaml.load(raw.decode("utf-8-sig"), Loader=_UniqueConfigLoader)
 
 
@@ -105,10 +141,11 @@ def read_csv_table(path: Union[str, Path]) -> pd.DataFrame:
         Returns
         -------
         pd.DataFrame
-            Deserialized CSV table.
+            Deserialized table with nullable pandas dtypes. Missing cells do not
+            force integer identifier columns through floating-point conversion.
         
     """
-    return pd.read_csv(path)
+    return pd.read_csv(path, dtype_backend="numpy_nullable")
 
 
 def read_csv_tables(
@@ -169,6 +206,31 @@ def read_geopackage_table(path: Union[str, Path], table: str) -> pd.DataFrame:
     Attribute tables are stored as ordinary SQLite tables inside the GeoPackage.
     Reading them with SQLite avoids imposing geospatial-layer semantics on data
     such as parcel relationships, parameter rows, and outlet statistics.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        Existing GeoPackage or SQLite input database.
+    table : str
+        Name of the ordinary SQLite table to read.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Table using nullable pandas dtypes so SQL NULL does not force integer
+        identifiers through floating-point representation.
+
+    Raises
+    ------
+    FileNotFoundError
+        The input database does not exist.
+    MissingInputTableError
+        The named ordinary SQLite table is absent.
+
+    Notes
+    -----
+    The database is opened read-only and closed before returning. Domain
+    normalization and validation remain the responsibility of the table owner.
     """
     package = Path(path)
     if not package.exists():
@@ -182,7 +244,9 @@ def read_geopackage_table(path: Union[str, Path], table: str) -> pd.DataFrame:
             raise MissingInputTableError(
                 f"GeoPackage table not found: {table} in {package}"
             )
-        return pd.read_sql_query(f'SELECT * FROM "{safe_table}"', conn)
+        return pd.read_sql_query(
+            f'SELECT * FROM "{safe_table}"', conn, dtype_backend="numpy_nullable"
+        )
 
 
 
@@ -196,6 +260,20 @@ def read_geopackage_integer_ids(
     ID rather than as an ordinary attribute.  This helper reads that identifier
     directly from SQLite so callers can recover it when a geospatial reader hides
     the field.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        Existing GeoPackage input database.
+    table : str
+        Name of the ordinary SQLite table to read.
+    id_column : str
+        INTEGER PRIMARY KEY column whose values identify features.
+
+    Returns
+    -------
+    list of int
+        Exact integer feature IDs sorted in ascending order.
     """
     package = Path(path)
     if not package.exists():
@@ -233,6 +311,19 @@ def read_geopackage_table_info(path: Union[str, Path], table: str) -> List[Dict[
 
     Each row contains ``name``, declared ``type``, ``notnull``, ``default``,
     and ``pk`` fields from ``PRAGMA table_info``.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        Existing GeoPackage or SQLite input database.
+    table : str
+        Name of the ordinary SQLite table to read.
+
+    Returns
+    -------
+    list of dict
+        Column metadata including cid, name, type, notnull, default and primary-
+        key position.
     """
     package = Path(path)
     if not package.exists():

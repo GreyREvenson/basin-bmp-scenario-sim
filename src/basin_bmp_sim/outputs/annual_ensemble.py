@@ -22,6 +22,20 @@ def ensemble_worker_seeds(base_seed: int, n_scenarios: int) -> tuple[int, ...]:
     The native Monte Carlo driver uses uint32 child state; the historical annual
     ensemble uses uint64 states. Seed equivalence to the native CLI is *not*
     asserted, even if both are given the same seed and science backend.
+
+    Parameters
+    ----------
+    base_seed : int
+        Unsigned 64-bit base seed used to derive reproducible scientific
+        streams.
+    n_scenarios : int
+        Positive number of annual realizations to execute or validate.
+
+    Returns
+    -------
+    tuple of int
+        Independent uint64 child seeds in scenario order under the historical
+        ensemble seed policy.
     """
     if type(base_seed) is not int or not 0 <= base_seed < 2**64:
         raise ValueError("Ensemble base seed must be a uint64 integer")
@@ -32,6 +46,22 @@ def ensemble_worker_seeds(base_seed: int, n_scenarios: int) -> tuple[int, ...]:
 
 
 def finite_annual_number(value: Any, *, field: str, minimum: float | None = None) -> float:
+    """Validate a finite JSON number with an optional lower bound.
+
+    Parameters
+    ----------
+    value : object
+        Input value whose representation or validity is being checked.
+    field : str
+        Output field name included in invalid-value errors.
+    minimum : float or None, optional
+        Inclusive physical lower bound, or None to permit signed values.
+
+    Returns
+    -------
+    float
+        Finite numeric value satisfying the requested lower bound.
+    """
     if type(value) not in (int, float):
         raise ValueError(f"{field} must be a finite JSON number")
     try:
@@ -46,7 +76,20 @@ def finite_annual_number(value: Any, *, field: str, minimum: float | None = None
 
 
 def validate_annual_ensemble(ensemble: Mapping[str, Any]):
-    """Read ordered scenario summaries with manifest and seed consistency checks."""
+    """Read ordered scenario summaries with manifest and seed consistency checks.
+
+    Parameters
+    ----------
+    ensemble : dict
+        Historical version-2 ensemble with original scenarios and their compact
+        summaries.
+
+    Returns
+    -------
+    tuple of dict, numpy.ndarray and numpy.ndarray
+        Index manifest, scenario costs in USD, and signed outlet removals in kg
+        over the modeled year with shape (scenarios, pollutants times outlets).
+    """
     if (not isinstance(ensemble, dict) or
             ensemble.get("result_schema_version") != ENSEMBLE_RESULT_SCHEMA_VERSION or
             type(ensemble.get("result_schema_version")) is not int or
@@ -116,6 +159,19 @@ def export_ensemble_replays(result_file: str | Path, output_dir: str | Path) -> 
     Validate *every* scenario and destination before writing any output.
     Existing files are never silently overwritten. Replay is meaningful only
     against the same generator/domain, configuration and scientific backend.
+
+    Parameters
+    ----------
+    result_file : str or pathlib.Path
+        Historical completed ensemble JSON containing each original replay
+        record.
+    output_dir : str or pathlib.Path
+        Destination directory for workflow outputs.
+
+    Returns
+    -------
+    tuple of pathlib.Path
+        New replay files in ensemble scenario order.
     """
     from basin_bmp_sim.outputs.annual_replay import AnnualReplayRecord
 

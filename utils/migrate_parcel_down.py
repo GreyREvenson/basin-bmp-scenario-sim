@@ -25,6 +25,18 @@ except ImportError:
 
 
 def read_links_from_csv(path: Path) -> list[tuple[int,int]]:
+    """Read normalized immediate-downstream parcel pairs from CSV.
+
+    Parameters
+    ----------
+    path : Path
+        CSV containing normalized or legacy parcel-downstream links.
+
+    Returns
+    -------
+    list of tuple of int
+        Parsed source and immediate-downstream parcel ID pairs.
+    """
     with path.open(newline='',encoding='utf-8') as f:
         rows = list(csv.DictReader(f))
     if not rows:
@@ -40,6 +52,27 @@ def read_links_from_csv(path: Path) -> list[tuple[int,int]]:
 
 def migrate(path: Path, links: list[tuple[int,int]], *, backup: bool = True,
             dry_run: bool = False) -> int:
+    """Validate and replace an existing parcel-downstream relationship table.
+
+    Parameters
+    ----------
+    path : Path
+        GeoPackage whose parcel_down relationship table is migrated in
+        place.
+    links : list[tuple[int, int]]
+        Directed source-parcel and immediate-downstream-parcel ID pairs.
+    backup : bool
+        Whether to retain a backup of the source GeoPackage before
+        migration.
+    dry_run : bool
+        Whether to validate and describe changes without modifying the
+        GeoPackage.
+
+    Returns
+    -------
+    int
+        Number of validated source/downstream links present after migration.
+    """
     if path.suffix.lower() != '.gpkg' or not path.is_file():
         raise ValueError(f'Parcel GeoPackage not found: {path}')
     with sqlite3.connect(path) as conn:
@@ -66,6 +99,7 @@ def migrate(path: Path, links: list[tuple[int,int]], *, backup: bool = True,
 
 
 def main() -> None:
+    """Migrate legacy upstream lists to validated downstream relationships."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('parcels',nargs='?',type=Path)
     parser.add_argument('--reference-csv',type=Path)

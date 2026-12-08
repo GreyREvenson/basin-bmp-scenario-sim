@@ -39,7 +39,14 @@ def _fixed_plet_tables() -> tuple[
     pd.DataFrame,
     pd.DataFrame,
 ]:
-    """Return fixed PLET/RUSLE and concentration tables for the golden case."""
+    """Return fixed PLET/RUSLE and concentration tables for the golden case.
+
+    Returns
+    -------
+    tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]
+        Fixture values in the order ``plet``, ``hydrology``, ``rusle``,
+        ``runoff_concentrations``, ``groundwater_concentrations``.
+    """
     plet = pd.DataFrame(
         [
             {"pid": None, "parameter": "annual_precip_in", "value": 40.0},
@@ -96,6 +103,13 @@ def _fixed_plet_tables() -> tuple[
 
 
 def _shared_payload() -> dict:
+    """Build prepared parcel, pathway and BMP inputs for annual regression.
+
+    Returns
+    -------
+    dict
+        Synthetic field values used by the regression.
+    """
     plet, hydrology, rusle, runoff_concentrations, groundwater_concentrations = (
         _fixed_plet_tables()
     )
@@ -170,6 +184,18 @@ def _shared_payload() -> dict:
 
 
 def _config(outputs: Path) -> dict:
+    """Build the scientific configuration for the selected regression case.
+
+    Parameters
+    ----------
+    outputs : pathlib.Path
+        Outputs supplied by the fixture or patched caller.
+
+    Returns
+    -------
+    dict
+        Fixture mapping containing ``bmp_limit_n``, ``bmp_limit_usd``.
+    """
     return {
         CFG_OUTPUTS: str(outputs),
         CFG_VERBOSE: False,
@@ -186,11 +212,30 @@ def test_deterministic_plet_scenario_matches_golden_reference(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    """Exercise PLET, RUSLE, BMP, cost, routing, summary, and output logic."""
+    """Exercise PLET, RUSLE, BMP, cost, routing, summary, and output logic.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     outputs = tmp_path / "outputs"
     written: dict[tuple[str, str], pd.DataFrame] = {}
 
     def capture_parquet(df: pd.DataFrame, path: Path, *, logger) -> None:
+        """Capture parquet for this regression.
+
+        Parameters
+        ----------
+        df : pandas.DataFrame
+            Tabular fixture supplied to the transformation or validator.
+        path : pathlib.Path
+            Filesystem location read or written by the helper.
+        logger : object
+            Logger or logger double used to record diagnostic messages.
+        """
         del logger
         written[(path.parent.name, path.name)] = df.copy()
 
@@ -319,7 +364,15 @@ def test_deterministic_plet_scenario_matches_golden_reference(
 def test_afo_integrated_scenario_keeps_feedlot_and_field_bmps_separate(
     tmp_path: Path, monkeypatch,
 ) -> None:
-    """End-to-end scenario with PLET, manure assignment, source-specific BMP, outputs."""
+    """End-to-end scenario with PLET, manure assignment, source-specific BMP, outputs.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     from shapely.geometry import box
 
     base = _shared_payload()
@@ -340,6 +393,17 @@ def test_afo_integrated_scenario_keeps_feedlot_and_field_bmps_separate(
     written: dict[tuple[str, str], pd.DataFrame] = {}
 
     def capture(frame: pd.DataFrame, path: Path, *, logger):
+        """Record produced scientific values for subsequent assertions.
+
+        Parameters
+        ----------
+        frame : pandas.DataFrame
+            Tabular fixture supplied to the transformation or validator.
+        path : pathlib.Path
+            Filesystem location read or written by the helper.
+        logger : object
+            Logger or logger double used to record diagnostic messages.
+        """
         written[(path.parent.name, path.name)] = frame.copy()
 
     monkeypatch.setattr("basin_bmp_sim.common.io._write_parquet_atomic", capture)
@@ -372,6 +436,18 @@ def test_afo_integrated_scenario_keeps_feedlot_and_field_bmps_separate(
 
 
 def _single_mass_afo_payload(*, statistical: bool) -> dict:
+    """Add one mass-based AFO and its hydrology to the annual fixture.
+
+    Parameters
+    ----------
+    statistical : bool
+        Whether the fixture selects the statistical formulation.
+
+    Returns
+    -------
+    dict
+        Constructed or selected ``payload`` fixture value.
+    """
     from shapely.geometry import box
     from basin_bmp_sim.config.annual.afo import reference_excretion_factors
     payload = _shared_payload()
@@ -406,7 +482,17 @@ def _single_mass_afo_payload(*, statistical: bool) -> dict:
 
 @pytest.mark.parametrize("statistical", [False, True])
 def test_mass_based_integrated_baseline_bmp_and_outputs(tmp_path, monkeypatch, statistical):
-    """Both modes conserve nutrient masses and omit wet-manure accounting."""
+    """Both modes conserve nutrient masses and omit wet-manure accounting.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    statistical : bool
+        Whether the fixture selects the statistical formulation.
+    """
     written = {}
     monkeypatch.setattr("basin_bmp_sim.common.io._write_parquet_atomic",
                         lambda df, path, logger: written.setdefault((path.parent.name, path.name), df.copy()))

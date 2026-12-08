@@ -11,7 +11,33 @@ from basin_bmp_sim.domain.practices import normalize_cps_column
 
 
 def load_cost_table(path, cps, logger):
-    """Read additive cost components in source order; validate shared statistics."""
+    """Read additive cost components in source order; validate shared statistics.
+
+    Parameters
+    ----------
+    path : path-like or sequence of path-like
+        One or more CSV component-cost tables, concatenated in the supplied
+        order.
+    cps : sequence of int
+        Configured practice codes whose cost components are retained after
+        validation.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+
+    Returns
+    -------
+    pandas.DataFrame or None
+        Validated additive cost components in source order, restricted to
+        configured practice codes; ``None`` when no component applies to those
+        practices.
+
+    Raises
+    ------
+    ValueError
+        If required columns, canonical practice codes, component uniqueness, or
+        numeric cost distributions are invalid.
+    """
     # BMP cost tables allow more than one row per CPS. Each row represents an
     # additive cost component (for example seed + establishment + termination).
     # Single-row-per-CPS files remain valid: when ``cost_component`` is

@@ -27,7 +27,26 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def load_evaluator_factory(name: str) -> Callable:
-    """Load a trusted configured factory after the caller protects its outputs."""
+    """Load a trusted configured factory after the caller protects its outputs.
+
+    Parameters
+    ----------
+    name : str
+        Trusted importable module:callable factory name.
+
+    Returns
+    -------
+    callable
+        Configured factory accepting parameter values and resolved scientific
+        asset paths.
+
+    Raises
+    ------
+    ValueError
+        The factory name is malformed or its resolved attribute is not callable.
+    ImportError
+        The configured module or one of its imports cannot be loaded.
+    """
     name = text(name, "factory")
     if not re.fullmatch(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*", name):
         raise ValueError("factory must be an importable module:callable")
@@ -46,6 +65,41 @@ def open_evaluator(factory, parameters, input_files, metrics, *, attributed_impa
     method. A factory that raises before returning must clean its own partial
     allocation. If execution and cleanup both fail, retain the original failure
     and report cleanup separately. A cleanup failure on success is propagated.
+
+    Parameters
+    ----------
+    factory : callable
+        Factory accepting a parameter mapping and resolved input paths and
+        returning a prepared evaluator.
+    parameters : dict
+        Scientific parameter values passed to the selected evaluator factory.
+    input_files : mapping of str to pathlib.Path
+        Resolved scientific assets passed to the evaluator factory.
+    metrics : sequence of MetricSpec
+        Declared response names, units, locations, supports and pairing
+        requirements.
+    attributed_impacts : bool, optional
+        Whether evaluation must return signed per-placement impacts for every
+        paired metric.
+
+    Yields
+    ------
+    callable
+        Validated prepared evaluator; its optional close hook runs exactly once
+        after successful factory preparation, including boundary-validation or
+        evaluation failures.
+
+    Raises
+    ------
+    ValueError
+        The prepared object violates the callable, metric or requested
+        attribution contract, or exposes a noncallable close attribute.
+
+    Notes
+    -----
+    Parameters are deep-copied and the input-path mapping is copied before
+    calling the factory. Factory, scientific execution and cleanup exceptions
+    propagate according to the lifetime rules above.
     """
     if not callable(factory):
         raise ValueError("Evaluator factory must be callable")
@@ -80,6 +134,40 @@ def evaluate_inventory(inventory: dict, evaluator: Callable, metrics: tuple[Metr
     scenario calculations, and resets mutable scientific state for every call.
     This function does not close a caller-owned prepared evaluator; use
     open_evaluator around its lifetime when it owns resources.
+
+    Parameters
+    ----------
+    inventory : dict
+        Validated physical inventory, including ordered placements, designs and
+        costs.
+    evaluator : callable
+        Prepared scientific model exposing metric_specs and any requested
+        optional capabilities.
+    metrics : sequence of MetricSpec
+        Declared response names, units, locations, supports and pairing
+        requirements.
+    evaluation_base_seed : int
+        Unsigned 64-bit base seed for keyed scientific evaluation streams.
+    seed_override : int or None, optional
+        Exact unsigned 64-bit scientific seed, used for an experiment cell; None
+        derives the seed from the base seed and inventory ID.
+    attributed_impacts : bool, optional
+        Whether evaluation must return signed per-placement impacts for every
+        paired metric.
+
+    Returns
+    -------
+    dict
+        Validated result envelope with physical identity, cost in USD,
+        scientific seed and declared metric/location values; paired metrics
+        include signed scenario-minus-baseline change.
+
+    Raises
+    ------
+    ValueError
+        The inventory, seed, metric declaration or returned values violate the
+        evaluation contract, including nonfinite results or inconsistent
+        per-placement impacts.
     """
     validate_inventory(inventory)
     metrics = metric_specs(metrics)

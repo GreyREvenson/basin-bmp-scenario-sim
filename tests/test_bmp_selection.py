@@ -13,11 +13,33 @@ from basin_bmp_sim.bmp_generation.selection import PhysicalPlacementSelector, sa
 
 
 class _Logger:
+    """Test double implementing Logger."""
     def verbose(self, message: str) -> None:
+        """Accept a verbose-level message in the test logger.
+
+        Parameters
+        ----------
+        message : str
+            Diagnostic message or expected error text for the test case.
+        """
         pass
 
 
 def _context(pool: BMPEligibilityPool, seed: int = 3) -> SimpleNamespace:
+    """Prepare the scientific and placement contexts for the test.
+
+    Parameters
+    ----------
+    pool : BMPEligibilityPool
+        Pool supplied by the fixture or patched caller.
+    seed : int, optional
+        Seed selecting the reproducible random sequence. Defaults to ``3``.
+
+    Returns
+    -------
+    SimpleNamespace
+        Result of the fixture call to ``SimpleNamespace``.
+    """
     return SimpleNamespace(
         cfg={CFG_DETERMINISTIC_PARCEL_ORDER: pool.deterministic_parcels},
         parcel_selection_ids=pool.selection_pids,
@@ -30,6 +52,35 @@ def _context(pool: BMPEligibilityPool, seed: int = 3) -> SimpleNamespace:
 def _pool(*, pids=("1", "2"), cps=(313, 590), bmp_probs=(0.3, 0.7),
           parcel_probs=(0.5, 0.5), hosts=("1",), deterministic_parcels=False,
           deterministic_bmps=False) -> BMPEligibilityPool:
+    """Construct the shared parcel and feature eligibility pool for selection.
+
+    Parameters
+    ----------
+    pids : object, optional
+        Pids supplied by the fixture or patched caller. Defaults to ``('1', '2')``.
+    cps : int, optional
+        Conservation practice code selected for the test. Defaults to ``(313,
+        590)``.
+    bmp_probs : object, optional
+        Bmp probs supplied by the fixture or patched caller. Defaults to ``(0.3,
+        0.7)``.
+    parcel_probs : object, optional
+        Parcel probs supplied by the fixture or patched caller. Defaults to ``(0.5,
+        0.5)``.
+    hosts : object, optional
+        Hosts supplied by the fixture or patched caller. Defaults to ``('1',)``.
+    deterministic_parcels : bool, optional
+        Deterministic parcels supplied by the fixture or patched caller. Defaults to
+        ``False``.
+    deterministic_bmps : bool, optional
+        Deterministic bmps supplied by the fixture or patched caller. Defaults to
+        ``False``.
+
+    Returns
+    -------
+    BMPEligibilityPool
+        Result of the fixture call to ``BMPEligibilityPool``.
+    """
     return BMPEligibilityPool(
         pids, cps, bmp_probs, {313}, hosts, parcel_probs,
         deterministic_parcels=deterministic_parcels,
@@ -57,6 +108,15 @@ def test_sparse_afo_host_is_selected_without_retry_exhaustion() -> None:
 def test_selection_modes_share_host_and_nonduplicate_rules(
     deterministic_parcels: bool, deterministic_bmps: bool,
 ) -> None:
+    """Verify selection modes share host and nonduplicate rules.
+
+    Parameters
+    ----------
+    deterministic_parcels : bool
+        Deterministic parcels selected by the parameterized test.
+    deterministic_bmps : bool
+        Deterministic bmps selected by the parameterized test.
+    """
     pool = _pool(deterministic_parcels=deterministic_parcels,
                  deterministic_bmps=deterministic_bmps)
     ctx = _context(pool)
@@ -78,6 +138,7 @@ def test_selection_modes_share_host_and_nonduplicate_rules(
 
 
 def test_stochastic_parcel_probabilities_are_conditional_on_active_pool() -> None:
+    """Verify stochastic parcel probabilities are conditional on active pool."""
     pool = _pool(pids=("1", "2", "3"), cps=(590,), bmp_probs=(1.0,),
                  hosts=(), parcel_probs=(0.5, 0.3, 0.2))
     pool.record_placement("1", 590)
@@ -88,6 +149,7 @@ def test_stochastic_parcel_probabilities_are_conditional_on_active_pool() -> Non
 
 
 def test_stochastic_bmp_probabilities_are_conditional_on_eligibility() -> None:
+    """Verify stochastic BMP probabilities are conditional on eligibility."""
     pool = _pool(pids=("1",), cps=(313, 590, 340),
                  bmp_probs=(0.6, 0.1, 0.3), parcel_probs=(1.0,), hosts=())
     ctx = _context(pool, seed=9)
@@ -98,6 +160,7 @@ def test_stochastic_bmp_probabilities_are_conditional_on_eligibility() -> None:
 
 
 def test_deterministic_parcel_cursor_skips_exhausted_without_skipping_next() -> None:
+    """Verify deterministic parcel cursor skips exhausted without skipping next."""
     pool = _pool(pids=("10", "2", "3"), cps=(590,), bmp_probs=(1.0,),
                  parcel_probs=(0.4, 0.3, 0.3), deterministic_parcels=True)
     ctx = _context(pool)
@@ -111,6 +174,7 @@ def test_deterministic_parcel_cursor_skips_exhausted_without_skipping_next() -> 
 
 
 def test_zero_weight_bmp_excluded_only_from_stochastic_selection() -> None:
+    """Verify zero weight BMP excluded only from stochastic selection."""
     stochastic = _pool(pids=("1",), cps=(590, 313), bmp_probs=(0.0, 1.0),
                        parcel_probs=(1.0,), hosts=())
     assert stochastic.eligible_indices("1") == [0]
@@ -122,6 +186,7 @@ def test_zero_weight_bmp_excluded_only_from_stochastic_selection() -> None:
 
 
 def test_zero_weight_parcel_ignored_stochastically_but_not_deterministically() -> None:
+    """Verify zero weight parcel ignored stochastically but not deterministically."""
     pool = _pool(pids=("1", "2"), cps=(590,), bmp_probs=(1.0,),
                  hosts=(), parcel_probs=(0.0, 1.0))
     assert pool.active_selection_indices().tolist() == [1]
@@ -131,6 +196,7 @@ def test_zero_weight_parcel_ignored_stochastically_but_not_deterministically() -
 
 
 def test_seeded_placement_order_includes_each_eligible_pair() -> None:
+    """Verify seeded placement order includes each eligible pair."""
     pool = _pool(pids=("1", "2", "3"), cps=(313, 590),
                  bmp_probs=(0.5, 0.5), parcel_probs=(0.2, 0.3, 0.5))
     ctx = _context(pool, seed=11)
@@ -149,6 +215,7 @@ def test_seeded_placement_order_includes_each_eligible_pair() -> None:
 
 
 def test_no_repeated_or_nonhost_feedlot_application() -> None:
+    """Verify no repeated or nonhost feedlot application."""
     pool = _pool(deterministic_parcels=True, deterministic_bmps=True)
     ctx = _context(pool)
     cursor = 0

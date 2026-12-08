@@ -84,7 +84,22 @@ suite from the repository root.
 ```bash
 python -m pip install -e ".[native,dev]"
 python -m pytest tests
+python scripts/check_docstrings.py
 ```
+
+Every maintained Python module and named function needs a NumPy-style
+docstring, including private and nested helpers, methods, scripts and tests.
+Use a concise purpose statement, document arguments under `Parameters`, and
+describe returned or yielded values under `Returns` or `Yields`. Record units,
+array dimensions, side effects and raised exceptions where they are part of
+the contract. Methods can omit `self` and `cls`; standalone functions should
+document explicit context arguments.
+
+The documentation check parses source without importing it. It checks coverage,
+parameter names against signatures, and the structure of parameter/result
+entries; reviewers still need to verify scientific meaning and prose accuracy.
+It also runs through `tests/test_docstring_coverage.py`. To check a subset, use
+`python scripts/check_docstrings.py src/basin_bmp_sim/science`.
 
 For changes confined to the model-independent workflow, a lighter environment
 supports these focused checks.

@@ -99,6 +99,18 @@ def _trunc_normal(
         raise ValueError("Normal sample size must be >= 1")
 
     def in_support(value: float) -> bool:
+        """Check a proposal against the active normal-sampling bounds.
+
+        Parameters
+        ----------
+        value : float
+            Candidate sample to compare with the closed support interval.
+
+        Returns
+        -------
+        bool
+            True when the proposal is within every supplied bound.
+        """
         return (low is None or value >= low) and (high is None or value <= high)
 
     if sd == 0.0:
@@ -147,6 +159,7 @@ def _piecewise_quantile_sample(
     size: int = 1,
 ) -> np.ndarray:
     """Sample values from piecewise percentile statistics.
+
     Parameters
     ----------
     self : Model
@@ -161,6 +174,7 @@ def _piecewise_quantile_sample(
     -------
     numpy.ndarray
         Sampled values interpolated between the supplied percentile points.
+
     Raises
     ------
     ValueError

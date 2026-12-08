@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+from decimal import Decimal, InvalidOperation
+from numbers import Integral
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
 
 import numpy as np
@@ -34,6 +36,30 @@ def _normalize_integer_identifier_value(
     ``NULL`` is reserved for package-wide default rows in tables whose schema
     explicitly permits defaults. The legacy ``"*"`` sentinel is rejected so
     every non-null PID is always a real parcel identifier.
+
+    Parameters
+    ----------
+    value : int, float or str
+        Scalar parcel ID; integer text is parsed without binary floating-point
+        rounding.
+    label : str
+        Input/table label included in validation errors and diagnostics.
+    allow_null : bool
+        Whether the corresponding identifier may be null to represent a default
+        row.
+
+    Returns
+    -------
+    int or None
+        Exact integral parcel identifier, or ``None`` only when null defaults
+        are explicitly permitted. Precision already lost in an incoming float
+        cannot be recovered.
+
+    Raises
+    ------
+    ValueError
+        If the value is Boolean, blank, a legacy wildcard, fractional,
+        nonfinite, or null without explicit permission.
     """
     if value is None or pd.isna(value):
         if allow_null:
@@ -50,11 +76,15 @@ def _normalize_integer_identifier_value(
                 f"{label} uses the legacy '*' parcel default; use NULL pid for a default row"
             )
         value = text
+    if isinstance(value, Integral):
+        return int(value)
     try:
-        numeric = float(value)
-    except (TypeError, ValueError) as exc:
+        # Decimal preserves large integer strings and detects fractional text
+        # that binary64 would round to an apparently integral parcel ID.
+        numeric = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError) as exc:
         raise ValueError(f"{label}={value!r} must be an integer parcel identifier") from exc
-    if not np.isfinite(numeric) or not numeric.is_integer():
+    if not numeric.is_finite() or numeric != numeric.to_integral_value():
         raise ValueError(f"{label}={value!r} must be a finite integer parcel identifier")
     return int(numeric)
 
@@ -62,7 +92,25 @@ def _normalize_integer_identifier_value(
 def _normalize_text_identifier_value(
     value: Any, label: str, *, allow_null: bool = False
 ) -> Optional[str]:
-    """Normalize an outlet-style identifier while optionally permitting NULL defaults."""
+    """Normalize an outlet-style identifier while optionally permitting NULL defaults.
+
+    Parameters
+    ----------
+    value : str, int, float or None
+        Outlet-style ID whose trimmed text is preserved; nulls are accepted
+        only when ``allow_null`` is true.
+    label : str
+        Input/table label included in validation errors and diagnostics.
+    allow_null : bool
+        Whether the corresponding identifier may be null to represent a default
+        row.
+
+    Returns
+    -------
+    str or None
+        Trimmed nonempty textual identifier, or ``None`` only when the schema
+        allows a null default.
+    """
     if value is None or pd.isna(value):
         if allow_null:
             return None
@@ -87,7 +135,30 @@ def _normalize_identifier_columns(
     allow_null_pid: bool = False,
     allow_null_oid: bool = False,
 ) -> pd.DataFrame:
-    """Return a copy with canonical integer PIDs and normalized outlet IDs."""
+    """Return a copy with canonical integer PIDs and normalized outlet IDs.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Input attribute rows copied before canonicalizing requested
+        PID/downstream and outlet identifier columns.
+    columns : Sequence[str]
+        Identifier columns to normalize; PIDs become integers and outlet IDs
+        remain text.
+    label : str
+        Input/table label included in validation errors and diagnostics.
+    allow_null_pid : bool
+        Whether the corresponding identifier may be null to represent a default
+        row.
+    allow_null_oid : bool
+        Whether the corresponding identifier may be null to represent a default
+        row.
+
+    Returns
+    -------
+    pd.DataFrame
+        A copy with canonical integer PIDs and normalized outlet IDs.
+    """
     out = df.copy()
     for column in columns:
         if column not in out.columns:
@@ -119,7 +190,21 @@ def _validate_explicit_references(
     label: str,
     allow_default: bool = False,
 ) -> None:
-    """Reject explicit foreign-key values that do not exist in the target universe."""
+    """Reject explicit foreign-key values that do not exist in the target universe.
+
+    Parameters
+    ----------
+    values : iterable
+        Input identifier values whose non-null explicit references must belong
+        to the complete source universe.
+    valid_values : iterable
+        Complete permitted source identifiers, including parcels outside a
+        clipped model domain when applicable.
+    label : str
+        Input/table label included in validation errors and diagnostics.
+    allow_default : bool
+        Whether null identifiers are allowed as shared default rows.
+    """
     valid = set(valid_values)
     supplied = set()
     saw_null = False
@@ -136,7 +221,22 @@ def _validate_explicit_references(
 
 
 def _sort_input_table(df: pd.DataFrame, keys: Sequence[str]) -> pd.DataFrame:
-    """Return deterministic row ordering without changing stored key values."""
+    """Return deterministic row ordering without changing stored key values.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Rows to order by stable textual representations of the requested
+        identifier keys; stored key values are not converted.
+    keys : sequence of str
+        Identifier columns used for deterministic row ordering; missing keys
+        are ignored.
+
+    Returns
+    -------
+    pd.DataFrame
+        Deterministic row ordering without changing stored key values.
+    """
     if df.empty or not keys:
         return df.reset_index(drop=True)
     out = df.copy()
@@ -216,6 +316,26 @@ def _read_gpkg_input_table(
     The GeoPackage is a physical container only: each logical dataset retains
     its own normalized relational table and downstream model contracts remain
     unchanged.
+
+    Parameters
+    ----------
+    package_path : Union[str, Path]
+        Path to the source file or GeoPackage read by this operation.
+    table_name : str
+        Logical GeoPackage table name.
+    required_cols : Sequence[str]
+        Column or mapping names required or interpreted by this operation.
+    label : str
+        Input/table label included in validation errors and diagnostics.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Normalized required attribute table with validated key columns and
+        identifier types, sorted deterministically.
     """
     package = Path(package_path)
     if not package.exists():
@@ -264,7 +384,28 @@ def _try_read_gpkg_input_table(
     label: str,
     logger: Any,
 ) -> Optional[pd.DataFrame]:
-    """Read an optional GeoPackage attribute table, returning ``None`` if absent."""
+    """Read an optional GeoPackage attribute table, returning ``None`` if absent.
+
+    Parameters
+    ----------
+    package_path : Union[str, Path]
+        Path to the source file or GeoPackage read by this operation.
+    table_name : str
+        Logical GeoPackage table name.
+    required_cols : Sequence[str]
+        Column or mapping names required or interpreted by this operation.
+    label : str
+        Input/table label included in validation errors and diagnostics.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+
+    Returns
+    -------
+    pandas.DataFrame or None
+        Normalized attribute table, or ``None`` only when the named optional
+        table is absent; other read/validation failures propagate.
+    """
     try:
         return _read_gpkg_input_table(
             package_path, table_name, required_cols, label, logger
@@ -283,7 +424,36 @@ def _load_fixed_numeric_variable_table(
     domain: Any = None,
     input_tables: Optional[Mapping[str, pd.DataFrame]] = None,
 ) -> Optional[pd.DataFrame]:
-    """Load a deterministic per-variable table using the standard input schema."""
+    """Load a deterministic per-variable table using the standard input schema.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    table_name : str
+        Logical GeoPackage table name.
+    key_cols : Sequence[str]
+        Column or mapping names required or interpreted by this operation.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+    required : bool, optional
+        Whether absence of the named source table is an error instead of
+        returning ``None``.
+    domain : ParameterBounds or None, optional
+        Optional numeric physical domain for the fixed ``value`` column; this
+        is unrelated to spatial clipping.
+    input_tables : Optional[Mapping[str, pd.DataFrame]]
+        Already resolved input tables keyed by logical table name; absent
+        tables may be read from configured sources.
+
+    Returns
+    -------
+    pandas.DataFrame or None
+        Unique key/value rows with finite fixed values and optional physical-
+        domain validation; ``None`` when an optional source table is absent.
+    """
     table = _read_model_input_table(
         cfg, table_name, key_cols, logger, required=required, input_tables=input_tables,
     )
@@ -307,6 +477,34 @@ def _read_model_input_table(
     *, required: bool = False,
     input_tables: Optional[Mapping[str, pd.DataFrame]] = None,
 ) -> Optional[pd.DataFrame]:
+    """Use a resolved input table or read its configured GeoPackage source.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    table_name : str
+        Logical GeoPackage table name.
+    keys : Sequence[str]
+        Column or mapping names required or interpreted by this operation.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+    required : bool, optional
+        Whether absence of the named source table is an error instead of
+        returning ``None``.
+    input_tables : Optional[Mapping[str, pd.DataFrame]]
+        Already resolved input tables keyed by logical table name; absent
+        tables may be read from configured sources.
+
+    Returns
+    -------
+    pandas.DataFrame or None
+        Independent copy of an already resolved table or a normalized table
+        read from the configured parcel package; ``None`` when an optional
+        table is absent.
+    """
     if input_tables is not None and table_name in input_tables:
         return input_tables[table_name].copy()
     reader = _read_gpkg_input_table if required else _try_read_gpkg_input_table
@@ -319,7 +517,28 @@ def _load_table_source(
     label: str,
     logger: Any,
 ) -> pd.DataFrame:
-    """Load a logical input table from either an in-memory frame or CSV path(s)."""
+    """Load a logical input table from either an in-memory frame or CSV path(s).
+
+    Parameters
+    ----------
+    source : pandas.DataFrame, path-like, sequence of path-like, or None
+        Input rows or CSV path(s), with logical identifiers and
+        fixed/distribution columns. An absent source is accepted only by
+        optional loaders.
+    required_cols : Sequence[str]
+        Column or mapping names required or interpreted by this operation.
+    label : str
+        Input/table label included in validation errors and diagnostics.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Independent normalized and deterministically ordered rows from the in-
+        memory frame or concatenated CSV sources.
+    """
     if isinstance(source, pd.DataFrame):
         frame = normalize_columns(source.copy())
         require_columns(frame, required_cols, label, logger)
@@ -332,8 +551,9 @@ def _normalize_pathway_label(value: Any) -> str:
 
     Parameters
     ----------
-    value : Any
-        Input value to normalize or evaluate.
+    value : str or object
+        Scalar transport-pathway label, stringified and normalized by
+        lowercasing, replacing underscores, and collapsing whitespace.
 
     Returns
     -------
@@ -353,8 +573,8 @@ def _normalize_pathway_column(df: pd.DataFrame, label: str, logger: Any) -> pd.D
 
     Parameters
     ----------
-    df : pd.DataFrame
-        Input table to process.
+    df : pandas.DataFrame
+        Table whose optional ``pathway`` column is normalized in place.
     label : str
         Context label used in diagnostics and validation errors.
     logger : Any
@@ -362,8 +582,9 @@ def _normalize_pathway_column(df: pd.DataFrame, label: str, logger: Any) -> pd.D
 
     Returns
     -------
-    pd.DataFrame
-        Copy of the table with normalized pathway labels.
+    pandas.DataFrame
+        The supplied frame after in-place pathway normalization; returned
+        unchanged when no pathway column exists.
 
     Raises
     ------
@@ -386,7 +607,8 @@ def _normalize_pollutant_column(df: pd.DataFrame, col: str, label: str, logger: 
     Parameters
     ----------
     df : pandas.DataFrame
-        Input table.
+        Table whose requested pollutant column is normalized in place to the
+        supported TN, TP, or TSS labels.
     col : str
         Name of the pollutant column.
     label : str
@@ -397,7 +619,8 @@ def _normalize_pollutant_column(df: pd.DataFrame, col: str, label: str, logger: 
     Returns
     -------
     pandas.DataFrame
-        Dataframe with standardized pollutant labels.
+        The supplied frame after in-place canonicalization of the selected
+        pollutant column.
 
     Raises
     ------
@@ -414,7 +637,23 @@ def _normalize_pollutant_column(df: pd.DataFrame, col: str, label: str, logger: 
 
 
 def _normalize_huc12(value: Any, *, label: str) -> str:
-    """Normalize and validate one HUC12 code as a 12-character text value."""
+    """Normalize and validate one HUC12 code as a 12-character text value.
+
+    Parameters
+    ----------
+    value : str or int
+        Source HUC12 value whose stripped decimal representation must already
+        contain exactly 12 digits.
+    label : str
+        Input/table label included in validation errors and diagnostics.
+
+    Returns
+    -------
+    str
+        Exactly 12 decimal digits representing the HUC12 code. Leading zeros
+        must already be present; this helper neither pads nor interprets
+        floating-point text.
+    """
     if value is None or pd.isna(value):
         raise ValueError(f"{label} must not be null")
     text = str(value).strip()

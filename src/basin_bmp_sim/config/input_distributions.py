@@ -39,6 +39,14 @@ def validate_physical_distribution_rows(df: pd.DataFrame, label: str) -> None:
     any explicit endpoints/percentiles must nevertheless be physically valid.
     Standard deviation is a spread parameter and is checked separately by
     :func:`validate_numeric_distribution_rows`.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame or None
+        Canonical fixed/distribution statistics to check against the table or
+        named-parameter domain; an absent or empty frame is accepted.
+    label : str
+        Input/table label included in validation errors and diagnostics.
     """
     if df is None or df.empty:
         return
@@ -66,13 +74,14 @@ def validate_physical_distribution_rows(df: pd.DataFrame, label: str) -> None:
 def validate_stats_rows(df: pd.DataFrame, label: str) -> None:
     """Validate every row using the shared numeric input-distribution schema.
 
-        Parameters
-        ----------
-        df : pd.DataFrame
-            Input table to process.
-        label : str
-            Context label used in diagnostics and validation errors.
-
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Input rows containing one valid numeric distribution specification per
+        row, with optional parameter-specific bounds.
+    label : str
+        Logical table name selecting any table-level physical domain and
+        identifying validation errors.
     """
     validate_numeric_distribution_rows(df, label)
     validate_physical_distribution_rows(df, label)

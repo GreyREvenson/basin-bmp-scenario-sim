@@ -23,6 +23,14 @@ from reference_backend.inventory_demo import create_evaluator
 
 
 def strategy():
+    """Construct a physical inventory strategy with known eligibility and costs.
+
+    Returns
+    -------
+    dict
+        Fixture mapping containing ``schema_version``, ``base_seed``,
+        ``n_realizations``, ``max_placements``, ``practices``, ``parcels``.
+    """
     return {"schema_version": 1, "base_seed": 42, "n_realizations": 3, "max_placements": 1,
             "practices": [{"cps": 340, "weight": 1}],
             "parcels": [{"pid": p, "area_ha": area, "perim_m": 400, "weight": 1, "eligible_cps": [340]}
@@ -30,6 +38,14 @@ def strategy():
 
 
 def config():
+    """Build the declared recharge evaluator configuration for the test.
+
+    Returns
+    -------
+    dict
+        Fixture mapping containing ``schema_version``, ``evaluation_base_seed``,
+        ``factory``, ``parameters``, ``metrics``.
+    """
     return {"schema_version": 1, "evaluation_base_seed": 42,
             "factory": "reference_backend.inventory_demo:create_evaluator",
             "parameters": {"parcel_area_ha": {"a": 2, "b": 3}, "baseline_recharge_mm": 100,
@@ -42,6 +58,18 @@ def config():
 
 @pytest.fixture
 def files(tmp_path):
+    """Generate inventory files and write their evaluation configuration.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+
+    Returns
+    -------
+    tuple
+        Fixture values in the order ``e``, ``root``.
+    """
     s, e, root = tmp_path / "strategy.yaml", tmp_path / "evaluation.yaml", tmp_path / "inventories"
     s.write_text(yaml.safe_dump(strategy()), encoding="utf-8")
     e.write_text(yaml.safe_dump(config()), encoding="utf-8")
@@ -50,6 +78,7 @@ def files(tmp_path):
 
 
 def test_deterministic_and_stochastic_evaluators_preserve_inventory():
+    """Verify deterministic and stochastic evaluators preserve inventory."""
     cfg = config()
     inventory = BMPStrategy(strategy()).generate(1, 7)
     original = deepcopy(inventory)
@@ -65,6 +94,20 @@ def test_deterministic_and_stochastic_evaluators_preserve_inventory():
     deterministic = create_evaluator(cfg["parameters"], {})
     assert evaluate_inventory(inventory, deterministic, metrics, 42)["values"] == evaluate_inventory(inventory, deterministic, metrics, 43)["values"]
     def mutating(copy, rng):
+        """Alter the evaluator-owned inventory copy after calculating its response.
+
+        Parameters
+        ----------
+        copy : object
+            Copy supplied by the fixture or patched caller.
+        rng : numpy.random.Generator
+            Seeded random generator used for reproducible fixture calculations.
+
+        Returns
+        -------
+        object
+            Constructed or selected ``values`` fixture value.
+        """
         values = deterministic(copy, rng)
         copy["placements"].clear()
         return values
@@ -74,10 +117,25 @@ def test_deterministic_and_stochastic_evaluators_preserve_inventory():
 
 
 def test_general_signed_metric_and_paired_change():
+    """Verify general signed metric and paired change."""
     inventory = BMPStrategy(strategy()).generate(1, 7)
     metrics = parse_metrics([{"name": "carbon_flux", "unit": "kg C/day", "spatial_support": "custom region",
                               "location_ids": ["region-1"], "temporal_support": "daily mean", "paired_baseline": True}])
     def evaluate(inv, rng):
+        """Evaluate the synthetic inventory response for this regression.
+
+        Parameters
+        ----------
+        inv : object
+            Inv supplied by the fixture or patched caller.
+        rng : numpy.random.Generator
+            Seeded random generator used for reproducible fixture calculations.
+
+        Returns
+        -------
+        dict
+            Fixture mapping containing ``carbon_flux``.
+        """
         return {"carbon_flux": {"region-1": {"scenario": -2, "baseline": 3}}}
     evaluate.metric_specs = metrics
     result = evaluate_inventory(inventory, evaluate, metrics, 7)
@@ -96,10 +154,33 @@ def test_general_signed_metric_and_paired_change():
     (lambda r: r["treated_area_proxy"]["a"].update(baseline=0), "unknown"),
 ])
 def test_invalid_model_responses(mutate, match):
+    """Verify invalid model responses.
+
+    Parameters
+    ----------
+    mutate : object
+        Mutation applied to the otherwise valid test input.
+    match : str
+        Pattern expected in the reported error or diagnostic text.
+    """
     cfg = config()
     inventory = BMPStrategy(strategy()).generate(1, 7)
     evaluator = create_evaluator(cfg["parameters"], {})
     def bad(inv, rng):
+        """Mutate valid evaluator results to exercise contract rejection.
+
+        Parameters
+        ----------
+        inv : object
+            Inv supplied by the fixture or patched caller.
+        rng : numpy.random.Generator
+            Seeded random generator used for reproducible fixture calculations.
+
+        Returns
+        -------
+        object
+            Constructed or selected ``r`` fixture value.
+        """
         r = evaluator(inv, rng)
         mutate(r)
         return r
@@ -115,6 +196,15 @@ def test_invalid_model_responses(mutate, match):
     (lambda i: i["placements"][0].update(placement_id=2), "placement_id"),
 ])
 def test_invalid_inventory(mutate, match):
+    """Verify invalid inventory.
+
+    Parameters
+    ----------
+    mutate : object
+        Mutation applied to the otherwise valid test input.
+    match : str
+        Pattern expected in the reported error or diagnostic text.
+    """
     inventory = BMPStrategy(strategy()).generate(1, 7)
     mutate(inventory)
     with pytest.raises(ValueError, match=match):
@@ -122,6 +212,15 @@ def test_invalid_inventory(mutate, match):
 
 
 def test_file_evaluation_and_summary(files, tmp_path):
+    """Verify file evaluation and summary.
+
+    Parameters
+    ----------
+    files : object
+        Files supplied by the fixture or patched caller.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     cfg, root = files
     first = evaluate_ensemble(cfg, root, tmp_path / "eval1")
     second = evaluate_ensemble(cfg, root, tmp_path / "eval2")
@@ -151,6 +250,19 @@ def test_file_evaluation_and_summary(files, tmp_path):
     ("missing_hashes", "regenerate"), ("extra", "file set"),
 ])
 def test_bad_source_rejected_before_output(files, tmp_path, change, match):
+    """Verify bad source rejected before output.
+
+    Parameters
+    ----------
+    files : object
+        Files supplied by the fixture or patched caller.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    change : str
+        Input change or paired environmental change exercised by the test.
+    match : str
+        Pattern expected in the reported error or diagnostic text.
+    """
     cfg, root = files
     manifest = root / "run_manifest.json"
     if change == "inventory":
@@ -170,6 +282,17 @@ def test_bad_source_rejected_before_output(files, tmp_path, change, match):
 
 
 def test_asset_mutation_leaves_incomplete_manifest(files, tmp_path, monkeypatch):
+    """Verify asset mutation leaves incomplete manifest.
+
+    Parameters
+    ----------
+    files : object
+        Files supplied by the fixture or patched caller.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     cfg_path, root = files
     asset = tmp_path / "asset.txt"
     asset.write_text("original")
@@ -198,6 +321,19 @@ def factory(parameters, input_files):
 
 @pytest.mark.parametrize("filename", ["evaluation.yaml", "evaluation_1.json", "evaluation_extra.json", "summary.json"])
 def test_tampered_evaluation_output_stays_incomplete(files, tmp_path, monkeypatch, filename):
+    """Verify tampered evaluation output stays incomplete.
+
+    Parameters
+    ----------
+    files : object
+        Files supplied by the fixture or patched caller.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    filename : str
+        Path used for the filename fixture or test output.
+    """
     from basin_bmp_sim.execution import evaluate_inventory as runner
 
     config_path, inventories = files
@@ -205,6 +341,18 @@ def test_tampered_evaluation_output_stays_incomplete(files, tmp_path, monkeypatc
     verify_inventories = runner.inventory_source
 
     def change_output_during_input_recheck(root):
+        """Corrupt a completed output while source inventories are rechecked.
+
+        Parameters
+        ----------
+        root : pathlib.Path
+            Path used for the root fixture or test output.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``verify_inventories``.
+        """
         if (output / "summary.json").exists():
             (output / filename).write_bytes(b"changed")
         return verify_inventories(root)
@@ -216,6 +364,7 @@ def test_tampered_evaluation_output_stays_incomplete(files, tmp_path, monkeypatc
 
 
 def test_evaluator_import_independent_of_native_science_and_generator():
+    """Verify evaluator import independent of native science and generator."""
     import basin_bmp_sim
     env = dict(os.environ, PYTHONPATH=str(Path(basin_bmp_sim.__file__).resolve().parents[1]))
     code = ("import sys; from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble; "
@@ -231,6 +380,15 @@ def test_evaluator_import_independent_of_native_science_and_generator():
     (lambda m: m[0].update(unit=""), "nonempty string"),
 ])
 def test_invalid_metric_declaration(mutate, match):
+    """Verify invalid metric declaration.
+
+    Parameters
+    ----------
+    mutate : object
+        Mutation applied to the otherwise valid test input.
+    match : str
+        Pattern expected in the reported error or diagnostic text.
+    """
     metrics = config()["metrics"]
     mutate(metrics)
     with pytest.raises(ValueError, match=match):
@@ -238,6 +396,7 @@ def test_invalid_metric_declaration(mutate, match):
 
 
 def test_empty_inventory_is_a_valid_zero_intervention_scenario():
+    """Verify empty inventory is a valid zero intervention scenario."""
     cfg = strategy()
     cfg["max_placements"] = 0
     inv = BMPStrategy(cfg).generate(1, 7)
@@ -249,11 +408,36 @@ def test_empty_inventory_is_a_valid_zero_intervention_scenario():
 
 
 def test_generation_detects_changed_export_before_completion(tmp_path, monkeypatch):
+    """Verify generation detects changed export before completion.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     source = tmp_path / "strategy.yaml"
     source.write_text(yaml.safe_dump(strategy()), encoding="utf-8")
     output = tmp_path / "inventories"
     original = BMPStrategy.generate
     def mutate_previous(self, realization_id, seed):
+        """Corrupt an earlier inventory while generating the next realization.
+
+        Parameters
+        ----------
+        self : BMPStrategy
+            Strategy instance whose generation method is temporarily patched.
+        realization_id : int
+            Identifier of the physical or scientific realization.
+        seed : int
+            Seed selecting the reproducible random sequence.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``original``.
+        """
         if realization_id == 2:
             (output / "inventory_1.json").write_text("{}")
         return original(self, realization_id, seed)

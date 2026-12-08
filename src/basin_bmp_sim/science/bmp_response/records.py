@@ -32,4 +32,12 @@ class BMPResponseInputs:
     recovery_gains: tuple[float, ...] | None = None
 
     def efficiency_maps(self) -> list[dict[str, float]]:
+        """Copy the immutable response-efficiency tuples into pathway mappings.
+
+        Returns
+        -------
+        list of dict of str to float
+            Fresh mutable pathway-efficiency mappings in pollutant order; changing
+            these mappings does not change the stored immutable response tuples.
+        """
         return [dict(row) for row in self.efficiency_by_pollutant]

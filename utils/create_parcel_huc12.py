@@ -28,6 +28,19 @@ OUTPUT_TABLE = "parcel_huc12"
 
 
 def _normalize_huc12(value: object) -> str:
+    """Validate and normalize a twelve-digit HUC12 identifier.
+
+    Parameters
+    ----------
+    value : object
+        Source scalar to normalize or validate before using it in the
+        generated inputs.
+
+    Returns
+    -------
+    str
+        Normalized identifier or category suitable for matching and output.
+    """
     if value is None or pd.isna(value):
         raise ValueError("HUC12 values must not be null")
     text = str(value).strip()
@@ -39,6 +52,21 @@ def _normalize_huc12(value: object) -> str:
 
 
 def _read_parcels(path: Path, layer: str) -> gpd.GeoDataFrame:
+    """Read schema-v3 parcel IDs and validate their geometries and CRS.
+
+    Parameters
+    ----------
+    path : Path
+        Parcel GeoPackage whose feature IDs and polygon geometry are
+        required.
+    layer : str
+        Layer or table name selected within the input GeoPackage.
+
+    Returns
+    -------
+    geopandas.GeoDataFrame
+        Validated parcel geometries and recovered stable identifiers.
+    """
     parcels = gpd.read_file(path, layer=layer, fid_as_index=True, engine="pyogrio")
     if parcels.empty:
         raise ValueError(f"Parcel layer {layer!r} is empty")
@@ -69,7 +97,26 @@ def assign_parcels_to_huc12(
     huc_layer: Optional[str] = None,
     huc12_field: str = "huc12",
 ) -> pd.DataFrame:
-    """Return dominant-HUC12 assignments and overlap fractions."""
+    """Return dominant-HUC12 assignments and overlap fractions.
+
+    Parameters
+    ----------
+    parcel_path : Path
+        Input parcel GeoPackage path.
+    huc_path : Path
+        Polygon dataset supplying watershed boundaries.
+    parcel_layer : str
+        Name of the parcel feature layer in the GeoPackage.
+    huc_layer : Optional[str]
+        Watershed polygon layer to read or write.
+    huc12_field : str
+        Source column containing twelve-digit HUC12 identifiers.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One dominant HUC12 and area fraction for every parcel.
+    """
     parcels = _read_parcels(parcel_path, parcel_layer)
     hucs = gpd.read_file(huc_path, layer=huc_layer) if huc_layer else gpd.read_file(huc_path)
     if hucs.empty:
@@ -140,8 +187,32 @@ def assign_parcels_to_huc12(
 
 
 def write_parcel_huc12(parcel_path: Path, assignments: pd.DataFrame) -> None:
-    """Replace ``parcel_huc12`` in an existing GeoPackage and register it."""
+    """Replace ``parcel_huc12`` in an existing GeoPackage and register it.
+
+    Parameters
+    ----------
+    parcel_path : Path
+        Input parcel GeoPackage path.
+    assignments : pd.DataFrame
+        Parcel-to-watershed relationships, with pid, watershed identifier
+        and area_fraction columns.
+
+    Raises
+    ------
+    sqlite3.Error
+        If the relationship rows, registration or transaction cannot be written.
+        Existing assignments are preserved when the transaction fails.
+
+    Notes
+    -----
+    Replacement and GeoPackage registration share one explicit SQLite
+    transaction. Any insert or registration error restores the previous
+    relationship table and its metadata.
+    """
     with sqlite3.connect(parcel_path) as con:
+        # SQLite starts implicit transactions on DML, not DROP/CREATE.
+        # Include the schema replacement so failed inserts restore old data.
+        con.execute("BEGIN IMMEDIATE")
         con.execute(f'DROP TABLE IF EXISTS "{OUTPUT_TABLE}"')
         con.execute(
             f'''CREATE TABLE "{OUTPUT_TABLE}" (
@@ -176,6 +247,7 @@ def write_parcel_huc12(parcel_path: Path, assignments: pd.DataFrame) -> None:
 
 
 def main() -> None:
+    """Assign dominant HUC12 polygons and update parcel relationships."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("parcels", type=Path, help="Parcel GeoPackage to update")
     parser.add_argument("huc12_polygons", type=Path, help="Polygon dataset containing HUC12 boundaries")

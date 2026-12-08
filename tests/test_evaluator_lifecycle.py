@@ -22,25 +22,63 @@ METRICS = (MetricSpec("response", "m3", "study_area", ("basin",), "annual", True
 
 
 class ResourceEvaluator:
+    """Test double implementing Resource Evaluator."""
     metric_specs = METRICS
 
     def __init__(self, closed):
+        """Initialize the test double and its stored inputs.
+
+        Parameters
+        ----------
+        closed : object
+            Closed supplied by the fixture or patched caller.
+        """
         self.closed = closed
 
     def __call__(self, inventory, rng):
+        """Execute the configured test-double behavior.
+
+        Parameters
+        ----------
+        inventory : dict
+            Physical BMP inventory supplied to the evaluator under test.
+        rng : numpy.random.Generator
+            Seeded random generator used for reproducible fixture calculations.
+
+        Returns
+        -------
+        dict
+            Fixture mapping containing ``response``.
+        """
         return {"response": {"basin": {"baseline": 10, "scenario": -2}}}
 
     def close(self):
+        """Record that the evaluator close hook was called."""
         self.closed.append("closed")
 
 
 def test_prepared_evaluator_owns_resources_and_copies_factory_configuration():
+    """Verify prepared evaluator owns resources and copies factory configuration."""
     closed = []
     parameters = {"nested": {"value": 1}}
     assets = {"input": Path("input.csv")}
     original = deepcopy(parameters)
 
     def factory(params, paths):
+        """Create the evaluator or resource double used by this regression.
+
+        Parameters
+        ----------
+        params : object
+            Parameters supplied to the model or request test double.
+        paths : object
+            Paths supplied by the fixture or patched caller.
+
+        Returns
+        -------
+        ResourceEvaluator
+            Result of the fixture call to ``ResourceEvaluator``.
+        """
         params["nested"]["value"] = 100
         paths.clear()
         return ResourceEvaluator(closed)
@@ -64,6 +102,15 @@ def test_prepared_evaluator_owns_resources_and_copies_factory_configuration():
     ("not_callable", "must return a callable"),
 ])
 def test_prepared_resource_closed_when_contract_validation_fails(problem, match):
+    """Verify prepared resource closed when contract validation fails.
+
+    Parameters
+    ----------
+    problem : str
+        Invalid-input variant exercised by the regression.
+    match : str
+        Pattern expected in the reported error or diagnostic text.
+    """
     closed = []
     evaluator = ResourceEvaluator(closed)
     if problem == "missing_metrics":
@@ -82,7 +129,22 @@ def test_prepared_resource_closed_when_contract_validation_fails(problem, match)
 
 
 def test_plain_function_requires_declaration_but_no_cleanup_method():
+    """Verify plain function requires declaration but no cleanup method."""
     def evaluate(inventory, rng):
+        """Evaluate the synthetic inventory response for this regression.
+
+        Parameters
+        ----------
+        inventory : dict
+            Physical BMP inventory supplied to the evaluator under test.
+        rng : numpy.random.Generator
+            Seeded random generator used for reproducible fixture calculations.
+
+        Returns
+        -------
+        dict
+            Fixture mapping containing ``response``.
+        """
         return {"response": {"basin": {"baseline": 10, "scenario": 7}}}
     inventory = BMPStrategy(strategy()).generate(1, 7)
     with pytest.raises(ValueError, match="declare metric_specs"):
@@ -93,8 +155,17 @@ def test_plain_function_requires_declaration_but_no_cleanup_method():
 
 
 def test_cleanup_failure_does_not_hide_evaluation_failure(caplog):
+    """Verify cleanup failure does not hide evaluation failure.
+
+    Parameters
+    ----------
+    caplog : pytest.LogCaptureFixture
+        Fixture recording log messages emitted during the test.
+    """
     class BadCleanup(ResourceEvaluator):
+        """Test double implementing Bad Cleanup."""
         def close(self):
+            """Record closure, then raise the injected cleanup failure."""
             super().close()
             raise RuntimeError("cleanup failed")
     closed = []
@@ -107,8 +178,19 @@ def test_cleanup_failure_does_not_hide_evaluation_failure(caplog):
 
 
 def test_factory_failure_remains_factory_owned():
+    """Verify factory failure remains factory owned."""
     closed = []
     def factory(parameters, inputs):
+        """Create the evaluator or resource double used by this regression.
+
+        Parameters
+        ----------
+        parameters : dict
+            Scientific parameter values and fault-injection options for the evaluator
+            fixture.
+        inputs : object
+            Prepared scientific or physical input fixture used by this regression.
+        """
         resource = ResourceEvaluator(closed)
         try:
             raise ValueError("could not prepare model")
@@ -122,6 +204,7 @@ def test_factory_failure_remains_factory_owned():
 
 
 def test_invalid_close_is_rejected_and_factory_loading_is_explicit():
+    """Verify invalid close is rejected and factory loading is explicit."""
     evaluator = ResourceEvaluator([])
     evaluator.close = 7
     with pytest.raises(ValueError, match="close must be callable"):
@@ -136,6 +219,20 @@ def test_invalid_close_is_rejected_and_factory_loading_is_explicit():
 
 @pytest.fixture
 def resource_module(tmp_path, monkeypatch):
+    """Write an importable resource-owning evaluator for lifecycle tests.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+
+    Yields
+    ------
+    str
+        Response supplied by the fixture for this regression.
+    """
     module = tmp_path / "phase58_resource_evaluator.py"
     module.write_text('''
 from pathlib import Path
@@ -166,6 +263,17 @@ def create_evaluator(parameters, input_files):
 
 @pytest.mark.parametrize("failure", ["none", "evaluation", "cleanup"])
 def test_disk_runner_closes_resources_before_publishing_completion(tmp_path, resource_module, failure):
+    """Verify disk runner closes resources before publishing completion.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    resource_module : object
+        Resource module supplied by the fixture or patched caller.
+    failure : str
+        Failure selected by the parameterized test.
+    """
     strategy_path = tmp_path / "strategy.yaml"
     strategy_path.write_text(yaml.safe_dump(strategy()), encoding="utf-8")
     inventories = tmp_path / "inventories"

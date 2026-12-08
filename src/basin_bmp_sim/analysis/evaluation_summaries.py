@@ -7,6 +7,19 @@ from basin_bmp_sim.common.validation import finite
 
 
 def statistics(values):
+    """Compute exact descriptive statistics for scalar observations.
+
+    Parameters
+    ----------
+    values : array_like, shape (N,)
+        Nonempty finite scalar observations in their declared scientific
+        units.
+
+    Returns
+    -------
+    dict
+        Count, mean, sample SD and empirical 5th, 50th and 95th percentiles.
+    """
     array = np.asarray(values, dtype=float)
     with np.errstate(over="raise", invalid="raise"):
         try:
@@ -24,6 +37,21 @@ def summarize_evaluations(results, metrics):
 
     Each location and metric is summarized separately; no spatial aggregation or
     unit conversion is inferred. Sample SD is undefined for one observation.
+
+    Parameters
+    ----------
+    results : sequence of dict
+        Verified scientific evaluation records with inventory identities and
+        declared metric values.
+    metrics : sequence of MetricSpec
+        Declared scalar metrics, including units, spatial locations and
+        paired-baseline support.
+
+    Returns
+    -------
+    dict
+        Metric and physical-inventory summaries for the ordinary evaluation
+        ensemble.
     """
     if not results:
         raise ValueError("Cannot summarize an empty ensemble")
@@ -37,7 +65,23 @@ def summarize_evaluations(results, metrics):
 
 
 def summarize_metric_values(results, metrics):
-    """Describe declared metrics for any nonempty set of evaluation records."""
+    """Describe declared metrics for any nonempty set of evaluation records.
+
+    Parameters
+    ----------
+    results : sequence of dict
+        Verified scientific evaluation records with inventory identities and
+        declared metric values.
+    metrics : sequence of MetricSpec
+        Declared scalar metrics, including units, spatial locations and
+        paired-baseline support.
+
+    Returns
+    -------
+    dict
+        Descriptive summaries indexed by metric, location and response
+        quantity.
+    """
     if not results:
         raise ValueError("Cannot summarize an empty ensemble")
     summary = {}
@@ -50,7 +94,19 @@ def summarize_metric_values(results, metrics):
 
 
 def summarize_inventory_attributes(results):
-    """Summarize one record per physical inventory, without scientific responses."""
+    """Summarize one record per physical inventory, without scientific responses.
+
+    Parameters
+    ----------
+    results : sequence of dict
+        Verified scientific evaluation records with inventory identities and
+        declared metric values.
+
+    Returns
+    -------
+    dict
+        BMP-count statistics and known/unknown cost summaries.
+    """
     costs = [r["total_cost_usd"] for r in results if r["total_cost_usd"] is not None]
     return {"bmp_count": statistics([r["bmp_count"] for r in results]),
             "total_cost_usd": {"known": len(costs), "unknown": len(results) - len(costs),
@@ -58,7 +114,22 @@ def summarize_inventory_attributes(results):
 
 
 def distribution(values, *, method):
-    """Fixed-size histogram of observed values or a uniform reservoir."""
+    """Fixed-size histogram of observed values or a uniform reservoir.
+
+    Parameters
+    ----------
+    values : array_like, shape (N,)
+        Nonempty finite observed values retained for the histogram.
+    method : str
+        Provenance label distinguishing exact observations from a sampled
+        reservoir.
+
+    Returns
+    -------
+    dict
+        Histogram edges and counts, with observed values retained for small
+        samples.
+    """
     a = np.asarray(values, dtype=float)
     lo, hi = float(a.min()), float(a.max())
     # Constant ensembles (including large values) are represented by a point mass.

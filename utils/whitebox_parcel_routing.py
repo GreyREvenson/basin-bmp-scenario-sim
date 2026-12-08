@@ -40,6 +40,19 @@ def whitebox_d8_to_next(pointer: np.ndarray, valid: np.ndarray) -> np.ndarray:
     Invalid values or directions into masked/no-data cells cause an error;
     a flow pointing outside the raster becomes an outlet (-1). Index output
     uses int32 and therefore requires fewer than 2**31 raster cells.
+
+    Parameters
+    ----------
+    pointer : np.ndarray
+        Whitebox D8 direction codes aligned to the DEM grid.
+    valid : np.ndarray
+        Mask identifying usable DEM cells; True marks valid cells.
+
+    Returns
+    -------
+    numpy.ndarray, shape (N,)
+        Flat downstream cell indices for Whitebox D8 directions, with -1 for
+        terminal or invalid cells.
     """
     pointer = np.asarray(pointer)
     valid = np.asarray(valid, dtype=bool)
@@ -71,6 +84,12 @@ def validate_cell_dag(next_flat: np.ndarray) -> None:
 
     Iterative, O(cells) and recursion-free; the graph can contain many
     different headwaters and outlets, but no directed cycles.
+
+    Parameters
+    ----------
+    next_flat : np.ndarray
+        Flattened downstream cell indices, with negative indices denoting
+        terminal cells.
     """
     nxt = np.asarray(next_flat).reshape(-1)
     n = nxt.size
@@ -106,6 +125,18 @@ def validate_cell_dag(next_flat: np.ndarray) -> None:
 
 def _check_wbt_result(result: Any, label: str, output: Path) -> None:
     # The WhiteboxTools Python interface returns 0 on success.
+    """Require successful Whitebox execution and the expected output file.
+
+    Parameters
+    ----------
+    result : Any
+        WhiteboxTools return code or result inspected for success.
+    label : str
+        Human-readable context included in validation errors or figure
+        labels.
+    output : Path
+        Destination artifact path.
+    """
     if result not in (0, None) or not output.is_file() or output.stat().st_size == 0:
         raise RuntimeError(
             f'WhiteboxTools {label} failed (status={result!r}); expected {output}. '
@@ -130,6 +161,24 @@ def run_whitebox_d8(
     ``exe`` accepts an existing WhiteboxTools executable when the Python
     frontend is not installed. Without ``exe``, the ``whitebox`` Python
     frontend must be installed (``python -m pip install whitebox``).
+
+    Parameters
+    ----------
+    dem_file : str | Path
+        Source elevation raster used for routing and alignment checks.
+    output_dir : str | Path
+        Directory in which this operation writes its generated artifacts.
+    method : {'breach', 'fill'}
+        Whitebox depression-conditioning method applied before D8 routing.
+    breach_dist : int
+        Maximum breach search distance in raster cells.
+    exe : str | None
+        Optional WhiteboxTools executable path.
+
+    Returns
+    -------
+    pathlib.Path
+        Path to the generated Whitebox D8 pointer raster.
     """
     dem_file = Path(dem_file).resolve()
     output_dir = Path(output_dir).resolve()
@@ -152,6 +201,15 @@ def run_whitebox_d8(
         if not binary.is_file():
             raise ValueError(f'WhiteboxTools executable not found: {binary}')
         def run(cmd: list[str], output: Path) -> None:
+            """Run one Whitebox subprocess and require its expected raster output.
+
+            Parameters
+            ----------
+            cmd : list[str]
+                Subprocess command and arguments, passed without a shell.
+            output : Path
+                Destination artifact path.
+            """
             cp = subprocess.run([str(binary), *cmd], cwd=str(output_dir),
                                 capture_output=True, text=True, check=False)
             if cp.returncode != 0:
@@ -195,7 +253,20 @@ def run_whitebox_d8(
 def read_whitebox_pointers(
     pointer_path: str | Path, dem_path: str | Path,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Read and verify georeferenced pointer alignment with the source DEM."""
+    """Read and verify georeferenced pointer alignment with the source DEM.
+
+    Parameters
+    ----------
+    pointer_path : str | Path
+        Whitebox D8 pointer raster path.
+    dem_path : str | Path
+        Source elevation raster used for routing and alignment checks.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        Flattened downstream indices and the aligned valid-cell mask.
+    """
     with rasterio.open(dem_path) as dem_ds, rasterio.open(pointer_path) as pn_ds:
         if (dem_ds.shape != pn_ds.shape or dem_ds.crs != pn_ds.crs or
                 not dem_ds.transform.almost_equals(pn_ds.transform)):
@@ -220,6 +291,21 @@ def compute_parcel_origin_destinations(
     parcel it continues tracing. Unmodeled outlets receive destination 0.
     Traversal is memoized and O(number of raster cells), with no recursion.
     ``validate_cell_dag`` must be called before this function.
+
+    Parameters
+    ----------
+    parcel_codes : numpy.ndarray of int
+        Two-dimensional parcel-code raster, with zero marking background
+        cells.
+    next_flat : np.ndarray
+        Flattened downstream cell indices, with negative indices denoting
+        terminal cells.
+
+    Returns
+    -------
+    numpy.ndarray
+        First different downstream parcel code for each source cell,
+        reshaped to the parcel raster.
     """
     labels = np.asarray(parcel_codes, dtype=np.int32).reshape(-1)
     nxt = np.asarray(next_flat, dtype=np.int32).reshape(-1)
@@ -230,6 +316,18 @@ def compute_parcel_origin_destinations(
     dest = np.full(labels.size, -1, dtype=np.int32)
 
     def first_parcel_after_gap(start: int) -> int:
+        """Find the first downstream parcel after a background-cell segment.
+
+        Parameters
+        ----------
+        start : int
+            Flattened raster cell index at which downstream tracing begins.
+
+        Returns
+        -------
+        int
+            First downstream parcel code, or terminal zero when none is reached.
+        """
         path = []
         at = start
         while at >= 0 and labels[at] == 0 and gap_first[at] == -2:
@@ -283,7 +381,26 @@ def score_candidate_connections(
     *,
     cell_area_m2: float,
 ) -> list[dict]:
-    """Count each source-parcel cell once, not upstream stream throughflow."""
+    """Count each source-parcel cell once, not upstream stream throughflow.
+
+    Parameters
+    ----------
+    parcel_codes : np.ndarray
+        Parcel code raster aligned to the DEM; zero denotes background.
+    destinations : numpy.ndarray of int
+        First different downstream parcel codes, aligned with parcel_codes.
+    code_to_pid : Mapping[int, object]
+        Mapping from nonzero raster parcel codes to original parcel
+        identifiers.
+    cell_area_m2 : float
+        Area of one raster cell in square metres.
+
+    Returns
+    -------
+    list of dict
+        Sorted candidate parcel connections with origin-cell counts and
+        contributing areas.
+    """
     labels = np.asarray(parcel_codes, dtype=np.int32).reshape(-1)
     dest = np.asarray(destinations, dtype=np.int32).reshape(-1)
     if labels.shape != dest.shape or not np.isfinite(cell_area_m2) or cell_area_m2 <= 0:
@@ -331,6 +448,17 @@ def select_acyclic_connections(
     Exact ties are broken by lower numeric pid; OUTSIDE follows numeric pids.
     The globally strongest candidates are installed first. If a link would
     form a directed cycle, try the next candidate for its source parcel.
+
+    Parameters
+    ----------
+    candidates : list[dict]
+        Ordered candidate field names or downstream-connection records.
+
+    Returns
+    -------
+    tuple of list, list and dict
+        Accepted acyclic edges, ordered candidate diagnostics and
+        selection/validation counts.
     """
     by_source: dict[int, list[dict]] = {}
     for row in candidates:
@@ -400,7 +528,15 @@ def select_acyclic_connections(
 
 
 def write_candidate_diagnostics(path: str | Path, rows: list[dict]) -> None:
-    """Write auditable full candidate evidence atomically as a CSV."""
+    """Write auditable full candidate evidence atomically as a CSV.
+
+    Parameters
+    ----------
+    path : str | Path
+        Destination CSV for all candidate connections and selection reasons.
+    rows : list[dict]
+        Prepared table rows in the schema required by the writer.
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fields = ('upstream_pid', 'downstream_pid', 'origin_cells', 'origin_area_m2',

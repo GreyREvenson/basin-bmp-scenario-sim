@@ -17,6 +17,8 @@ from basin_bmp_sim.config.study import prepare_study
 
 @dataclass(frozen=True)
 class VerificationStudy:
+    """Read-only configuration, asset and strategy inputs for verification probes."""
+
     source: Path
     plan: dict
     config: dict
@@ -33,6 +35,21 @@ def prepare_verification_study(study_path, *, require_streaming=False):
 
     The configured workload is never resized. Acceptance samples the first two
     selected inventories per strategy/parameter set; portability runs them all.
+
+    Parameters
+    ----------
+    study_path : str or pathlib.Path
+        Path to the study YAML declaring strategies, evaluation and analysis
+        settings.
+    require_streaming : bool, optional
+        Whether to require streaming execution and batches of at least two
+        inventories for spawned-session probes.
+
+    Returns
+    -------
+    VerificationStudy
+        Prepared read-only study inputs, selected inventory IDs, scientific
+        experiment and paths protected from report output.
     """
     source = Path(study_path).expanduser().resolve(strict=True)
     with TemporaryDirectory(prefix="study-verification-plan-") as directory:

@@ -19,13 +19,37 @@ _SQLITE_SUFFIXES = frozenset({".gpkg", ".sqlite", ".sqlite3", ".db"})
 
 
 def read_bytes_with_sha256(path: Path) -> tuple[bytes, str]:
-    """Read one byte snapshot and return the digest of those exact bytes."""
+    """Read one byte snapshot and return the digest of those exact bytes.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem path of the artifact being read or written.
+
+    Returns
+    -------
+    tuple of bytes and str
+        Exact file snapshot and its lowercase SHA-256 digest.
+    """
     raw = path.read_bytes()
     return raw, sha256(raw).hexdigest()
 
 
 def read_verified_bytes(path: Path, expected_sha256: str) -> bytes:
-    """Return artifact bytes only when they match their declared digest."""
+    """Return artifact bytes only when they match their declared digest.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem path of the artifact being read or written.
+    expected_sha256 : str
+        Expected lowercase SHA-256 digest of the complete artifact bytes.
+
+    Returns
+    -------
+    bytes
+        Exact snapshot whose digest matches the recorded artifact hash.
+    """
     if not isinstance(expected_sha256, str) or len(expected_sha256) != 64:
         raise ValueError(f"Missing artifact hash: {path}")
     raw, digest = read_bytes_with_sha256(path)
@@ -35,6 +59,18 @@ def read_verified_bytes(path: Path, expected_sha256: str) -> bytes:
 
 
 def _file_content_sha256(path: Path) -> str:
+    """Hash a file incrementally without retaining all its bytes.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem path of the artifact being read or written.
+
+    Returns
+    -------
+    str
+        Lowercase SHA-256 digest of the file content.
+    """
     digest = sha256()
     with path.open("rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
@@ -43,7 +79,19 @@ def _file_content_sha256(path: Path) -> str:
 
 
 def sqlite_companions(path: Path) -> tuple[Path, ...]:
-    """SQLite may store committed data outside the main database file."""
+    """SQLite may store committed data outside the main database file.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem path of the artifact being read or written.
+
+    Returns
+    -------
+    tuple of pathlib.Path
+        WAL, shared-memory and rollback-journal sidecar paths for recognized
+        SQLite suffixes; otherwise an empty tuple.
+    """
     if path.suffix.lower() not in _SQLITE_SUFFIXES:
         return ()
     return tuple(path.with_name(path.name + suffix)
@@ -53,6 +101,13 @@ def sqlite_companions(path: Path) -> tuple[Path, ...]:
 def _require_stable_database(path: Path) -> None:
     # A live WAL may contain committed rows not present in the hashed main file.
     # Do not hash volatile journal contents or modify the operator's database.
+    """Reject active nonempty SQLite WAL or rollback-journal files.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem path of the artifact being read or written.
+    """
     for companion in sqlite_companions(path):
         if (not companion.name.endswith("-shm") and companion.exists()
                 and companion.stat().st_size > 0):
@@ -61,7 +116,19 @@ def _require_stable_database(path: Path) -> None:
 
 
 def source_file_sha256(path: Path) -> str:
-    """Hash a source file, checking for SQLite sidecar writes on both sides of the read."""
+    """Hash a source file, checking for SQLite sidecar writes on both sides of the read.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem path of the artifact being read or written.
+
+    Returns
+    -------
+    str
+        SHA-256 digest of a source whose database sidecars were checked before
+        and after reading.
+    """
     _require_stable_database(path)
     digest = _file_content_sha256(path)
     _require_stable_database(path)
@@ -69,7 +136,19 @@ def source_file_sha256(path: Path) -> str:
 
 
 def _files_for_path(path: Path) -> tuple[Path, ...]:
-    """Expand GeoPackage/CSV files, shapefile datasets, and directory inputs."""
+    """Expand GeoPackage/CSV files, shapefile datasets, and directory inputs.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem path of the artifact being read or written.
+
+    Returns
+    -------
+    tuple of pathlib.Path
+        Explicit input files, including recognized shapefile sidecars or
+        recursively listed directory contents.
+    """
     if path.is_file():
         paths = [path]
         if path.suffix.lower() == ".shp":
@@ -101,6 +180,18 @@ def external_factory_source(external_factory: str | None) -> Path | None:
     Normal filesystem packages and namespace packages are discoverable. A
     dynamic importer or package that creates its search path during import may
     have no discoverable file; declare its source assets explicitly instead.
+
+    Parameters
+    ----------
+    external_factory : str or None, optional
+        Importable module:callable evaluator factory name, or None for
+        framework-only identity.
+
+    Returns
+    -------
+    pathlib.Path or None
+        Existing source file when discoverable without executing the factory or
+        parent packages.
     """
     if external_factory is None:
         return None
@@ -134,6 +225,18 @@ def scientific_software_manifest(external_factory: str | None = None) -> dict[st
     This detects dirty working-tree edits as well as released code changes.
     External factory files are hashed when discoverable; operators must declare
     additional plugin modules, assets and environment constraints separately.
+
+    Parameters
+    ----------
+    external_factory : str or None, optional
+        Importable module:callable evaluator factory name, or None for
+        framework-only identity.
+
+    Returns
+    -------
+    dict
+        Framework file hashes, installed distribution versions, runtime/platform
+        metadata and optional external factory identity.
     """
     package = Path(__file__).resolve().parents[1]
     files = {p.relative_to(package).as_posix(): _file_content_sha256(p)
@@ -158,12 +261,25 @@ def scientific_software_manifest(external_factory: str | None = None) -> dict[st
 
 
 def snapshot_assets(assets):
+    """Fingerprint every declared scientific asset from stable source files.
+
+    Parameters
+    ----------
+    assets : mapping of str to pathlib.Path
+        Declared scientific input files or directories resolved to absolute
+        paths.
+
+    Returns
+    -------
+    dict of str to list of dict
+        Asset labels mapped to sorted absolute paths and their SHA-256 content
+        digests.
+    """
     result = {}
     for label, path in assets.items():
         files = []
         for file in _files_for_path(path):
             file = file.resolve()
-            _require_stable_database(file)
-            files.append({"path": str(file), "sha256": _file_content_sha256(file)})
+            files.append({"path": str(file), "sha256": source_file_sha256(file)})
         result[label] = sorted(files, key=lambda x: x["path"])
     return result

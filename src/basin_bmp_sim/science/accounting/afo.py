@@ -5,7 +5,38 @@ from basin_bmp_sim.science.annual.state import AnnualResponseState
 import numpy as np
 
 def build_operation_budget_rows(ctx, sid: int, manure_df, *, response_state: AnnualResponseState) -> list[dict]:
-    """Compute per-operation nutrient allocation budgets and enforce conservation."""
+    """Compute per-operation nutrient allocation budgets and enforce conservation.
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext or object
+        Annual scientific context providing the full parcel/pollutant order,
+        prepared model inputs, named random streams, and scientific
+        configuration; realization loads are owned separately by the response
+        state.
+    sid : int
+        One-based realization identifier used in outputs or reproducible random
+        streams.
+    manure_df : pandas.DataFrame
+        Baseline manure-ledger rows with operation IDs and production,
+        available, applied, and exported nutrient masses in kg/yr.
+    response_state : AnnualResponseState
+        Mutable response state for the current realization, including pathway
+        loads and AFO accounting.
+
+    Returns
+    -------
+    list of dict
+        One row per operation and realization, with produced, available,
+        applied, and exported nitrogen/phosphorus masses in kg/yr, plus final
+        values after collection-changing BMPs.
+
+    Raises
+    ------
+    AssertionError
+        If the baseline allocated nitrogen or phosphorus mass does not conserve
+        the operation-available mass within numerical tolerance.
+    """
     # One row per operation prevents accidentally summing replicated
     # operation-wide excretion figures across multiple receiving fields.
     budget_rows = []
@@ -43,7 +74,29 @@ def build_operation_budget_rows(ctx, sid: int, manure_df, *, response_state: Ann
 
 
 def build_load_component_rows(ctx, sid: int, *, response_state: AnnualResponseState) -> list[dict]:
-    """Expose initial and final direct-feedlot/manure-field source contributions."""
+    """Expose initial and final direct-feedlot/manure-field source contributions.
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext or object
+        Annual scientific context providing the full parcel/pollutant order,
+        prepared model inputs, named random streams, and scientific
+        configuration; realization loads are owned separately by the response
+        state.
+    sid : int
+        One-based realization identifier used in outputs or reproducible random
+        streams.
+    response_state : AnnualResponseState
+        Mutable response state for the current realization, including pathway
+        loads and AFO accounting.
+
+    Returns
+    -------
+    list of dict
+        One row per parcel and pollutant containing initial and final direct-
+        feedlot and manure-field mass by pathway, in kg/yr; empty when AFO
+        source accounting is inactive.
+    """
     if response_state.afo.feedlot_pathway_rates is None:
         return []
     component_rows = []

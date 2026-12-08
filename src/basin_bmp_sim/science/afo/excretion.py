@@ -21,6 +21,29 @@ def animal_production(
     and canonical statistics for any excretion overrides.
     Availability/handling losses are applied separately; animal-days is the
     number of days each enumerated head is present in the modeled year.
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext or object
+        Annual scientific context providing the full parcel/pollutant order,
+        prepared model inputs, named random streams, and scientific
+        configuration; realization loads are owned separately by the response
+        state.
+    animals : list[dict[str, Any]]
+        Animal cohort rows, identified by operation and species, with counts
+        and annual occupancy inputs.
+    op_id : str
+        Operation identifier whose animal cohorts are included in the nutrient
+        inventory.
+    excretion_cache : dict[tuple[str, str], float] | None
+        Per-realization cache of excretion-factor draws keyed by their declared
+        sample groups.
+
+    Returns
+    -------
+    dict of str to float
+        As-excreted annual TN and TP masses in kg/yr for the requested
+        operation, before handling, export, retention, and collection losses.
     """
     factors = ctx.afo_inputs["excretion_factors"]
     if excretion_cache is None:

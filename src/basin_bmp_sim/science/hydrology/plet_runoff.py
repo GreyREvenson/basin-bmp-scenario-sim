@@ -12,7 +12,37 @@ def _plet_event_runoff_depth_in(
     cn: float,
     ia_ratio: float = 0.0,
 ) -> Tuple[float, float, float]:
-    """Calculate event and annual runoff from an event rainfall depth."""
+    """Calculate event and annual runoff from an event rainfall depth.
+
+    Parameters
+    ----------
+    event_rainfall_in : float
+        Representative runoff-producing event precipitation depth in inches.
+    runoff_days : float
+        Nonnegative annual count of runoff-producing rain days after
+        correction.
+    cn : float
+        Curve number in the interval (0, 100].
+    ia_ratio : float, optional
+        Initial-abstraction/retention ratio in [0, 0.2]; defaults to the PLET
+        value 0.
+
+    Returns
+    -------
+    event_rainfall_in : float
+        Representative runoff-producing event precipitation, in inches.
+    event_runoff_in : float
+        Runoff depth for that event, in inches.
+    annual_storm_runoff_in : float
+        Event runoff multiplied by corrected runoff days, in inches/year.
+
+    Raises
+    ------
+    ValueError
+        If a supplied rainfall, frequency, fraction, curve-number, or
+        multiplier input is outside its declared physical domain, or required
+        forcing is incomplete.
+    """
     event_rainfall = validate_parameter_value("avg_rain_in", event_rainfall_in)
     runoff_days = validate_scalar_in_domain(
         runoff_days, NONNEGATIVE_DOMAIN, "corrected runoff days"
@@ -51,6 +81,39 @@ def plet_runoff_depth_in(
     This is the original PLET forcing form. ``plet_annual_surface_runoff_in``
     also accepts ``avg_rain_in`` directly, matching the ``AVG_RAIN`` field
     supplied by the PLET Input Data Server.
+
+    Parameters
+    ----------
+    annual_precip_in : float
+        Nonnegative total annual precipitation depth in inches.
+    rain_days : float
+        Nonnegative number of rain days represented in the modeled year.
+    rain_correction_fraction : float
+        Fraction in [0, 1] of annual precipitation assigned to runoff-producing
+        events.
+    runoff_day_fraction : float
+        Fraction in [0, 1] of rain days counted as runoff-producing days.
+    cn : float
+        Curve number in the interval (0, 100].
+    ia_ratio : float, optional
+        Initial-abstraction/retention ratio in [0, 0.2]; defaults to the PLET
+        value 0.
+
+    Returns
+    -------
+    event_rainfall_in : float
+        Representative runoff-producing event precipitation, in inches.
+    event_runoff_in : float
+        Runoff depth for that event, in inches.
+    annual_storm_runoff_in : float
+        Event runoff multiplied by corrected runoff days, in inches/year.
+
+    Raises
+    ------
+    ValueError
+        If a supplied rainfall, frequency, fraction, curve-number, or
+        multiplier input is outside its declared physical domain, or required
+        forcing is incomplete.
     """
     annual_precip_in = validate_parameter_value("annual_precip_in", annual_precip_in)
     rain_days = validate_parameter_value("rain_days", rain_days)
@@ -60,6 +123,8 @@ def plet_runoff_depth_in(
     runoff_day_fraction = validate_parameter_value(
         "runoff_day_fraction", runoff_day_fraction
     )
+    cn = validate_parameter_value("cn", cn)
+    ia_ratio = validate_parameter_value("ia_ratio", ia_ratio)
     runoff_days = rain_days * runoff_day_fraction
     if runoff_days <= 0.0:
         return 0.0, 0.0, 0.0
@@ -79,6 +144,36 @@ def plet_avg_rain_runoff_depth_in(
     ``AVG_RAIN`` is the representative runoff-producing event rainfall depth
     (PLET Equation 3). Annual runoff still uses the corrected number of rain
     days, ``rain_days * runoff_day_fraction`` (PLET Equation 5).
+
+    Parameters
+    ----------
+    avg_rain_in : float
+        Representative runoff-producing event precipitation depth in inches.
+    rain_days : float
+        Nonnegative number of rain days represented in the modeled year.
+    runoff_day_fraction : float
+        Fraction in [0, 1] of rain days counted as runoff-producing days.
+    cn : float
+        Curve number in the interval (0, 100].
+    ia_ratio : float, optional
+        Initial-abstraction/retention ratio in [0, 0.2]; defaults to the PLET
+        value 0.
+
+    Returns
+    -------
+    event_rainfall_in : float
+        Representative runoff-producing event precipitation, in inches.
+    event_runoff_in : float
+        Runoff depth for that event, in inches.
+    annual_storm_runoff_in : float
+        Event runoff multiplied by corrected runoff days, in inches/year.
+
+    Raises
+    ------
+    ValueError
+        If a supplied rainfall, frequency, fraction, curve-number, or
+        multiplier input is outside its declared physical domain, or required
+        forcing is incomplete.
     """
     avg_rain_in = validate_parameter_value("avg_rain_in", avg_rain_in)
     rain_days = validate_parameter_value("rain_days", rain_days)
@@ -101,6 +196,32 @@ def plet_annual_surface_runoff_in(
       ``runoff_day_fraction``.
 
     If ``avg_rain_in`` is present it is used directly as event rainfall.
+
+    Parameters
+    ----------
+    parameters : mapping
+        PLET runoff inputs: ``cn``, ``rain_days``, ``runoff_day_fraction``, and
+        either ``avg_rain_in`` or annual precipitation/correction fields.
+        Rainfall depths are inches; optional ``ia_ratio`` and
+        ``runoff_multiplier`` use registered defaults.
+
+    Returns
+    -------
+    event_rainfall_in : float
+        Representative runoff-producing event precipitation, in inches.
+    event_runoff_in : float
+        Runoff depth for that event, in inches.
+    annual_storm_runoff_in : float
+        Event runoff multiplied by corrected runoff days, in inches/year.
+    annual_total_runoff_in : float
+        Annual storm runoff multiplied by ``runoff_multiplier``, in inches/year.
+
+    Raises
+    ------
+    ValueError
+        If a supplied rainfall, frequency, fraction, curve-number, or
+        multiplier input is outside its declared physical domain, or required
+        forcing is incomplete.
     """
     parameters = apply_plet_parameter_defaults(parameters)
     if parameters.get("avg_rain_in") is not None:

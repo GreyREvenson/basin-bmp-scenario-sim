@@ -49,22 +49,74 @@ PRACTICES = {p.cps: p for p in (
 
 
 def practice_report_name(cps: int | str) -> str:
-    """Return the display label used in annual BMP records and summaries."""
+    """Return the display label used in annual BMP records and summaries.
+
+    Parameters
+    ----------
+    cps : int | str
+        Conservation practice code identifying the physical or response method.
+
+    Returns
+    -------
+    str
+        The display label used in annual BMP records and summaries.
+    """
     code = int(cps)
     return BMP_CPS_NAME_MAP.get(code, f"CPS {code}")
 
 
 def resolve_practice(cps: int) -> PracticeDefinition:
+    """Resolve a known practice or construct its generic infield definition.
+
+    Parameters
+    ----------
+    cps : int
+        Conservation practice code identifying the physical or response method.
+
+    Returns
+    -------
+    PracticeDefinition
+        Registered practice metadata, or a generic infield definition for an
+        otherwise valid unregistered practice code.
+    """
     code = int(cps)
     return PRACTICES.get(code, PracticeDefinition(code, f"CPS {code}", "infield"))
 
 
 def design_family(cps: int) -> str:
+    """Return the physical design family assigned to a practice.
+
+    Parameters
+    ----------
+    cps : int
+        Conservation practice code identifying the physical or response method.
+
+    Returns
+    -------
+    str
+        The physical design family assigned to a practice.
+    """
     return resolve_practice(cps).design_family
 
 
 def normalize_cps_column(df: pd.DataFrame, label: str) -> pd.DataFrame:
-    """Normalize a CPS column and reject booleans, fractions, and non-finite codes."""
+    """Normalize a CPS column and reject booleans, fractions, and non-finite codes.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Table optionally containing a ``cps`` column; other attributes are
+        retained without conversion.
+    label : str
+        Input/table label included in validation errors and diagnostics.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Copy with finite integral ``cps`` values converted to integers and all
+        other columns preserved. If ``cps`` is absent, the original frame is
+        returned.
+    """
     if COL_CPS not in df.columns:
         return df
     import numpy as np

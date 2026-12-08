@@ -51,7 +51,27 @@ def _load_domain(cfg: Dict[str, Any], logger: Any) -> gpd.GeoDataFrame:
 
 
 def _load_parcels(cfg: Dict[str, Any], domain: gpd.GeoDataFrame, logger: Any) -> gpd.GeoDataFrame:
-    """Load the spatial ``parcels`` layer from the consolidated parcel GeoPackage."""
+    """Load the spatial ``parcels`` layer from the consolidated parcel GeoPackage.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    domain : gpd.GeoDataFrame
+        Modeled domain boundary or prepared domain used to restrict spatial
+        inputs.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+
+    Returns
+    -------
+    geopandas.GeoDataFrame
+        Modeled parcel geometries clipped to the domain, with canonical PIDs,
+        metric dimensions, and the complete source PID universe retained in
+        attributes.
+    """
     raw_parcels = ci_get(cfg, CFG_PARCELS)
     if raw_parcels is None:
         raise ValueError("parcels is required and must point to the consolidated parcels GeoPackage")
@@ -84,7 +104,24 @@ def _load_parcels(cfg: Dict[str, Any], domain: gpd.GeoDataFrame, logger: Any) ->
 
 
 def _load_parcel_graph(cfg: Dict[str, Any], logger: Any) -> pd.DataFrame:
-    """Load required ``parcel_down(pid,pid_down)``; no legacy fallback."""
+    """Load required ``parcel_down(pid,pid_down)``; no legacy fallback.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Required source ``pid``/``pid_down`` links with integer identity
+        normalization; parcels without an outgoing row are treated as terminal
+        during graph preparation.
+    """
     package = ci_get(cfg, CFG_PARCELS)
     try:
         return _read_gpkg_input_table(
@@ -115,6 +152,25 @@ def _build_parcel_down_map(
     reverse immediate-upstream adjacency in memory for wetland catchments.
     Unmodeled-domain links are filtered only *after* all source IDs have been
     checked, so missing/typo IDs do not masquerade as domain clipping.
+
+    Parameters
+    ----------
+    downstream_rows : pd.DataFrame
+        Immediate downstream relationships with ``pid`` and ``pid_down``
+        columns.
+    parcel_ids : Sequence[str]
+        Parcel identifiers in the order used by the corresponding arrays.
+    source_parcel_ids : Optional[Sequence[str]]
+        Complete source parcel identifiers before domain clipping.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+
+    Returns
+    -------
+    dict of str to str or None
+        Immediate downstream destination for every modeled parcel, with links
+        outside the clipped domain represented as terminal ``None``.
     """
     ordered_pids = [str(pid).strip() for pid in parcel_ids]
     modeled = set(ordered_pids)
@@ -126,6 +182,19 @@ def _build_parcel_down_map(
     clipped_edges = 0
 
     def normalize_pid(value: Any) -> str:
+        """Normalize a downstream-link identifier without treating null as a parcel.
+
+        Parameters
+        ----------
+        value : str, int, float or None
+            Downstream-link identifier, including null/blank terminal sentinels.
+
+        Returns
+        -------
+        str
+            Canonical textual parcel key; nulls and blank labels are represented by
+            an empty string for terminal-link handling.
+        """
         if pd.isna(value):
             return ""
         text = str(value).strip()
@@ -175,6 +244,14 @@ def _validate_parcel_outlet_topology(
     also receive p's load. Extra outlets for p are valid (nested gauges).
     Parcels with no downstream neighbor may have any outlet membership.
     The check uses the post-domain-clipping mappings, not source-wide edges.
+
+    Parameters
+    ----------
+    parcel_down_map : Mapping[str, Optional[str]]
+        Immediate downstream parcel ID for each parcel, with ``None`` for a
+        terminal parcel.
+    parcel_out_map : Mapping[str, Sequence[str]]
+        Configured outlet memberships for each parcel.
     """
     violations: List[str] = []
     for pid, downstream_pid in parcel_down_map.items():
@@ -197,7 +274,23 @@ def _validate_parcel_outlet_topology(
 
 
 def _load_parcel_outlets(cfg: Dict[str, Any], logger: Any) -> pd.DataFrame:
-    """Load normalized parcel-to-outlet edges from ``parcels.gpkg``."""
+    """Load normalized parcel-to-outlet edges from ``parcels.gpkg``.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Source parcel-to-outlet relationships with canonical integer PIDs and
+        textual outlet IDs.
+    """
     return _read_gpkg_input_table(
         ci_get(cfg, CFG_PARCELS),
         GPKG_PARCEL_OUTLETS_TABLE,
@@ -214,7 +307,29 @@ def build_parcel_outlet_map(
     parcel_down_map: Mapping[str, Optional[str]],
     logger: Any,
 ) -> Dict[str, List[str]]:
-    """Validate source relationships and return outlet IDs for each modeled parcel."""
+    """Validate source relationships and return outlet IDs for each modeled parcel.
+
+    Parameters
+    ----------
+    parcel_outlets : pd.DataFrame
+        Parcel-to-outlet relationship rows with ``pid`` and ``oid`` columns.
+    parcel_ids : Sequence[int]
+        Parcel identifiers in the order used by the corresponding arrays.
+    source_parcel_ids : Sequence[int]
+        Complete source parcel identifiers before domain clipping.
+    parcel_down_map : Mapping[str, Optional[str]]
+        Immediate downstream parcel ID for each parcel, with ``None`` for a
+        terminal parcel.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+
+    Returns
+    -------
+    dict of str to list of str
+        Validated outlet memberships for each modeled parcel, consistent with
+        the modeled downstream graph.
+    """
     out = parcel_outlets.copy()
     out[COL_PID] = out[COL_PID].astype("int64")
     out[COL_OID] = out[COL_OID].astype(str).str.strip()
@@ -242,7 +357,26 @@ def build_parcel_outlet_map(
 
 
 def _load_outlet_loc(cfg: Dict[str, Any], domain: gpd.GeoDataFrame, logger: Any) -> gpd.GeoDataFrame:
-    """Load the spatial ``outlets`` layer from the consolidated outlet GeoPackage."""
+    """Load the spatial ``outlets`` layer from the consolidated outlet GeoPackage.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    domain : gpd.GeoDataFrame
+        Modeled domain boundary or prepared domain used to restrict spatial
+        inputs.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+
+    Returns
+    -------
+    geopandas.GeoDataFrame
+        Outlet point geometries and attributes reprojected to the domain CRS,
+        with normalized outlet identifiers.
+    """
     raw_outlets = ci_get(cfg, CFG_OUTLETS)
     if raw_outlets is None:
         raise ValueError("outlets is required and must point to the consolidated outlets GeoPackage")

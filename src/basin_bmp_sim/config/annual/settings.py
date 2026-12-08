@@ -35,7 +35,20 @@ from basin_bmp_sim.config.keys import (
 
 
 def _normalized_keys(mapping: Dict[str, Any]) -> Dict[str, Any]:
-    """Normalize keys without silently choosing among equivalent spellings."""
+    """Normalize keys without silently choosing among equivalent spellings.
+
+    Parameters
+    ----------
+    mapping : mapping
+        Configuration block whose keys are lowercased without changing the
+        supplied values.
+
+    Returns
+    -------
+    dict
+        New mapping with lowercased keys and unchanged values; conflicting
+        case-equivalent keys are rejected.
+    """
     result = {}
     for key, value in mapping.items():
         canonical = str(key).lower()
@@ -50,12 +63,14 @@ def _set_case_insensitive_default(mapping: Dict[str, Any], key: str, value: Any)
 
     Parameters
     ----------
-    mapping : Dict[str, Any]
-        Input mapping.
+    mapping : dict
+        Configuration mapping modified in place only when the requested case-
+        insensitive field is missing or null.
     key : str
-        Configuration or mapping key.
-    value : Any
-        Input value to normalize or evaluate.
+        Canonical configuration key to insert or match case-insensitively.
+    value : object
+        Default configuration value assigned when the existing field is absent
+        or null.
     """
     matching_key = next((existing for existing in mapping if str(existing).lower() == key.lower()), None)
     if matching_key is None:
@@ -91,6 +106,20 @@ def _resolve_config_path_value(value: Any, base_dir: Path) -> Any:
 
     Scalar paths and sequences of paths are supported. Non-path values are
     returned unchanged so this helper can be applied only to known path keys.
+
+    Parameters
+    ----------
+    value : str, pathlib.Path, sequence or object
+        Configured path scalar or list; nonpath inline values pass through
+        unchanged.
+    base_dir : Path
+        Base directory used to resolve relative input paths.
+
+    Returns
+    -------
+    str, list or object
+        Absolute path text, a list of recursively resolved path values, or the
+        unchanged value when it is not a supported path representation.
     """
     if value is None:
         return None
@@ -198,6 +227,18 @@ def scientific_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
     to a fixed physical inventory. Keep unknown keys so native validation still
     diagnoses spelling errors, and retain scientific settings such as failure
     probabilities, model formulation and AFO source definitions.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+
+    Returns
+    -------
+    dict
+        Independent normalized configuration with physical-generation controls
+        removed and scientific evaluation defaults installed.
     """
     result = _normalized_keys(cfg)
     for key in ("bmp_cost", "bmp_sel", "bmp_sel_prob_via_costs", "bmp_limit_n",

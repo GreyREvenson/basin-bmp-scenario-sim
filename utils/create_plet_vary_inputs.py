@@ -102,6 +102,28 @@ RULES: dict[str, Envelope] = {
 
 
 def _rule_for(table: str, *, location: str, value: float, row: sqlite3.Row) -> Envelope | None:
+    """Select the physical uncertainty envelope for an input-table row.
+
+    Parameters
+    ----------
+    table : str
+        Scientific input-table name, including its input_ prefix.
+    location : {'parcel', 'huc12'}
+        Scientific input scope used to select the uncertainty-envelope
+        rules.
+    value : float
+        Fixed input value around which the physical uncertainty envelope is
+        constructed.
+    row : sqlite3.Row
+        One scientific input row containing identifiers and numeric
+        specifications.
+
+    Returns
+    -------
+    Envelope or None
+        Physical uncertainty-envelope rule, or None when the row remains
+        fixed.
+    """
     name = table.removeprefix("input_")
     if name in {"selection_weight", "land_cover", "hsg", "ia_ratio", "pollutant_load_rate"}:
         return None
@@ -136,7 +158,22 @@ def _rule_for(table: str, *, location: str, value: float, row: sqlite3.Row) -> E
 
 
 def _envelope(center: float, rule: Envelope) -> tuple[float, float, float, float, float]:
-    """Return monotonic physically bounded (min,p10,p50,p90,max)."""
+    """Return monotonic physically bounded (min,p10,p50,p90,max).
+
+    Parameters
+    ----------
+    center : float
+        Fixed scientific input value around which the uncertainty envelope
+        is built.
+    rule : Envelope
+        Parameter-specific relative spread and physical bounds.
+
+    Returns
+    -------
+    tuple of float
+        Monotonic minimum, 10th, 50th, 90th and maximum values within
+        physical bounds.
+    """
     if center < rule.floor or (rule.ceiling is not None and center > rule.ceiling):
         raise ValueError(f"Reference value {center} outside {rule} bounds")
     lo = max(rule.floor, center * (1 - rule.outer))
@@ -152,10 +189,37 @@ def _envelope(center: float, rule: Envelope) -> tuple[float, float, float, float
 
 
 def _table_names(connection: sqlite3.Connection) -> set[str]:
+    """List table names from the open SQLite database.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        Open SQLite connection used for the specified table operation.
+
+    Returns
+    -------
+    set of str
+        Existing SQLite table names.
+    """
     return {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 
 
 def _populate(connection: sqlite3.Connection, location: str) -> Counter[str]:
+    """Replace fixed numeric inputs with bounded distribution envelopes.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        Open SQLite connection used for the specified table operation.
+    location : {'parcel', 'huc12'}
+        Scientific input scope used to select the uncertainty-envelope
+        rules.
+
+    Returns
+    -------
+    collections.Counter
+        Number of converted rows for each scientific-input table.
+    """
     counts: Counter[str] = Counter()
     for table in sorted(t for t in _table_names(connection) if t.startswith("input_")):
         cols = {column[1] for column in connection.execute(f'PRAGMA table_info("{table}")')}
@@ -202,6 +266,24 @@ def _populate(connection: sqlite3.Connection, location: str) -> Counter[str]:
 
 
 def _create_temp(source: Path, destination: Path, *, location: str) -> tuple[Path, Counter[str]]:
+    """Prepare a validated distribution-enriched GeoPackage in a temporary copy.
+
+    Parameters
+    ----------
+    source : pathlib.Path
+        Existing fixed-input GeoPackage copied before any table edits.
+    destination : Path
+        Destination path at which the completed artifact is published.
+    location : {'parcel', 'huc12'}
+        Scientific input scope used to select the uncertainty-envelope
+        rules.
+
+    Returns
+    -------
+    tuple of pathlib.Path and collections.Counter
+        Prepared temporary GeoPackage and table-specific counts of converted
+        rows.
+    """
     if not source.is_file():
         raise FileNotFoundError(f"Missing input GeoPackage: {source}")
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -231,7 +313,30 @@ def create_vary_inputs(
     *,
     overwrite: bool = False,
 ) -> dict[str, Counter[str]]:
-    """Create both outputs without modifying originals. Raises if outputs exist."""
+    """Create both outputs without modifying originals. Raises if outputs exist.
+
+    Parameters
+    ----------
+    parcel_source : Path
+        Source scientific-input GeoPackage copied before distributions are
+        introduced.
+    huc_source : Path
+        Source scientific-input GeoPackage copied before distributions are
+        introduced.
+    parcel_output : Path | None
+        Destination for the generated parcel GeoPackage; None selects the
+        documented default.
+    huc_output : Path | None
+        Destination for generated HUC parameter distributions; None selects
+        the documented default.
+    overwrite : bool
+        Whether existing output files may be replaced.
+
+    Returns
+    -------
+    dict of collections.Counter
+        Conversion counts for the published parcel and HUC12 packages.
+    """
     parcel_source = Path(parcel_source).resolve()
     huc_source = Path(huc_source).resolve()
     parcel_output = Path(parcel_output or parcel_source.with_name("parcels_plet_stochastic.gpkg")).resolve()
@@ -258,6 +363,7 @@ def create_vary_inputs(
 
 
 def main() -> None:
+    """Create stochastic PLET input copies from fixed scientific inputs."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--parcel-source", type=Path, default=DEFAULT_PARCELS)
     parser.add_argument("--huc12-source", type=Path, default=DEFAULT_HUCS)

@@ -12,11 +12,16 @@ from basin_bmp_sim.science.annual.state import AnnualResponseState
 def _active_pathways(self: Any) -> List[str]:
     """Return the model's active pathways, using the configured pathways or the standard three-path default.
 
-        Returns
-        -------
-        List[str]
-            Active pathway names in model order.
-        
+    Parameters
+    ----------
+    self : AnnualScientificContext or object
+        Scientific context carrying the optional ordered ``pathway_names``
+        declaration.
+
+    Returns
+    -------
+    List[str]
+        Active pathway names in model order.
     """
     configured = getattr(self, "pathway_names", None)
     return list(configured) if configured else list(PATHWAY_VALUES)
@@ -28,25 +33,34 @@ def _get_pathway_load_rates(
 ) -> Dict[str, float]:
     """Return current parcel areal load rate contributions by active pathway.
 
-        Parameters
-        ----------
-        parcel_idx : int
-            Zero-based index of the parcel.
-        pol_idx : int
-            Zero-based index of the pollutant.
-        total_load_rate : float
-            Current total pollutant load rate for the parcel.
+    Parameters
+    ----------
+    self : AnnualScientificContext or object
+        Scientific context supplying ordered pollutants/pathways, parcel areas
+        in hectares, configured load fractions, and the diagnostic logger;
+        mutable loads are supplied separately.
+    parcel_idx : int
+        Zero-based index of the parcel.
+    pol_idx : int
+        Zero-based index of the pollutant.
+    total_load_rate : float
+        Current total pollutant load rate for the parcel.
+    response_state : AnnualResponseState
+        Mutable response state for the current realization, including pathway
+        loads and AFO accounting.
+    targets_feedlot : bool
+        Whether treatment applies to the direct feedlot source rather than the
+        parcel background source.
 
-        Returns
-        -------
-        Dict[str, float]
-            Current load rate for each active pathway.
+    Returns
+    -------
+    Dict[str, float]
+        Current load rate for each active pathway.
 
-        Raises
-        ------
-        ValueError
-            If multiple pathways are active but neither pathway-resolved state nor pathway fractions are available.
-        
+    Raises
+    ------
+    ValueError
+        If multiple pathways are active but neither pathway-resolved state nor pathway fractions are available.
     """
     pathways = _active_pathways(self)
     pathway_load_rates = response_state.pathway_load_rates
@@ -72,20 +86,26 @@ def _get_current_total_load_rate(
 ) -> float:
     """Return the current total across tracked pathways.
 
-        Parameters
-        ----------
-        parcel_idx : int
-            Zero-based index of the parcel.
-        pol_idx : int
-            Zero-based index of the pollutant.
-        fallback_load_rate : float
-            Load rate to use when pathway-resolved state is unavailable.
+    Parameters
+    ----------
+    self : AnnualScientificContext or object
+        Scientific context supplying ordered pollutants/pathways, parcel areas
+        in hectares, configured load fractions, and the diagnostic logger;
+        mutable loads are supplied separately.
+    parcel_idx : int
+        Zero-based index of the parcel.
+    pol_idx : int
+        Zero-based index of the pollutant.
+    fallback_load_rate : float
+        Load rate to use when pathway-resolved state is unavailable.
+    response_state : AnnualResponseState
+        Mutable response state for the current realization, including pathway
+        loads and AFO accounting.
 
-        Returns
-        -------
-        float
-            Current total pollutant load rate across tracked pathways.
-        
+    Returns
+    -------
+    float
+        Current total pollutant load rate across tracked pathways.
     """
     pathway_load_rates = response_state.pathway_load_rates
     if pathway_load_rates is None:
@@ -112,8 +132,10 @@ def _apply_pathway_reduction(
 
     Parameters
     ----------
-    self : Model
-        Active simulation model instance.
+    self : AnnualScientificContext or object
+        Scientific context supplying ordered pollutants/pathways, parcel areas
+        in hectares, configured load fractions, and the diagnostic logger;
+        mutable loads are supplied separately.
     parcel_idx : int
         Index of the parcel being treated.
     pol_idx : int
@@ -122,6 +144,12 @@ def _apply_pathway_reduction(
         Fraction of the parcel or drainage area treated by the BMP.
     eff_map : dict[str, float]
         Pathway-specific effectiveness values keyed by pathway name.
+    response_state : AnnualResponseState
+        Mutable response state for the current realization, including pathway
+        loads and AFO accounting.
+    targets_feedlot : bool
+        Whether treatment applies to the direct feedlot source rather than the
+        parcel background source.
 
     Returns
     -------

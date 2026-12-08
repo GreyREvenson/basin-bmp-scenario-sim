@@ -1,3 +1,5 @@
+"""Regression tests for groundwater."""
+
 from __future__ import annotations
 
 import logging
@@ -14,6 +16,15 @@ from basin_bmp_sim.science.hydrology.plet_infiltration import plet_annual_infilt
 
 
 def _plet_parameters() -> dict[str, float]:
+    """Build valid fixed hydrologic coefficients for the groundwater tests.
+
+    Returns
+    -------
+    dict[str, float]
+        Fixture mapping containing ``annual_precip_in``, ``rain_days``,
+        ``rain_correction_fraction``, ``runoff_day_fraction``, ``cn``, ``ia_ratio``,
+        ``infiltration_fraction``.
+    """
     return {
         "annual_precip_in": 10.0,
         "rain_days": 100.0,
@@ -26,6 +37,7 @@ def _plet_parameters() -> dict[str, float]:
 
 
 def test_plet_infiltration_uses_rain_corrected_precipitation() -> None:
+    """Verify PLET infiltration uses rain corrected precipitation."""
     parameters = _plet_parameters() | {"groundwater_multiplier": 1.25}
     assert plet_annual_infiltration_in(parameters) == pytest.approx(
         10.0 * 0.5 * 0.2 * 1.25
@@ -34,6 +46,7 @@ def test_plet_infiltration_uses_rain_corrected_precipitation() -> None:
 
 
 def test_infield_bmp_preserves_subsurface_load_with_zero_efficiency() -> None:
+    """Verify infield BMP preserves subsurface load with zero efficiency."""
     model = SimpleNamespace(
         logger=logging.getLogger("test-groundwater"),
         pollutants=["TN"],

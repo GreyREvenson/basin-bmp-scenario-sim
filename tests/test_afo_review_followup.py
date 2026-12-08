@@ -15,6 +15,13 @@ from test_afo_mass import _mass_package, _load
 
 
 def test_statistical_feedlot_uses_plet_cn_with_annual_precip(tmp_path):
+    """Verify statistical feedlot uses PLET cn with annual precip.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     inputs = _load(_mass_package(tmp_path), mode="statistical")
     ctx = _ctx(inputs)
     ctx.parcel_ids = ["1", "2", "3", "4"]
@@ -43,6 +50,13 @@ def test_statistical_feedlot_uses_plet_cn_with_annual_precip(tmp_path):
 
 
 def test_obsolete_statistical_feedlot_runoff_input_fails_early(tmp_path):
+    """Verify obsolete statistical feedlot runoff input fails early.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = _mass_package(tmp_path)
     with sqlite3.connect(path) as con:
         con.execute('ALTER TABLE afo_hydrology ADD COLUMN feedlot_runoff_mm REAL')
@@ -51,6 +65,13 @@ def test_obsolete_statistical_feedlot_runoff_input_fails_early(tmp_path):
 
 
 def test_statistical_rain_days_and_precipitation_distribution(tmp_path):
+    """Verify statistical rain days and precipitation distribution.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = _mass_package(tmp_path)
     with sqlite3.connect(path) as con:
         con.execute('ALTER TABLE afo_hydrology ADD COLUMN rain_days_value REAL')
@@ -73,7 +94,13 @@ def test_statistical_rain_days_and_precipitation_distribution(tmp_path):
 
 
 def test_no_feedlot_sediment_source_displaces_background_tss(tmp_path):
-    """Explicit regression documenting the known TSS limitation (not a fix)."""
+    """Explicit regression documenting the known TSS limitation (not a fix).
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     inputs = _load(_mass_package(tmp_path), mode="statistical")
     ctx = _ctx(inputs)
     ctx.pollutants = ["TN", "TP", "TSS"]
@@ -88,6 +115,13 @@ def test_no_feedlot_sediment_source_displaces_background_tss(tmp_path):
 
 
 def test_missing_landcover_pollutant_increment_rejected_on_input(tmp_path):
+    """Verify missing landcover pollutant increment rejected on input.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = _package(tmp_path / "afo.gpkg")
     with sqlite3.connect(path) as con:
         con.execute("DELETE FROM afo_manure_concentration_increments "
@@ -97,6 +131,13 @@ def test_missing_landcover_pollutant_increment_rejected_on_input(tmp_path):
 
 
 def test_whitespace_ids_consistent_across_all_mass_tables(tmp_path):
+    """Verify whitespace ids consistent across all mass tables.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = _mass_package(tmp_path)
     with sqlite3.connect(path) as con:
         for table in ("afo_animals", "afo_manure_management", "afo_manure_fields"):
@@ -108,6 +149,13 @@ def test_whitespace_ids_consistent_across_all_mass_tables(tmp_path):
 
 
 def test_canonical_receiving_pid_duplicates_rejected(tmp_path):
+    """Verify canonical receiving PID duplicates rejected.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = _package(tmp_path / "afo.gpkg")
     with sqlite3.connect(path) as con:
         con.execute("DROP TABLE afo_manure_fields")

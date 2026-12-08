@@ -32,6 +32,19 @@ from basin_bmp_sim.science.bmp_response.records import BMPResponseInputs
 
 
 def parcel_digest(ctx: Any) -> str:
+    """Hash ordered parcel identities for native replay compatibility.
+
+    Parameters
+    ----------
+    ctx : AnnualPlacementContext
+        Worker-local physical, cost and response sampling state for the native
+        annual run.
+
+    Returns
+    -------
+    str
+        SHA-256 digest of the compact JSON-encoded parcel ID sequence.
+    """
     return hashlib.sha256(json.dumps(list(map(str, ctx.parcel_ids)), separators=(",", ":")).encode()).hexdigest()
 
 
@@ -45,6 +58,19 @@ class AnnualPlacementGenerator:
 
     def __init__(self, ctx: Any, cfg: dict[str, Any], *,
                  replay: AnnualReplayRecord | None = None) -> None:
+        """Initialize native placement selection and optional replay progress.
+
+        Parameters
+        ----------
+        ctx : AnnualPlacementContext
+            Worker-local physical, cost and response sampling state for the native
+            annual run.
+        cfg : mapping
+            Resolved native annual model and placement configuration.
+        replay : AnnualReplayRecord or None, optional
+            Completed annual realization whose placement and scientific draws are
+            reused; None samples a new realization.
+        """
         self._selector = PhysicalPlacementSelector(
             ctx, cfg, feedlot_bmp_cps=ctx.feedlot_bmp_cps,
             afo_host_pids=(op["pid"] for op in (ctx.afo_inputs or {}).get("operations", [])),
@@ -57,7 +83,19 @@ class AnnualPlacementGenerator:
         self.total_cost = 0.0
 
     def validate_replay(self, ctx: Any, scenario_id: int, seed: int) -> None:
-        """Reject mismatched or malformed annual replay records before execution."""
+        """Reject mismatched or malformed annual replay records before execution.
+
+        Parameters
+        ----------
+        ctx : AnnualPlacementContext
+            Worker-local physical, cost and response sampling state for the native
+            annual run.
+        scenario_id : int
+            Positive one-based native annual scenario identifier.
+        seed : int
+            Unsigned worker seed reproducing the native realization random draw
+            sequence.
+        """
         scenario = self._replay
         if scenario is None:
             return
@@ -122,11 +160,38 @@ class AnnualPlacementGenerator:
                 raise ValueError("Replay BMP recovery effect scale is invalid")
 
     def next_placement(self, ctx: Any) -> Optional[PlacementChoice]:
-        """Draw an eligible host and CPS using the existing selection policy."""
+        """Draw an eligible host and CPS using the existing selection policy.
+
+        Parameters
+        ----------
+        ctx : AnnualPlacementContext
+            Worker-local physical, cost and response sampling state for the native
+            annual run.
+
+        Returns
+        -------
+        PlacementChoice or None
+            Eligible physical placement, or None when no parcel/practice combination
+            remains.
+        """
         return self._selector.next_placement(ctx)
 
     def next_realization(self, ctx: Any) -> BMPResponseInputs | None:
-        """Prepare scientific inputs while keeping completed replay separate."""
+        """Prepare scientific inputs while keeping completed replay separate.
+
+        Parameters
+        ----------
+        ctx : AnnualPlacementContext
+            Worker-local physical, cost and response sampling state for the native
+            annual run.
+
+        Returns
+        -------
+        BMPResponseInputs or None
+            Pending physical design and response draws, or None after
+            selection/replay exhaustion. Replay completion is required before
+            requesting another placement.
+        """
         if self._replay is not None:
             if self._pending_replay is not None:
                 raise RuntimeError("Complete the current replay placement before requesting another")
@@ -149,7 +214,26 @@ class AnnualPlacementGenerator:
 
     def complete_placement(self, ctx: Any, placement: BMPResponseInputs,
                            *, recovery_gains: tuple[float, ...] = ()) -> PlacementReplayRecord:
-        """Draw cost after AFO recovery (or reuse recorded values during replay)."""
+        """Draw cost after AFO recovery (or reuse recorded values during replay).
+
+        Parameters
+        ----------
+        ctx : AnnualPlacementContext
+            Worker-local physical, cost and response sampling state for the native
+            annual run.
+        placement : BMPResponseInputs
+            Pending physical design and scientific response draws already applied by
+            the model.
+        recovery_gains : tuple of float, optional
+            Realized dimensionless AFO recovery gains, each in [0, 1], returned by
+            scientific execution.
+
+        Returns
+        -------
+        PlacementReplayRecord
+            Completed physical/scientific record with cost in USD; selection
+            eligibility, totals and replay progress are updated.
+        """
         if self._pending_replay is None:
             if self._replay is not None:
                 raise RuntimeError("No replay placement is pending")
@@ -185,9 +269,35 @@ class AnnualPlacementGenerator:
         return completed
 
     def mark_applied(self, placement: PlacementChoice) -> None:
+        """Remove a completed parcel/practice combination from future selection.
+
+        Parameters
+        ----------
+        placement : PlacementChoice
+            Selected parcel index, parcel ID and conservation practice code.
+        """
         self._selector.mark_applied(placement)
 
     def complete_scenario(self, ctx: Any, scenario_id: int, seed: int) -> AnnualReplayRecord:
+        """Collect completed placements after checking replay exhaustion.
+
+        Parameters
+        ----------
+        ctx : AnnualPlacementContext
+            Worker-local physical, cost and response sampling state for the native
+            annual run.
+        scenario_id : int
+            Positive one-based native annual scenario identifier.
+        seed : int
+            Unsigned worker seed reproducing the native realization random draw
+            sequence.
+
+        Returns
+        -------
+        AnnualReplayRecord
+            Annual record containing the ordered physical choices, costs and
+            scientific draws already completed.
+        """
         if self._pending_replay is not None:
             raise ValueError("Replay ended before completing the pending placement")
         if self._replay is not None and self._replay_cursor != len(self._replay.placements):

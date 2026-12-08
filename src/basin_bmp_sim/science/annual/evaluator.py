@@ -31,7 +31,19 @@ from basin_bmp_sim.science.routing.outlet_delivery import _accumulate_delivered_
 
 
 def _validate_feedlot_practices(configured, declared, afo_inputs):
-    """Require explicit agreement on source targeting for fixed inventories."""
+    """Require explicit agreement on source targeting for fixed inventories.
+
+    Parameters
+    ----------
+    configured : sequence of int
+        Feedlot practice codes in the native model configuration.
+    declared : sequence of int
+        Explicit feedlot practice codes declared by the fixed-inventory
+        evaluator; must match the native configuration without duplicates.
+    afo_inputs : mapping or None
+        Prepared animal-feeding-operation inputs, including operation, animal,
+        and receiving-field data when configured.
+    """
     codes = [integer(c, 'feedlot_practice_codes entry', low=1)
              for c in list_value(declared, 'feedlot_practice_codes')]
     if len(set(codes)) != len(codes) or set(codes) != set(configured):
@@ -43,7 +55,27 @@ def _validate_feedlot_practices(configured, declared, afo_inputs):
 
 
 def _physical_placement(ctx, record, afo_hosts):
-    """Translate IDs without resampling; enforce native treatment semantics."""
+    """Translate IDs without resampling; enforce native treatment semantics.
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext or object
+        Annual scientific context providing the full parcel/pollutant order,
+        prepared model inputs, named random streams, and scientific
+        configuration; realization loads are owned separately by the response
+        state.
+    record : dict
+        One physical inventory placement with host, CPS, design, and optional
+        feature identity.
+    afo_hosts : mapping of str to list of dict
+        Operation records grouped by their host parcel identifier.
+
+    Returns
+    -------
+    tuple of PlacementChoice and BMPDesign
+        Validated host choice and unresampled physical design in native array
+        indices.
+    """
     pid, cps = record['pid'], record['cps']
     if cps not in ctx.bmp_cps:
         raise ValueError(f'Inventory CPS {cps} is not configured in the annual model')
@@ -87,7 +119,24 @@ def _physical_placement(ctx, record, afo_hosts):
 
 
 def _outlet_loads(ctx, rates):
-    """Compute modeled delivered annual mass (kg/yr), not observed outlet means."""
+    """Compute modeled delivered annual mass (kg/yr), not observed outlet means.
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext or object
+        Annual scientific context providing the full parcel/pollutant order,
+        prepared model inputs, named random streams, and scientific
+        configuration; realization loads are owned separately by the response
+        state.
+    rates : numpy.ndarray
+        Read-only areal load matrix shaped ``(n_parcels, n_pollutants)``, in
+        kg/ha/yr. Rows follow the complete hydrologic domain.
+
+    Returns
+    -------
+    dict
+        Delivered load in kg/yr for each pollutant and outlet.
+    """
     delivered = defaultdict(lambda: defaultdict(float))
     _accumulate_delivered_bmp_reductions(ctx, [
         (i, rates[i] * float(ctx.parcel_area_ha[i])) for i in range(len(ctx.parcel_ids))
@@ -96,7 +145,44 @@ def _outlet_loads(ctx, rates):
 
 
 def evaluate_annual_inventory(cfg, prepared: PreparedAnnualInputs, inventory, rng, logger, *, feedlot_practice_codes=None, attributed_impacts=False):
-    """Evaluate one fixed inventory with a newly initialized scientific context."""
+    """Evaluate one fixed inventory with a newly initialized scientific context.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    prepared : PreparedAnnualInputs
+        Read-only prepared scientific inputs shared across independently
+        initialized realizations.
+    inventory : dict
+        Validated version-1 physical inventory containing the ordered BMP
+        placements.
+    rng : numpy.random.Generator
+        Random generator for the current evaluation or selection step.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+    feedlot_practice_codes : sequence of int or None, optional
+        Explicit feedlot targeting declaration matching configured codes;
+        ``None`` is equivalent to an empty declaration.
+    attributed_impacts : bool, optional
+        Whether to return signed per-placement metric contributions with the
+        aggregate response.
+
+    Returns
+    -------
+    dict or tuple
+        Metric/location paired baseline and scenario loads in kg/yr; if
+        attribution is requested, also return ordered impact records.
+
+    Raises
+    ------
+    ValueError
+        If inventory structure, landscape identity, practice targeting, or
+        physical treatment dimensions are incompatible with the prepared annual
+        model.
+    """
     validate_inventory(inventory)
     ctx = AnnualScientificContext(deepcopy(cfg), prepared, logger, seed=0)
     if "landscape_sha256" in inventory and inventory["landscape_sha256"] != prepared.landscape_sha256:
@@ -144,6 +230,21 @@ def create_evaluator(parameters, input_files):
     ``input_files.model_config`` is the formulation YAML. The file-based runners
     discover its scientific assets, fingerprint them and pass resolved paths.
     Direct API callers must pass the resolved scientific assets themselves.
+
+    Parameters
+    ----------
+    parameters : mapping
+        Optional ``bmp_fail_rate``, ``bmp_fail_reduction``, and explicit
+        ``feedlot_practice_codes`` overrides.
+    input_files : mapping of str to pathlib.Path
+        Resolved declared scientific asset paths; the annual adapter requires
+        ``model_config``.
+
+    Returns
+    -------
+    callable
+        Prepared inventory evaluator exposing metric declarations, RNG policy,
+        and optional attribution.
     """
     fields(parameters, set(), {'bmp_fail_rate', 'bmp_fail_reduction', 'feedlot_practice_codes'}, 'annual evaluator parameters')
     if 'model_config' not in input_files:
@@ -169,10 +270,41 @@ def create_evaluator(parameters, input_files):
     )
 
     def evaluate(inventory, rng):
+        """Evaluate a fixed inventory with the prepared annual formulation.
+
+        Parameters
+        ----------
+        inventory : dict
+            Validated version-1 physical inventory containing the ordered BMP
+            placements.
+        rng : numpy.random.Generator
+            Random generator for the current evaluation or selection step.
+
+        Returns
+        -------
+        dict
+            Paired annual outlet loads in kg/yr, indexed by metric and outlet.
+        """
         return evaluate_annual_inventory(cfg, prepared, inventory, rng, logger,
                                          feedlot_practice_codes=feedlot_codes)
 
     def evaluate_with_impacts(inventory, rng):
+        """Evaluate an inventory and retain signed per-placement metric changes.
+
+        Parameters
+        ----------
+        inventory : dict
+            Validated version-1 physical inventory containing the ordered BMP
+            placements.
+        rng : numpy.random.Generator
+            Random generator for the current evaluation or selection step.
+
+        Returns
+        -------
+        tuple of dict and list
+            Aggregate paired metric values and signed impacts for each ordered
+            placement.
+        """
         return evaluate_annual_inventory(cfg, prepared, inventory, rng, logger,
                                          feedlot_practice_codes=feedlot_codes, attributed_impacts=True)
 

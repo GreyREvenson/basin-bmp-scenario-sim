@@ -22,6 +22,14 @@ from test_inventory_evaluation import config, strategy
 
 
 def design():
+    """Define a crossed parameter-set and replicate experiment.
+
+    Returns
+    -------
+    dict
+        Fixture mapping containing ``parameter_sets``, ``replicates``,
+        ``inventory_ids``, ``parameter_draws``, ``sources``.
+    """
     return {"parameter_sets": 3, "replicates": 4, "inventory_ids": [3, 1],
             "parameter_draws": {"increment_mm": {"classification": "epistemic", "distribution": "uniform",
                                                 "low": 5, "high": 15}},
@@ -30,11 +38,20 @@ def design():
 
 
 def target():
+    """Build an environmental target with an inclusive comparison operator.
+
+    Returns
+    -------
+    dict
+        Fixture mapping containing ``name``, ``metric``, ``location``, ``quantity``,
+        ``operator``, ``threshold``.
+    """
     return {"name": "positive_change", "metric": "recharge_volume", "location": "basin", "quantity": "change",
             "operator": ">=", "threshold": 0}
 
 
 def test_seed_scope_and_order_independence():
+    """Verify seed scope and order independence."""
     spec = parse_experiment(design(), {})
     assert spec.inventory_ids == (1, 3)
     a = draw_parameter_set(spec, 42, 2)
@@ -59,6 +76,13 @@ def test_seed_scope_and_order_independence():
     lambda d: d["sources"][0].update(classification="unknown"),
 ])
 def test_bad_experiment(mutate):
+    """Verify bad experiment.
+
+    Parameters
+    ----------
+    mutate : object
+        Mutation applied to the otherwise valid test input.
+    """
     d = design()
     mutate(d)
     with pytest.raises(ValueError):
@@ -66,12 +90,14 @@ def test_bad_experiment(mutate):
 
 
 def test_fixed_and_sampled_conflict():
+    """Verify fixed and sampled conflict."""
     with pytest.raises(ValueError, match="both fixed and sampled"):
         parse_experiment(design(), {"increment_mm": 10})
 
 
 def test_crossed_variance_exact_partition():
     # Orthogonal effects: outer +/-2, inventory +/-3, interaction +/-4, repeat +/-5.
+    """Verify crossed variance exact partition."""
     o = np.array([-1, 1])[:, None, None]
     i = np.array([-1, 1])[None, :, None]
     r = np.array([-1, 1])[None, None, :]
@@ -86,6 +112,7 @@ def test_crossed_variance_exact_partition():
 
 
 def test_target_validation():
+    """Verify target validation."""
     metrics = parse_metrics(config()["metrics"])
     for mutation in ({"metric": "unknown"}, {"location": "unknown"}, {"operator": ">"}, {"threshold": True}):
         with pytest.raises(ValueError):
@@ -104,6 +131,13 @@ def test_target_validation():
 
 
 def test_experiment_cli_and_matched_comparison(tmp_path):
+    """Verify experiment CLI and matched comparison.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     s, e, root = tmp_path / "strategy.yaml", tmp_path / "evaluation.yaml", tmp_path / "inventories"
     s.write_text(yaml.safe_dump(strategy()), encoding="utf-8")
     generate_inventories(s, root)
@@ -145,6 +179,13 @@ def test_experiment_cli_and_matched_comparison(tmp_path):
 
 
 def test_fixed_inventory_repetitions_and_flat_targets(tmp_path):
+    """Verify fixed inventory repetitions and flat targets.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     s, e = tmp_path / "strategy.yaml", tmp_path / "evaluation.yaml"
     s.write_text(yaml.safe_dump(strategy()), encoding="utf-8")
     root = tmp_path / "inventory"

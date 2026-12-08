@@ -39,12 +39,39 @@ class InventoryEvaluator(Protocol):
     metric_specs: Sequence[MetricSpec] | list[dict]
 
     def __call__(self, inventory: dict, rng: Any) -> dict:
-        """Return metric/location mappings containing scenario and any baseline."""
+        """Return metric/location mappings containing scenario and any baseline.
+
+        Parameters
+        ----------
+        inventory : dict
+            Validated physical inventory, including ordered placements, designs and
+            costs.
+        rng : numpy.random.Generator
+            Framework-owned random generator for this scientific evaluation.
+
+        Returns
+        -------
+        dict
+            Metric-name/location mappings containing scenario and any required
+            paired baseline.
+        """
         ...
 
 
 def parse_metrics(rows: list) -> tuple[MetricSpec, ...]:
-    """Validate explicit configuration declarations, without predefined metrics."""
+    """Validate explicit configuration declarations, without predefined metrics.
+
+    Parameters
+    ----------
+    rows : list of dict
+        Nonempty metric declarations with exact fields and distinct
+        names/location IDs.
+
+    Returns
+    -------
+    tuple of MetricSpec
+        Immutable validated declarations in configuration order.
+    """
     specs, seen = [], set()
     for row in list_value(rows, "metrics", nonempty=True):
         fields(row, {"name", "unit", "spatial_support", "location_ids", "temporal_support"},
@@ -63,7 +90,18 @@ def parse_metrics(rows: list) -> tuple[MetricSpec, ...]:
 
 
 def metric_specs(values) -> tuple[MetricSpec, ...]:
-    """Validate Python MetricSpec objects or the existing list of metric mappings."""
+    """Validate Python MetricSpec objects or the existing list of metric mappings.
+
+    Parameters
+    ----------
+    values : list or tuple
+        MetricSpec objects or metric declaration mappings to normalize.
+
+    Returns
+    -------
+    tuple of MetricSpec
+        Validated immutable metric declarations.
+    """
     if not isinstance(values, (tuple, list)):
         raise ValueError("metric_specs must be a nonempty list or tuple of metric declarations")
     rows = [dict(asdict(value), location_ids=list(value.location_ids))
@@ -77,6 +115,15 @@ def validate_evaluator_metrics(evaluator, requested) -> None:
     A configured evaluator declares its selected outputs, not every metric the
     underlying model might support. Existing callables must add metric_specs;
     configuration labels alone cannot declare the evaluator's scientific units.
+
+    Parameters
+    ----------
+    evaluator : callable
+        Prepared scientific model exposing metric_specs and any requested
+        optional capabilities.
+    requested : sequence of MetricSpec or dict
+        Configured metric declarations that the prepared evaluator must match
+        exactly.
     """
     declared = getattr(evaluator, "metric_specs", None)
     if declared is None:
@@ -95,7 +142,19 @@ def validate_evaluator_metrics(evaluator, requested) -> None:
 
 
 def evaluator_rng_policy(evaluator) -> str | None:
-    """Validate the optional, integration-specific reproducibility declaration."""
+    """Validate the optional, integration-specific reproducibility declaration.
+
+    Parameters
+    ----------
+    evaluator : callable
+        Prepared scientific model exposing metric_specs and any requested
+        optional capabilities.
+
+    Returns
+    -------
+    str or None
+        Nonblank policy declared by the evaluator, or None when absent.
+    """
     policy = getattr(evaluator, "rng_policy", None)
     if policy is not None and (not isinstance(policy, str) or not policy.strip()):
         raise ValueError("Evaluator rng_policy must be a nonempty string")
@@ -103,7 +162,20 @@ def evaluator_rng_policy(evaluator) -> str | None:
 
 
 def validate_evaluator(evaluator, metrics, *, attributed_impacts=False) -> None:
-    """Check the callable and the capabilities required by this evaluation."""
+    """Check the callable and the capabilities required by this evaluation.
+
+    Parameters
+    ----------
+    evaluator : callable
+        Prepared scientific model exposing metric_specs and any requested
+        optional capabilities.
+    metrics : sequence of MetricSpec
+        Declared response names, units, locations, supports and pairing
+        requirements.
+    attributed_impacts : bool, optional
+        Whether evaluation must return signed per-placement impacts for every
+        paired metric.
+    """
     if not callable(evaluator):
         raise ValueError("Evaluator factory must return a callable")
     validate_evaluator_metrics(evaluator, metrics)
@@ -113,7 +185,22 @@ def validate_evaluator(evaluator, metrics, *, attributed_impacts=False) -> None:
 
 
 def validate_metric_values(raw, metrics: tuple[MetricSpec, ...]) -> dict:
-    """Validate exact returned outputs and derive signed scenario-minus-baseline."""
+    """Validate exact returned outputs and derive signed scenario-minus-baseline.
+
+    Parameters
+    ----------
+    raw : dict
+        Returned metric/location values containing only the declared quantities.
+    metrics : sequence of MetricSpec
+        Declared response names, units, locations, supports and pairing
+        requirements.
+
+    Returns
+    -------
+    dict
+        Finite normalized values with signed scenario-minus-baseline changes for
+        paired metrics.
+    """
     fields(raw, {m.name for m in metrics}, set(), "metric results")
     values = {}
     for spec in metrics:
@@ -134,6 +221,27 @@ def validate_impacts(impacts, inventory, metrics, values):
 
     All paired metrics must reconcile; unpaired metrics have no change contract.
     Tolerance accounts for cancellation when subtracting large baseline loads.
+
+    Parameters
+    ----------
+    impacts : list of dict
+        Ordered per-placement signed contributions for every paired
+        metric/location.
+    inventory : dict
+        Validated physical inventory, including ordered placements, designs and
+        costs.
+    metrics : sequence of MetricSpec
+        Declared response names, units, locations, supports and pairing
+        requirements.
+    values : dict
+        Validated aggregate metric values, including baseline, scenario and
+        change.
+
+    Returns
+    -------
+    list of dict
+        Finite normalized impacts whose sum reconciles to every paired aggregate
+        change.
     """
     import math
     paired = {m.name: m for m in metrics if m.paired_baseline}

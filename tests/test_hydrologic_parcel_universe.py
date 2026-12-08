@@ -1,3 +1,5 @@
+"""Regression tests for hydrologic parcel universe."""
+
 from __future__ import annotations
 
 from basin_bmp_sim.bmp_generation.designs import sample_bmp_design
@@ -29,6 +31,20 @@ from basin_bmp_sim.science.annual.context import AnnualScientificContext
 
 
 def _three_parcel_data(*, host_area=1.0, downstream=None):
+    """Build a landscape with two upstream parcels and one selectable host.
+
+    Parameters
+    ----------
+    host_area : float, optional
+        Host area supplied by the fixture or patched caller. Defaults to ``1.0``.
+    downstream : object, optional
+        Downstream supplied by the fixture or patched caller. Defaults to ``None``.
+
+    Returns
+    -------
+    dict
+        Synthetic field values used by the regression.
+    """
     ids = ["A", "B", "C"]
     return {
         "parcels": pd.DataFrame({"pid": ids, "area_ha": [1., 1., host_area], "perim_m": [100.] * 3}),
@@ -48,10 +64,23 @@ def _three_parcel_data(*, host_area=1.0, downstream=None):
 
 
 def _model_with_nonselectable_upstream_parcels(**kwargs):
+    """Prepare annual inputs retaining nonselectable upstream parcels.
+
+    Parameters
+    ----------
+    **kwargs : dict
+        Keyword options used to configure the synthetic input or patched call.
+
+    Returns
+    -------
+    object
+        Result of the fixture call to ``PreparedAnnualInputs.from_loaded``.
+    """
     return PreparedAnnualInputs.from_loaded({}, _three_parcel_data(**kwargs), logging.getLogger(__name__))
 
 
 def test_preparation_separates_hydrologic_and_selection_universes() -> None:
+    """Verify preparation separates hydrologic and selection universes."""
     data = _three_parcel_data()
     logger = logging.getLogger(__name__)
     science = PreparedAnnualInputs.from_loaded({}, data, logger)
@@ -68,6 +97,7 @@ def test_preparation_separates_hydrologic_and_selection_universes() -> None:
 
 
 def test_preparation_preserves_configured_afo_state() -> None:
+    """Verify preparation preserves configured AFO state."""
     data = _three_parcel_data()
     data["afo_inputs"] = {"operations": [{"afo_id": "farm-1", "pid": "A"}]}
     data["feedlot_bmp_cps"] = [341, 342]
@@ -77,6 +107,7 @@ def test_preparation_preserves_configured_afo_state() -> None:
 
 
 def test_wetland_treats_nonselectable_upstream_parcels() -> None:
+    """Verify wetland treats nonselectable upstream parcels."""
     model = _model_with_nonselectable_upstream_parcels()
     logger = logging.getLogger("test_element18_wetland")
     ctx = AnnualScientificContext({}, model, logger, seed=1)
@@ -112,6 +143,7 @@ def test_wetland_treats_nonselectable_upstream_parcels() -> None:
 
 
 def test_deterministic_wetland_design_uses_only_selected_parcel() -> None:
+    """Verify deterministic wetland design uses only selected parcel."""
     model = _model_with_nonselectable_upstream_parcels(host_area=2.)
     cfg = {CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS: True}
     ctx = AnnualScientificContext(cfg, model, logging.getLogger("test_fixed_wetland"), seed=1)
@@ -146,6 +178,19 @@ def test_deterministic_wetland_design_uses_only_selected_parcel() -> None:
 def test_grassed_design_respects_config(
     deterministic, draws, length_fraction, treated_fraction
 ) -> None:
+    """Verify grassed design respects config.
+
+    Parameters
+    ----------
+    deterministic : bool
+        Deterministic selected by the parameterized test.
+    draws : list
+        Draws selected by the parameterized test.
+    length_fraction : float
+        Length fraction selected by the parameterized test.
+    treated_fraction : float
+        Fraction of parcel area treated by the synthetic placement.
+    """
     model = _model_with_nonselectable_upstream_parcels(host_area=2.)
     cfg = {
         CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS: deterministic,
@@ -156,6 +201,20 @@ def test_grassed_design_respects_config(
     sampled = []
 
     def sample(*args, **kwargs):
+        """Record or supply the deterministic draw requested by the fixture.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``next``.
+        """
         sampled.append(1)
         return next(draw_iter)
 
@@ -181,6 +240,13 @@ def test_grassed_design_respects_config(
 
 
 def test_plet_initialization_uses_full_hydrologic_parcel_universe(monkeypatch) -> None:
+    """Verify PLET initialization uses full hydrologic parcel universe.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     import basin_bmp_sim.science.formulations.plet_rusle.baseline as lg
 
     ctx = SimpleNamespace(
@@ -196,6 +262,24 @@ def test_plet_initialization_uses_full_hydrologic_parcel_universe(monkeypatch) -
     seen_parameter_calls = []
 
     def fake_sample_parameter_table(_ctx, _table, parcel_ids, *, cache_prefix):
+        """Simulate sample parameter table for this regression.
+
+        Parameters
+        ----------
+        _ctx : object
+            Ctx supplied by the fixture or patched caller.
+        _table : object
+            Table supplied by the fixture or patched caller.
+        parcel_ids : object
+            Parcel ids supplied by the fixture or patched caller.
+        cache_prefix : object
+            Cache prefix supplied by the fixture or patched caller.
+
+        Returns
+        -------
+        list
+            Response supplied by the fixture for this regression.
+        """
         ids = list(parcel_ids)
         seen_parameter_calls.append((cache_prefix, ids))
         if cache_prefix == "plet":
@@ -213,6 +297,24 @@ def test_plet_initialization_uses_full_hydrologic_parcel_universe(monkeypatch) -
         return [{} for _ in ids]
 
     def fake_sample_concentrations(_ctx, table, parcel_ids, **kwargs):
+        """Simulate sample concentrations for this regression.
+
+        Parameters
+        ----------
+        _ctx : object
+            Ctx supplied by the fixture or patched caller.
+        table : str
+            Table name requested by the reader or writer.
+        parcel_ids : object
+            Parcel ids supplied by the fixture or patched caller.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+
+        Returns
+        -------
+        list
+            Response supplied by the fixture for this regression.
+        """
         ids = list(parcel_ids)
         if table is ctx.pollutant_concentrations:
             return [{"TSS": 1.0} for _ in ids]

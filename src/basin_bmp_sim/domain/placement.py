@@ -20,6 +20,8 @@ OUTPUT_IMPACTED_PIDS = "impacted_pids"
 
 @dataclass(frozen=True)
 class PlacementChoice:
+    """Selected practice and host, addressed by full-domain index and parcel ID."""
+
     parcel_index: int
     pid: str
     cps: int
@@ -40,15 +42,44 @@ class BMPDesign:
     cost_quantity_ha: float
 
     def record_fields(self) -> dict[str, float | str | None]:
+        """Return the design metadata as independent record fields.
+
+        Returns
+        -------
+        dict[str, float | str | None]
+            The design metadata as independent record fields.
+        """
         return dict(self.metadata)
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize the physical design using its replay-compatible field names.
+
+        Returns
+        -------
+        dict
+            Independent replay-compatible design mapping with family, metadata,
+            treated indices/fractions, and hectare cost quantity.
+        """
         return {"family": self.family, "metadata": [list(p) for p in self.metadata],
                 "treated": [list(p) for p in self.treated],
                 "cost_quantity_ha": self.cost_quantity_ha}
 
     @classmethod
     def from_dict(cls, value: dict[str, Any]) -> "BMPDesign":
+        """Reconstruct an immutable physical design from its serialized fields.
+
+        Parameters
+        ----------
+        value : dict
+            Serialized design fields produced by ``BMPDesign.to_dict`` or the
+            matching replay contract.
+
+        Returns
+        -------
+        BMPDesign
+            Immutable design reconstructed from the serialized family, metadata,
+            treatment fractions, and cost quantity.
+        """
         return cls(
             family=str(value["family"]),
             metadata=tuple((str(k), v) for k, v in value["metadata"]),

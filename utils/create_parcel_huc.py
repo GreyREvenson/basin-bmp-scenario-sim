@@ -18,8 +18,32 @@ from utils.create_parcel_huc12 import _read_parcels
 
 
 def write_parcel_huc(parcel_path: Path, assignments: pd.DataFrame) -> None:
-    """Replace only the registered parcel_huc relationship table."""
+    """Replace only the registered parcel_huc relationship table.
+
+    Parameters
+    ----------
+    parcel_path : Path
+        Input parcel GeoPackage path.
+    assignments : pd.DataFrame
+        Parcel-to-watershed relationships, with pid, watershed identifier
+        and area_fraction columns.
+
+    Raises
+    ------
+    sqlite3.Error
+        If the relationship rows, registration or transaction cannot be written.
+        Existing assignments are preserved when the transaction fails.
+
+    Notes
+    -----
+    Replacement and GeoPackage registration share one explicit SQLite
+    transaction. Any insert or registration error restores the previous
+    relationship table and its metadata.
+    """
     with sqlite3.connect(parcel_path) as con:
+        # SQLite starts implicit transactions on DML, not DROP/CREATE.
+        # Include the schema replacement so failed inserts restore old data.
+        con.execute("BEGIN IMMEDIATE")
         con.execute("DROP TABLE IF EXISTS parcel_huc")
         con.execute(
             """CREATE TABLE parcel_huc (
@@ -45,6 +69,7 @@ def write_parcel_huc(parcel_path: Path, assignments: pd.DataFrame) -> None:
 
 
 def main() -> None:
+    """Assign parcels to local watershed polygons and update their GeoPackage."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("parcels", type=Path)
     parser.add_argument("hucs", type=Path)

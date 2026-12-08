@@ -20,6 +20,24 @@ from test_plet_end_to_end_regression import _config, _single_mass_afo_payload
 
 
 def _with_recovery(path, *, gain=0.5, collection=None, cps=313):
+    """Add feedlot manure-recovery effects to the synthetic input package.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem location read or written by the helper.
+    gain : float, optional
+        Gain supplied by the fixture or patched caller. Defaults to ``0.5``.
+    collection : object, optional
+        Collection supplied by the fixture or patched caller. Defaults to ``None``.
+    cps : int, optional
+        Conservation practice code selected for the test. Defaults to ``313``.
+
+    Returns
+    -------
+    pathlib.Path
+        Constructed or selected ``path`` fixture value.
+    """
     with sqlite3.connect(path) as conn:
         pd.DataFrame([dict(afo_id="A1", cps=cps,
                            additional_collection_fraction=gain)]).to_sql(
@@ -32,6 +50,17 @@ def _with_recovery(path, *, gain=0.5, collection=None, cps=313):
 @pytest.mark.parametrize("mode", ["statistical", "plet_rusle"])
 @pytest.mark.parametrize("collection", [0.0, 0.8])
 def test_collection_gain_increases_field_mass_even_at_zero_baseline(tmp_path, mode, collection):
+    """Verify collection gain increases field mass even at zero baseline.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    mode : str
+        Scientific or execution mode selected for this test case.
+    collection : float
+        Collection selected by the parameterized test.
+    """
     path = _with_recovery(_mass_package(tmp_path), collection=collection)
     inp = _load(path, mode=mode, feedlot_bmp_cps=[313])
     ctx = _ctx(inp)
@@ -64,6 +93,13 @@ def test_collection_gain_increases_field_mass_even_at_zero_baseline(tmp_path, mo
 
 
 def test_earlier_field_bmp_still_treats_newly_collected_manure(tmp_path):
+    """Verify earlier field BMP still treats newly collected manure.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = _with_recovery(_mass_package(tmp_path), collection=0)
     ctx = _ctx(_load(path, mode='statistical', feedlot_bmp_cps=[313]))
     ctx.parcel_ids = ['1', '2', '3', '4']
@@ -84,6 +120,13 @@ def test_earlier_field_bmp_still_treats_newly_collected_manure(tmp_path):
 
 
 def test_recovery_is_opt_in_and_applies_only_at_configured_host(tmp_path):
+    """Verify recovery is opt in and applies only at configured host.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = _mass_package(tmp_path)
     ctx = _ctx(_load(path, mode='statistical'))
     ctx.parcel_ids = ['1', '2', '3', '4']
@@ -98,6 +141,15 @@ def test_recovery_is_opt_in_and_applies_only_at_configured_host(tmp_path):
 
 @pytest.mark.parametrize('bad', [(-0.01, 313), (1.01, 313), (0.2, 999)])
 def test_invalid_effect_inputs_rejected(tmp_path, bad):
+    """Verify invalid effect inputs rejected.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    bad : tuple
+        Bad selected by the parameterized test.
+    """
     gain, cps = bad
     path = _with_recovery(_mass_package(tmp_path), gain=gain, cps=cps)
     with pytest.raises(ValueError, match='additional_collection_fraction|feedlot_bmp_cps'):
@@ -105,6 +157,13 @@ def test_invalid_effect_inputs_rejected(tmp_path, bad):
 
 
 def test_duplicate_effects_and_legacy_mode_rejected(tmp_path):
+    """Verify duplicate effects and legacy mode rejected.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = _with_recovery(_mass_package(tmp_path))
     with sqlite3.connect(path) as conn:
         conn.execute('INSERT INTO afo_feedlot_manure_effects SELECT * FROM afo_feedlot_manure_effects')
@@ -117,6 +176,17 @@ def test_duplicate_effects_and_legacy_mode_rejected(tmp_path):
 @pytest.mark.parametrize('statistical', [False, True])
 def test_scenario_recovery_offsets_feedlot_removal_and_updates_budgets(
         tmp_path, monkeypatch, statistical):
+    """Verify scenario recovery offsets feedlot removal and updates budgets.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    statistical : bool
+        Whether the fixture selects the statistical formulation.
+    """
     written = {}
     monkeypatch.setattr('basin_bmp_sim.common.io._write_parquet_atomic',
                         lambda df, path, logger: written.setdefault((path.parent.name, path.name), df.copy()))
@@ -145,6 +215,15 @@ def test_scenario_recovery_offsets_feedlot_removal_and_updates_budgets(
 
 
 def test_recovery_field_load_is_delivered_from_receiver_not_host(tmp_path, monkeypatch):
+    """Verify recovery field load is delivered from receiver not host.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     from shapely.geometry import box
     from basin_bmp_sim.common.columns import (
         COL_NDR_F_TO_S,
@@ -186,6 +265,13 @@ def test_recovery_field_load_is_delivered_from_receiver_not_host(tmp_path, monke
 
 
 def test_sequential_capture_is_bounded_and_failure_scales_gain(tmp_path):
+    """Verify sequential capture is bounded and failure scales gain.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = _with_recovery(_mass_package(tmp_path), gain=0.5, collection=0.2)
     with sqlite3.connect(path) as conn:
         conn.execute("INSERT INTO afo_feedlot_manure_effects VALUES ('A1', 314, 0.5)")

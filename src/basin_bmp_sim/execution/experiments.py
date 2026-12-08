@@ -5,7 +5,25 @@ from basin_bmp_sim.common.random_streams import scoped_rng
 from basin_bmp_sim.config.experiments import ExperimentSpec
 
 def draw_parameter_set(spec: ExperimentSpec, base_seed: int, parameter_set_id: int) -> dict:
-    """Sample independent named epistemic parameters, shared by every inner run."""
+    """Sample independent named epistemic parameters, shared by every inner run.
+
+    Parameters
+    ----------
+    spec : ExperimentSpec
+        Validated outer parameter distributions and requested experiment
+        dimensions.
+    base_seed : int
+        Unsigned 64-bit base seed used to derive reproducible scientific
+        streams.
+    parameter_set_id : int
+        Positive one-based outer scientific parameter-set identifier.
+
+    Returns
+    -------
+    dict of str to float
+        Finite sampled parameter values shared across all inventories and
+        replicates of this outer set.
+    """
     integer(parameter_set_id, "parameter_set_id", 1, spec.parameter_sets)
     values = {}
     for name, row in sorted(spec.parameter_draws.items()):

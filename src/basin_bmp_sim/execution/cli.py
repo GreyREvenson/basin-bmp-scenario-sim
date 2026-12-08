@@ -25,11 +25,15 @@ from basin_bmp_sim.analysis.reporting.annual_trajectory_figures import make_summ
 def parse_args(argv=None) -> argparse.Namespace:
     """Read command-line options for this script.
 
-        Returns
-        -------
-        argparse.Namespace
-            Parsed command-line arguments.
-        
+    Parameters
+    ----------
+    argv : sequence of str or None, optional
+        Command-line arguments; None uses the process command line.
+
+    Returns
+    -------
+    argparse.Namespace
+        Parsed command-line arguments.
     """
     parser = argparse.ArgumentParser(
         description="Run the native annual BMP workflow using a YAML configuration file. "
@@ -83,6 +87,41 @@ def run_from_config(
     Relative filesystem paths in the YAML are resolved against the YAML file's
     own directory before any inputs are loaded or parallel workers are started.
     Programmatic overrides are applied after path resolution.
+
+    Parameters
+    ----------
+    config_path : str or pathlib.Path
+        Path to the workflow YAML configuration.
+    seed : int or None, optional
+        Base random seed override from which native worker seeds are derived;
+        None retains the configuration setting.
+    n_scenarios : int or None, optional
+        Number of annual realizations to execute, or None to retain the
+        configuration setting.
+    outputs : str or pathlib.Path or None, optional
+        Output-directory override resolved against the current working
+        directory; None retains the configuration setting.
+    n_jobs : int or None, optional
+        Joblib worker-count override; None retains the configured parallelism.
+    bmp_limit_n : int or None, optional
+        Maximum BMP placements per realization; None retains the configured
+        count limit.
+    verbose : bool or None, optional
+        File logging verbosity override; None retains the configuration setting.
+    console : bool, optional
+        Whether progress and diagnostics are also emitted to the console.
+    make_plots : bool, optional
+        Whether to render summary figures after completing the annual
+        simulation.
+    scenario_replay_dir : str or pathlib.Path or None, optional
+        Directory of completed scenario replay records; None generates new
+        realizations.
+
+    Returns
+    -------
+    pathlib.Path
+        Native output directory containing completed scenario tables, replay
+        records, trajectory data and any requested plots.
     """
     cfg_path = Path(config_path)
     cfg = normalize_config(read_config(cfg_path))

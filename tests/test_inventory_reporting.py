@@ -28,6 +28,7 @@ from test_independent_afo_evaluation import _payload, _separate_receiver, _inven
 
 
 def test_optional_attribution_and_reconciliation():
+    """Verify optional attribution and reconciliation."""
     cfg = config()
     metrics = parse_metrics(cfg['metrics'])
     inventory = BMPStrategy(strategy()).generate(1, 7)
@@ -44,6 +45,20 @@ def test_optional_attribution_and_reconciliation():
     with pytest.raises(ValueError, match='order'):
         validate_impacts(bad, inventory, metrics, row['values'])
     def without_impacts(i, rng):
+        """Expose ordinary evaluation while withholding optional BMP attribution.
+
+        Parameters
+        ----------
+        i : int
+            Index selecting the fixture item or realization.
+        rng : numpy.random.Generator
+            Seeded random generator used for reproducible fixture calculations.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``model``.
+        """
         return model(i, rng)
     without_impacts.metric_specs = model.metric_specs
     with pytest.raises(ValueError, match='does not support'):
@@ -52,13 +67,50 @@ def test_optional_attribution_and_reconciliation():
 
 @pytest.mark.parametrize('case', ['mixed_budget', 'statistical_multi'])
 def test_native_annual_attribution(case, tmp_path):
+    """Verify native annual attribution.
+
+    Parameters
+    ----------
+    case : str
+        Parametrized combination of inputs and expectations.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     shared, cfg, _ = _case(case, tmp_path)
     cfg.update(bmp_fail_rate=0.)
     inv = _inventory()
     prepared = science_inputs(shared)
     def evaluate(i, rng):
+        """Evaluate the synthetic inventory response for this regression.
+
+        Parameters
+        ----------
+        i : int
+            Index selecting the fixture item or realization.
+        rng : numpy.random.Generator
+            Seeded random generator used for reproducible fixture calculations.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``evaluate_annual_inventory``.
+        """
         return evaluate_annual_inventory(cfg, prepared, i, rng, logging.getLogger(__name__))
     def attributed(i, rng):
+        """Return the fixture response and per-placement attribution.
+
+        Parameters
+        ----------
+        i : int
+            Index selecting the fixture item or realization.
+        rng : numpy.random.Generator
+            Seeded random generator used for reproducible fixture calculations.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``evaluate_annual_inventory``.
+        """
         return evaluate_annual_inventory(cfg, prepared, i, rng, logging.getLogger(__name__), attributed_impacts=True)
     evaluate.evaluate_with_impacts = attributed
     metrics = tuple(MetricSpec(f'{p}_export', 'kg/yr', 'outlet', ('O1',), 'annual', True) for p in shared['pollutants'])
@@ -70,6 +122,15 @@ def test_native_annual_attribution(case, tmp_path):
 
 @pytest.mark.parametrize('mode', ['statistical', 'plet_rusle', 'concentration'])
 def test_native_afo_attribution(mode, tmp_path):
+    """Verify native AFO attribution.
+
+    Parameters
+    ----------
+    mode : str
+        Scientific or execution mode selected for this test case.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     shared = _payload(mode)
     if mode == 'statistical':
         _separate_receiver(shared)
@@ -78,8 +139,36 @@ def test_native_afo_attribution(mode, tmp_path):
     metrics = tuple(MetricSpec(f'{p}_export', 'kg/yr', 'outlet', tuple(shared['outlet_oids']), 'annual', True) for p in shared['pollutants'])
     prepared = science_inputs(shared)
     def model(i,rng):
+        """Evaluate the annual inventory with the configured feedlot practice codes.
+
+        Parameters
+        ----------
+        i : int
+            Index selecting the fixture item or realization.
+        rng : numpy.random.Generator
+            Seeded random generator used for reproducible fixture calculations.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``evaluate_annual_inventory``.
+        """
         return evaluate_annual_inventory(cfg, prepared, i, rng, logging.getLogger(__name__), feedlot_practice_codes=[340])
     def attributed(i,rng):
+        """Return the fixture response and per-placement attribution.
+
+        Parameters
+        ----------
+        i : int
+            Index selecting the fixture item or realization.
+        rng : numpy.random.Generator
+            Seeded random generator used for reproducible fixture calculations.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``evaluate_annual_inventory``.
+        """
         return evaluate_annual_inventory(cfg, prepared, i, rng, logging.getLogger(__name__), feedlot_practice_codes=[340], attributed_impacts=True)
     model.evaluate_with_impacts = attributed
     model.metric_specs = metrics
@@ -91,6 +180,7 @@ def test_native_afo_attribution(mode, tmp_path):
 
 
 def test_trajectory_signed_and_unknown_cost():
+    """Verify trajectory signed and unknown cost."""
     inv = {'placements':[{'cost_usd': 10.}, {'cost_usd': 20.}]}
     row = {'realization_id':1, 'values':{'m':{'L':{'baseline':100., 'scenario':95., 'change':-5.}}},
            'bmp_impacts':[{'changes':{'m':{'L':-10.}}},{'changes':{'m':{'L':5.}}}]}
@@ -108,6 +198,13 @@ def test_trajectory_signed_and_unknown_cost():
 
 
 def test_summary_only_and_decoupled_reporting(tmp_path):
+    """Verify summary only and decoupled reporting.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     pytest.importorskip('matplotlib')
     s,e,cfg = _write(tmp_path, nested=True)
     cfg['trajectory'] = {'budgets_usd':[0,100,200], 'sample_size':3, 'envelope_sample_size':5,
@@ -141,6 +238,7 @@ def test_summary_only_and_decoupled_reporting(tmp_path):
 
 
 def test_normalized_response_grid_counts_and_missing_values():
+    """Verify normalized response grid counts and missing values."""
     metrics = (MetricSpec('m', 'kg/yr', 'outlet', ('L',), 'annual', True),)
     targets = [{'name':'goal','metric':'m','location':'L','quantity':'change','operator':'<=','threshold':-10.}]
     cfg = attributed_trajectories.parse_trajectory({'budgets_usd':[0,10,30], 'sample_size':0, 'envelope_sample_size':10,
@@ -186,6 +284,13 @@ def test_normalized_response_grid_counts_and_missing_values():
 
 @pytest.mark.parametrize('override', [{'direction':'unknown'}, {'bmp_counts':[1,0]}, {'thresholds_percent':[5,5]}, {'target':'missing'}, {'metric':'wrong'}])
 def test_response_grid_rejects_invalid_specification(override):
+    """Verify response grid rejects invalid specification.
+
+    Parameters
+    ----------
+    override : dict
+        Override selected by the parameterized test.
+    """
     metrics = (MetricSpec('m','kg/yr','outlet',('L',),'annual',True),)
     with pytest.raises(ValueError):
         attributed_trajectories.parse_trajectory({'budgets_usd':[0,10], 'response_grids':[{
@@ -193,6 +298,13 @@ def test_response_grid_rejects_invalid_specification(override):
 
 
 def test_plot_index_explains_degenerate_and_small_sample_outputs(tmp_path):
+    """Verify plot index explains degenerate and small sample outputs.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     pytest.importorskip('matplotlib')
     from basin_bmp_sim.analysis.evaluation_summaries import distribution
     target = {'name':'goal','metric':'m','location':'L','quantity':'change','operator':'>=','threshold':1.}

@@ -14,6 +14,21 @@ _PALETTE = ("#2563eb", "#d97706", "#059669", "#9333ea", "#dc2626", "#0891b2", "#
 
 
 def _scale(values: list[float], margin: float = 0.07) -> tuple[float, float]:
+    """Compute a padded, nondegenerate plotting interval.
+
+    Parameters
+    ----------
+    values : list of float
+        Finite coordinates on one plotting axis.
+    margin : float
+        Fractional padding added to each side of a nonconstant plotting
+        range.
+
+    Returns
+    -------
+    tuple of float
+        Lower and upper padded axis limits.
+    """
     low, high = float(min(values)), float(max(values))
     if low == high:
         pad = max(1.0, abs(low) * 0.1)
@@ -23,6 +38,26 @@ def _scale(values: list[float], margin: float = 0.07) -> tuple[float, float]:
 
 
 def _svg_frame(title: str, x_label: str, y_label: str, body: list[str], legend: list[str]) -> str:
+    """Assemble the SVG frame, labels, body and legend.
+
+    Parameters
+    ----------
+    title : str
+        Human-readable figure title.
+    x_label : str
+        Horizontal-axis label.
+    y_label : str
+        Vertical-axis label.
+    body : list[str]
+        SVG element fragments forming the plot body.
+    legend : list[str]
+        SVG fragments describing strategy colors and labels.
+
+    Returns
+    -------
+    str
+        Complete standalone SVG document.
+    """
     lines = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 660" role="img" aria-label="'+xml_escape(title, quote=True)+'">',
              '<rect width="1000" height="660" fill="white"/>',
              f'<title>{xml_escape(title)}</title>',
@@ -37,6 +72,18 @@ def _svg_frame(title: str, x_label: str, y_label: str, body: list[str], legend: 
 
 
 def _legend(rows: list[dict[str, Any]]) -> list[str]:
+    """Render deterministic SVG legend entries for the strategies.
+
+    Parameters
+    ----------
+    rows : list of dict
+        Named strategy summaries in the color and legend order.
+
+    Returns
+    -------
+    list of str
+        SVG legend fragments in strategy order.
+    """
     entries = []
     for i, row in enumerate(rows):
         y = 95 + 31 * i
@@ -46,6 +93,24 @@ def _legend(rows: list[dict[str, Any]]) -> list[str]:
 
 
 def _tick_labels(xlo: float, xhi: float, ylo: float, yhi: float) -> list[str]:
+    """Render numeric labels for the plotted data ranges.
+
+    Parameters
+    ----------
+    xlo : float
+        Lower bound of the horizontal data range.
+    xhi : float
+        Upper bound of the horizontal data range.
+    ylo : float
+        Lower bound of the vertical data range.
+    yhi : float
+        Upper bound of the vertical data range.
+
+    Returns
+    -------
+    list of str
+        SVG text fragments for horizontal and vertical ticks.
+    """
     result = []
     for i in range(5):
         x = 90 + 730 * i / 4
@@ -62,7 +127,20 @@ def _tick_labels(xlo: float, xhi: float, ylo: float, yhi: float) -> list[str]:
 
 
 def render_cost_removal_svg(report: dict[str, Any]) -> str:
-    """One point per strategy: mean implementation cost vs mean signed removal."""
+    """One point per strategy: mean implementation cost vs mean signed removal.
+
+    Parameters
+    ----------
+    report : dict[str, Any]
+        Completed analysis report whose validated values are rendered or
+        summarized.
+
+    Returns
+    -------
+    str
+        Standalone SVG comparing strategy mean implementation costs in USD
+        and signed annual removals in kg.
+    """
     primary = report["primary_target"]
     target = next(t for t in report["targets"] if t["name"] == primary)
     t_idx = [t["name"] for t in report["targets"]].index(primary)
@@ -72,6 +150,20 @@ def render_cost_removal_svg(report: dict[str, Any]) -> str:
     xlo, xhi = _scale(xs + [0.0])
     ylo, yhi = _scale(ys + [target["minimum_removed_mass_kg"]])
     def xy(x, y):
+        """Transform data coordinates into SVG plotting coordinates.
+
+        Parameters
+        ----------
+        x : float
+            Horizontal data coordinate.
+        y : float
+            Vertical data coordinate.
+
+        Returns
+        -------
+        tuple of float
+            SVG X and Y coordinates for the data point.
+        """
         return (90 + 730 * (x - xlo) / (xhi - xlo), 550 - 470 * (y - ylo) / (yhi - ylo))
     body = _tick_labels(xlo, xhi, ylo, yhi)
     _, yt = xy(0, target["minimum_removed_mass_kg"])
@@ -87,7 +179,23 @@ def render_cost_removal_svg(report: dict[str, Any]) -> str:
 
 
 def render_attainment_curve_svg(report: dict[str, Any], records: list[dict[str, Any]]) -> str:
-    """Empirical exceedance curves, with exactly computed probabilities at sampled thresholds."""
+    """Empirical exceedance curves, with exactly computed probabilities at sampled thresholds.
+
+    Parameters
+    ----------
+    report : dict[str, Any]
+        Completed analysis report whose validated values are rendered or
+        summarized.
+    records : list[dict[str, Any]]
+        Verified annual realization or strategy records with aligned
+        response arrays.
+
+    Returns
+    -------
+    str
+        Standalone SVG of empirical removal-threshold exceedance curves for
+        the primary target.
+    """
     target = next(t for t in report["targets"] if t["name"] == report["primary_target"])
     values = [record["target_values"][report["primary_target"]] for record in records]
     all_values = [float(v) for a in values for v in a]

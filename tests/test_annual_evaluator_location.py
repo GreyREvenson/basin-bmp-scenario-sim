@@ -17,6 +17,13 @@ from test_input_scopes import inputs, plet_domain_tables, write_tables
 
 
 def test_annual_discovery_keeps_explicit_asset_labels(tmp_path):
+    """Verify annual discovery keeps explicit asset labels.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     domain = tmp_path / 'domain.gpkg'
     domain.touch()
     afo = tmp_path / 'afo.gpkg'
@@ -42,7 +49,13 @@ def test_annual_discovery_keeps_explicit_asset_labels(tmp_path):
 
 
 def test_discovery_does_not_load_science_or_execute_unknown_factory(tmp_path):
-    """Native input discovery is configuration work, not model preparation."""
+    """Native input discovery is configuration work, not model preparation.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     code = '''
 import importlib.abc
 from pathlib import Path
@@ -82,7 +95,17 @@ assert evaluation_input_paths(
 
 @pytest.mark.parametrize('mode', ['statistical', 'plet_rusle'])
 def test_canonical_factory_repeats_evaluations(inputs, tmp_path, mode):
-    """The same prepared inventories and seed reproduce the annual science."""
+    """The same prepared inventories and seed reproduce the annual science.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    mode : str
+        Scientific or execution mode selected for this test case.
+    """
     from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
     from basin_bmp_sim.execution.generate_inventory import generate_inventories
 

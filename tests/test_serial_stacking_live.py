@@ -1,3 +1,5 @@
+"""Regression tests for serial stacking live."""
+
 from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.science.bmp_response.pathway_efficiency import _apply_pathway_reduction, _get_current_total_load_rate, _get_pathway_load_rates
 
@@ -26,6 +28,14 @@ from basin_bmp_sim.domain.annual_input_keys import (
 
 
 def _minimal_cfg():
+    """Construct the minimal native configuration for serial BMP tests.
+
+    Returns
+    -------
+    dict
+        Fixture mapping containing ``outputs``, ``verbose``,
+        ``bmp_sel_prob_via_costs``.
+    """
     return {
         "outputs": "./outputs",
         "verbose": False,
@@ -34,6 +44,13 @@ def _minimal_cfg():
 
 
 def _minimal_data():
+    """Build parcel, loading and efficiency tables for serial BMP tests.
+
+    Returns
+    -------
+    dict
+        Synthetic field values used by the regression.
+    """
     parcels = pd.DataFrame(
         {
             "pid": ["P1"],
@@ -94,6 +111,22 @@ def _minimal_data():
 
 
 def _pathway_case(*, surface, shallow, deep):
+    """Create a scientific context and specified initial pathway loads.
+
+    Parameters
+    ----------
+    surface : object
+        Surface supplied by the fixture or patched caller.
+    shallow : object
+        Shallow supplied by the fixture or patched caller.
+    deep : object
+        Deep supplied by the fixture or patched caller.
+
+    Returns
+    -------
+    tuple
+        Ordered fixture values assembled for the regression.
+    """
     logger = logging.getLogger("test_serial_stacking_live")
     cfg = _minimal_cfg()
     data = _minimal_data()
@@ -105,6 +138,7 @@ def _pathway_case(*, surface, shallow, deep):
 
 
 def test_apply_pathway_reduction_two_full_50_percent_reductions_produce_75_percent_total_reduction():
+    """Verify apply pathway reduction two full 50 percent reductions produce 75 percent total reduction."""
     model, response_state = _pathway_case(surface=50.0, shallow=25.0, deep=25.0)
 
     baseline = _get_current_total_load_rate(model, 0, 0, 100.0, response_state=response_state)
@@ -127,6 +161,7 @@ def test_apply_pathway_reduction_two_full_50_percent_reductions_produce_75_perce
 
 
 def test_apply_pathway_reduction_second_application_acts_on_remaining_load_not_original_load():
+    """Verify apply pathway reduction second application acts on remaining load not original load."""
     model, response_state = _pathway_case(surface=50.0, shallow=25.0, deep=25.0)
 
     eff_1 = {
@@ -154,6 +189,7 @@ def test_apply_pathway_reduction_second_application_acts_on_remaining_load_not_o
 
 
 def test_apply_pathway_reduction_partial_treatment_fraction_only_reduces_treated_portion():
+    """Verify apply pathway reduction partial treatment fraction only reduces treated portion."""
     model, response_state = _pathway_case(surface=50.0, shallow=25.0, deep=25.0)
 
     eff = {
@@ -169,6 +205,7 @@ def test_apply_pathway_reduction_partial_treatment_fraction_only_reduces_treated
 
 
 def test_apply_pathway_reduction_negative_efficiency_increases_load():
+    """Verify apply pathway reduction negative efficiency increases load."""
     model, response_state = _pathway_case(surface=50.0, shallow=25.0, deep=25.0)
 
     eff = {
@@ -184,6 +221,7 @@ def test_apply_pathway_reduction_negative_efficiency_increases_load():
 
 
 def test_apply_pathway_reduction_failure_adjusted_efficiency_scales_before_application():
+    """Verify apply pathway reduction failure adjusted efficiency scales before application."""
     model, response_state = _pathway_case(surface=50.0, shallow=25.0, deep=25.0)
 
     sampled_eff = 0.50
@@ -204,6 +242,7 @@ def test_apply_pathway_reduction_failure_adjusted_efficiency_scales_before_appli
 
 
 def test_get_pathway_load_rates_returns_tracked_live_pathways():
+    """Verify get pathway load rates returns tracked live pathways."""
     model, response_state = _pathway_case(surface=40.0, shallow=35.0, deep=25.0)
 
     by_path = _get_pathway_load_rates(model, 0, 0, 100.0, response_state=response_state)
@@ -215,6 +254,7 @@ def test_get_pathway_load_rates_returns_tracked_live_pathways():
 
 
 def test_get_current_total_load_rate_sums_current_tracked_pathways():
+    """Verify get current total load rate sums current tracked pathways."""
     model, response_state = _pathway_case(surface=10.0, shallow=20.0, deep=30.0)
 
     total = _get_current_total_load_rate(model, 0, 0, 999.0, response_state=response_state)

@@ -7,6 +7,18 @@ from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
 
 
 def science_inputs(payload):
+    """Adapt the fixture payload into prepared annual scientific inputs.
+
+    Parameters
+    ----------
+    payload : object
+        Synthetic serialized or scientific payload used by the test.
+
+    Returns
+    -------
+    PreparedAnnualInputs
+        Result of the fixture call to ``PreparedAnnualInputs``.
+    """
     values = {field.name: payload[field.name] for field in fields(PreparedAnnualInputs)
               if field.name in payload}
     for name in ("parcel_ids", "pollutants", "parcel_area_ha", "parcel_perim_m", "outlet_oids",
@@ -24,6 +36,18 @@ def science_inputs(payload):
 
 
 def native_inputs(payload):
+    """Combine the fixture science and placement inputs for native execution.
+
+    Parameters
+    ----------
+    payload : object
+        Synthetic serialized or scientific payload used by the test.
+
+    Returns
+    -------
+    NativeAnnualInputs
+        Result of the fixture call to ``NativeAnnualInputs``.
+    """
     data = payload["data"]
     placement = PreparedPlacementInputs(
         parcel_selection_ids=tuple(payload["parcel_selection_ids"]),

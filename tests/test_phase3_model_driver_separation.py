@@ -19,7 +19,15 @@ from test_phase2_scenario_generation import _case
 
 @pytest.mark.parametrize("case", ["mixed_budget", "statistical_multi", "afo_recovery"])
 def test_native_model_api_preserves_response_and_replay(case, tmp_path):
-    """The driver and file output system are not required to apply a placement."""
+    """The driver and file output system are not required to apply a placement.
+
+    Parameters
+    ----------
+    case : str
+        Parametrized combination of inputs and expectations.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     payload, cfg, seed = _case(case, tmp_path)
     inputs = native_inputs(payload)
     ctx = AnnualScientificContext(cfg, inputs.science, logging.getLogger(f"p3.{case}"), seed)
@@ -54,7 +62,13 @@ def test_native_model_api_preserves_response_and_replay(case, tmp_path):
 
 
 def test_context_exposes_sampling_not_fixed_science_services(tmp_path):
-    """Only stochastic operations remain on the context; science is called directly."""
+    """Only stochastic operations remain on the context; science is called directly.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     payload, cfg, seed = _case("mixed_budget", tmp_path)
     ctx = AnnualScientificContext(cfg, science_inputs(payload), logging.getLogger("p3.context"), seed)
     for name in (
@@ -70,6 +84,13 @@ def test_context_exposes_sampling_not_fixed_science_services(tmp_path):
 
 
 def test_preparation_requires_parcel_identities(tmp_path):
+    """Verify preparation requires parcel identities.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     payload, _, _ = _case("mixed_budget", tmp_path)
     del payload["parcel_ids"]
     with pytest.raises(TypeError, match="parcel_ids"):
@@ -77,6 +98,13 @@ def test_preparation_requires_parcel_identities(tmp_path):
 
 
 def test_unsupported_scientific_model_rejected(tmp_path):
+    """Verify unsupported scientific model rejected.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     payload, cfg, seed = _case("mixed_budget", tmp_path)
     payload["load_generation_mode"] = "not_a_model"
     ctx = AnnualScientificContext(cfg, science_inputs(payload), logging.getLogger("p3.invalid"), seed)

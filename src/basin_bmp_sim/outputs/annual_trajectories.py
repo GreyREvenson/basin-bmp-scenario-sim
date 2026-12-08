@@ -145,6 +145,26 @@ def collect_and_write_trajectories(
     """Merge worker results in scenario order and persist the canonical table.
 
     Callers may supply a Parquet writer to capture the canonical table.
+
+    Parameters
+    ----------
+    logger : logging.Logger
+        Logger receiving diagnostic and progress messages.
+    results : list of dict
+        Worker trajectory mappings in scenario order; each key identifies
+        pollutant, outlet and selected axes.
+    outputs_dir : pathlib.Path
+        Native run directory receiving the canonical outlet trajectory Parquet
+        file.
+    write_parquet : callable or None, optional
+        Writer accepting a dataframe, destination path and logger; None uses the
+        atomic Parquet writer.
+
+    Returns
+    -------
+    dict
+        Merged trajectory rows keyed by pollutant, outlet, x-axis and y-axis.
+        Each row is (scenario ID, x value, y value).
     """
     merged = defaultdict(list)
     for recs in results:

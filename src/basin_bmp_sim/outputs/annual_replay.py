@@ -37,13 +37,28 @@ class PlacementReplayRecord:
     recovery_gains: tuple[float, ...]
 
     def response_inputs(self) -> BMPResponseInputs:
-        """Reuse the recorded scientific inputs without a new response draw."""
+        """Reuse the recorded scientific inputs without a new response draw.
+
+        Returns
+        -------
+        BMPResponseInputs
+            Physical design and fixed scientific response draws for replay without
+            resampling.
+        """
         return BMPResponseInputs(
             self.choice, self.design, self.efficiency_by_pollutant,
             self.failed, self.recovery_effect_scale, self.recovery_gains,
         )
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize a completed placement and its recorded scientific draws.
+
+        Returns
+        -------
+        dict
+            Version-1 placement fields with cost in USD and dimensionless response
+            and recovery factors.
+        """
         if self.cost_usd is None or self.recovery_gains is None:
             raise ValueError("Cannot serialize an incomplete BMP placement")
         return {
@@ -60,6 +75,20 @@ class PlacementReplayRecord:
 
     @classmethod
     def from_dict(cls, value: dict[str, Any]) -> "PlacementReplayRecord":
+        """Reconstruct one completed annual placement from its JSON fields.
+
+        Parameters
+        ----------
+        value : dict
+            Serialized version-1 placement record, including physical design and
+            scientific response draws.
+
+        Returns
+        -------
+        PlacementReplayRecord
+            Reconstructed placement; domain-specific replay compatibility is checked
+            before execution.
+        """
         cost = float(value["cost_usd"])
         if not math.isfinite(cost) or cost < 0:
             raise ValueError("Scenario placement cost must be finite and nonnegative")
@@ -93,6 +122,14 @@ class AnnualReplayRecord:
     schema_version: int = ANNUAL_REPLAY_SCHEMA_VERSION
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize the annual identity and all completed placement records.
+
+        Returns
+        -------
+        dict
+            Versioned replay object containing scenario, seed, parcel order and
+            scientific draws.
+        """
         return {
             "schema_version": self.schema_version,
             "scenario_id": self.scenario_id,
@@ -104,6 +141,19 @@ class AnnualReplayRecord:
 
     @classmethod
     def from_dict(cls, value: dict[str, Any]) -> "AnnualReplayRecord":
+        """Reconstruct a supported annual replay record from JSON-compatible values.
+
+        Parameters
+        ----------
+        value : dict
+            Version-1 annual replay record with ordered completed placements.
+
+        Returns
+        -------
+        AnnualReplayRecord
+            Reconstructed replay whose compatibility is checked against the
+            executing domain.
+        """
         if int(value["schema_version"]) != ANNUAL_REPLAY_SCHEMA_VERSION:
             raise ValueError(f"Unsupported scenario schema version: {value['schema_version']}")
         return cls(
@@ -114,6 +164,13 @@ class AnnualReplayRecord:
         )
 
     def save(self, path: str | Path) -> None:
+        """Atomically replace a replay file with finite UTF-8 JSON.
+
+        Parameters
+        ----------
+        path : pathlib.Path
+            Filesystem path of the artifact being read or written.
+        """
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         # Save atomically and without numpy or private model-state objects.
@@ -123,4 +180,16 @@ class AnnualReplayRecord:
 
     @classmethod
     def load(cls, path: str | Path) -> "AnnualReplayRecord":
+        """Read a versioned annual replay from a UTF-8 JSON file.
+
+        Parameters
+        ----------
+        path : pathlib.Path
+            Filesystem path of the artifact being read or written.
+
+        Returns
+        -------
+        AnnualReplayRecord
+            Reconstructed completed realization and its scientific response draws.
+        """
         return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))

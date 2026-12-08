@@ -27,7 +27,16 @@ PORTABILITY_CHECKS = (
 
 
 def validate_report_contract(data: dict[str, Any], kind: Literal["acceptance", "portability"]) -> None:
-    """Reject old or mismatched evidence before interpreting its check results."""
+    """Reject old or mismatched evidence before interpreting its check results.
+
+    Parameters
+    ----------
+    data : dict
+        Decoded verification report whose schema, checks and source identities
+        are being validated.
+    kind : {'acceptance', 'portability'}
+        Evidence contract selected for report schema and scope validation.
+    """
     version, scope = {
         "acceptance": (ACCEPTANCE_REPORT_SCHEMA_VERSION, ACCEPTANCE_SCOPE),
         "portability": (PORTABILITY_REPORT_SCHEMA_VERSION, PORTABILITY_SCOPE),

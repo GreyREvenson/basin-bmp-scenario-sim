@@ -24,6 +24,20 @@ def _accumulate_delivered_bmp_reductions(
     The parcel-level delivery convention applies the two sediment factors for
     TSS and the two nutrient factors for other pollutants. A different wetland
     transport model would require an explicitly different accounting contract.
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext or object
+        Annual scientific context providing the full parcel/pollutant order,
+        prepared model inputs, named random streams, and scientific
+        configuration; realization loads are owned separately by the response
+        state.
+    changes : List[Tuple[int, np.ndarray]]
+        Affected parcel indices paired with pollutant mass-reduction vectors in
+        kg/yr.
+    cumul : Dict[str, Dict[str, float]]
+        Mutable pollutant/outlet map accumulating delivered signed reductions
+        in kg/yr.
     """
     for idx, removed_mass_kg in changes:
         pid = str(ctx.parcel_ids[idx])

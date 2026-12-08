@@ -13,6 +13,7 @@ _PACKAGE = Path(__file__).resolve().parents[1] / "src" / "basin_bmp_sim"
 
 
 def test_removed_monoliths_have_no_compatibility_stubs() -> None:
+    """Verify removed monoliths have no compatibility stubs."""
     for filename in (
         "settings.py", "reporting.py", "validation.py", "loading.py", "plet_loading.py", "plet_tables.py",
         "bmp_loading.py", "statistical_loading.py", "spatial_loading.py", "table_sources.py", "scopes.py",
@@ -86,6 +87,7 @@ def test_removed_monoliths_have_no_compatibility_stubs() -> None:
 
 
 def test_plet_classification_and_defaults_work_without_loaders_or_third_party_packages() -> None:
+    """Verify PLET classification and defaults work without loaders or third party packages."""
     code = """
 import sys
 sys.path.insert(0, sys.argv[1])
@@ -98,6 +100,7 @@ assert not any(name.startswith("basin_bmp_sim.config") for name in sys.modules)
 
 
 def test_code_imports_only_canonical_plet_and_validation_modules() -> None:
+    """Verify code imports only canonical PLET and validation modules."""
     removed = {
         "basin_bmp_sim.config.validation",
         "basin_bmp_sim.science.plet_rusle",

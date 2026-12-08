@@ -132,7 +132,13 @@ def test_avg_rain_direct_input_is_authoritative_when_legacy_inputs_also_exist() 
 
 @pytest.mark.parametrize("sdr", [0.0, 0.4, 1.0])
 def test_rusle_sediment_load_rate_matches_hand_calculation(sdr: float) -> None:
-    """Verify R*K*LS*C*P, SDR, unit conversion, and delivery multipliers."""
+    """Verify R*K*LS*C*P, SDR, unit conversion, and delivery multipliers.
+
+    Parameters
+    ----------
+    sdr : float
+        Sdr selected by the parameterized test.
+    """
     params = {
         "r": 100.0,
         "k": 0.20,

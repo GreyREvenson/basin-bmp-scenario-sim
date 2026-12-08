@@ -45,6 +45,19 @@ class DecisionSupportConfig:
 
     @classmethod
     def read(cls, filename: str | Path) -> "DecisionSupportConfig":
+        """Read and validate the ensemble analysis configuration.
+
+        Parameters
+        ----------
+        filename : str | Path
+            Annual decision-support configuration JSON to read.
+
+        Returns
+        -------
+        DecisionSupportConfig
+            Validated configuration with normalized scientific and execution
+            settings.
+        """
         path = Path(filename).expanduser().resolve(strict=True)
         if not path.is_file():
             raise ValueError("Decision-support configuration must be a JSON file")
@@ -88,6 +101,18 @@ def _event(event: np.ndarray) -> dict[str, Any]:
 
     This interval assumes independent Monte Carlo realizations; it does not
     characterize structural or observation uncertainty in a watershed model.
+
+    Parameters
+    ----------
+    event : np.ndarray
+        One-dimensional Boolean indicators of the event across Monte Carlo
+        realizations.
+
+    Returns
+    -------
+    dict
+        Event count and empirical fraction with a 95% Wilson interval for
+        Monte Carlo precision.
     """
     n = len(event)
     count = int(np.count_nonzero(event))
@@ -114,6 +139,23 @@ def analyze_ensemble(ensemble: Mapping[str, Any], config: DecisionSupportConfig,
     not lifecycle or present-value cost-effectiveness. Nonpositive signed
     removals have undefined ratios; they are reported, never dropped from
     attainment probabilities.
+
+    Parameters
+    ----------
+    ensemble : Mapping[str, Any]
+        Validated historical annual result ensemble with aligned realization
+        IDs, metrics and provenance.
+    config : DecisionSupportConfig
+        Named annual pollutant/outlet removal thresholds and optional
+        implementation budget.
+    source_sha256 : str
+        SHA-256 digest of the corresponding verified source artifact.
+
+    Returns
+    -------
+    dict
+        Annual cost and signed-removal statistics, target-event fractions
+        and Monte Carlo intervals, with provenance.
     """
     if not isinstance(config, DecisionSupportConfig) or not config.targets:
         raise ValueError("Expected nonempty DecisionSupportConfig")
@@ -185,6 +227,20 @@ def write_ensemble_analysis(ensemble_file: str | Path, config_file: str | Path,
     The original ensemble and checkpoint files are read-only. Validation is
     completed before touching the destination; on failure an earlier report
     remains intact. The Phase 12/13 JSON is parsed in memory.
+
+    Parameters
+    ----------
+    ensemble_file : str | Path
+        Path to a completed historical annual ensemble JSON file.
+    config_file : str | Path
+        Path to the analysis configuration JSON file.
+    destination : str | Path
+        Destination path at which the completed artifact is published.
+
+    Returns
+    -------
+    pathlib.Path
+        Published annual decision-analysis JSON path.
     """
     source = Path(ensemble_file).expanduser().resolve(strict=True)
     dest = Path(destination).expanduser().resolve()
@@ -205,6 +261,7 @@ def write_ensemble_analysis(ensemble_file: str | Path, config_file: str | Path,
 
 
 def main() -> None:
+    """Analyze a completed annual ensemble from command-line arguments."""
     import argparse
     parser = argparse.ArgumentParser(description="Analyze a completed annual ensemble result-v2 file")
     parser.add_argument("ensemble_result", type=Path)

@@ -1,3 +1,5 @@
+"""Regression tests for model additions."""
+
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -16,6 +18,7 @@ from basin_bmp_sim.bmp_generation.selection import sample_parcel_index
 
 
 def test_bmp_impacted_parcel_indices_defaults_to_focal_parcel_when_field_missing() -> None:
+    """Verify BMP impacted parcel indices defaults to focal parcel when field missing."""
     ctx = SimpleNamespace(
         parcel_ids=["A", "B", "C"],
         pid_to_index={"A": 0, "B": 1, "C": 2},
@@ -27,8 +30,17 @@ def test_bmp_impacted_parcel_indices_defaults_to_focal_parcel_when_field_missing
 
 
 def test_deterministic_parcel_selection_sorts_unique_ids_and_repeats() -> None:
+    """Verify deterministic parcel selection sorts unique ids and repeats."""
     class Logger:
+        """Test double implementing Logger."""
         def verbose(self, message: str) -> None:
+            """Accept a verbose-level message in the test logger.
+
+            Parameters
+            ----------
+            message : str
+                Diagnostic message or expected error text for the test case.
+            """
             pass
 
     ctx = SimpleNamespace(
@@ -43,6 +55,7 @@ def test_deterministic_parcel_selection_sorts_unique_ids_and_repeats() -> None:
 
 
 def test_deterministic_bmp_type_selection_cycles_and_skips_applied_types() -> None:
+    """Verify deterministic BMP type selection cycles and skips applied types."""
     ordered_types = [329, 340, 412]
 
     selected, cursor = _next_deterministic_bmp_type(ordered_types, set(), 0)
@@ -67,6 +80,7 @@ def test_deterministic_bmp_type_selection_cycles_and_skips_applied_types() -> No
 
 
 def test_bmp_impacted_parcel_indices_defaults_to_focal_parcel_when_field_blank() -> None:
+    """Verify BMP impacted parcel indices defaults to focal parcel when field blank."""
     ctx = SimpleNamespace(
         parcel_ids=["A", "B", "C"],
         pid_to_index={"A": 0, "B": 1, "C": 2},
@@ -78,6 +92,7 @@ def test_bmp_impacted_parcel_indices_defaults_to_focal_parcel_when_field_blank()
 
 
 def test_bmp_impacted_parcel_indices_preserves_list_order_from_record() -> None:
+    """Verify BMP impacted parcel indices preserves list order from record."""
     ctx = SimpleNamespace(
         parcel_ids=["A", "B", "C"],
         pid_to_index={"A": 0, "B": 1, "C": 2},
@@ -89,6 +104,7 @@ def test_bmp_impacted_parcel_indices_preserves_list_order_from_record() -> None:
 
 
 def test_baseline_mass_before_bmp_defaults_to_focal_parcel_only_when_no_impacted_list() -> None:
+    """Verify baseline mass before BMP defaults to focal parcel only when no impacted list."""
     ctx = SimpleNamespace(
         parcel_ids=["A", "B"],
         pid_to_index={"A": 0, "B": 1},
@@ -109,6 +125,7 @@ def test_baseline_mass_before_bmp_defaults_to_focal_parcel_only_when_no_impacted
 
 
 def test_add_mass_metrics_to_bmp_record_handles_zero_treated_mass_without_division_error() -> None:
+    """Verify add mass metrics to BMP record handles zero treated mass without division error."""
     rec = {}
     _add_mass_metrics_to_bmp_record(
         rec,
@@ -128,6 +145,7 @@ def test_add_mass_metrics_to_bmp_record_handles_zero_treated_mass_without_divisi
 
 
 def test_add_mass_metrics_to_bmp_record_handles_zero_baseline_mass_without_division_error() -> None:
+    """Verify add mass metrics to BMP record handles zero baseline mass without division error."""
     rec = {}
     _add_mass_metrics_to_bmp_record(
         rec,
@@ -147,6 +165,7 @@ def test_add_mass_metrics_to_bmp_record_handles_zero_baseline_mass_without_divis
 
 
 def test_add_mass_metrics_to_bmp_record_supports_multiple_pollutants() -> None:
+    """Verify add mass metrics to BMP record supports multiple pollutants."""
     rec = {}
     _add_mass_metrics_to_bmp_record(
         rec,
@@ -172,6 +191,7 @@ def test_add_mass_metrics_to_bmp_record_supports_multiple_pollutants() -> None:
 
 
 def test_add_mass_metrics_to_bmp_record_preserves_signed_removed_mass_for_multiple_pollutants() -> None:
+    """Verify add mass metrics to BMP record preserves signed removed mass for multiple pollutants."""
     rec = {}
     _add_mass_metrics_to_bmp_record(
         rec,

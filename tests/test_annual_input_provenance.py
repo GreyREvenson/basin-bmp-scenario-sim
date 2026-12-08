@@ -5,6 +5,13 @@ from basin_bmp_sim.config.annual.assets import scientific_input_manifest
 
 
 def test_input_inventory_tracks_known_paths_without_tracking_outputs(tmp_path):
+    """Verify input inventory tracks known paths without tracking outputs.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     (tmp_path / "basin_bmp_sim.csv").write_text("1\n", encoding="utf-8")
     (tmp_path / "factors.csv").write_text("2\n", encoding="utf-8")
     (tmp_path / "shape.shp").write_bytes(b"geometry")
@@ -33,6 +40,13 @@ def test_input_inventory_tracks_known_paths_without_tracking_outputs(tmp_path):
 
 
 def test_default_afo_reference_is_fingerprinted_when_mass_based(tmp_path):
+    """Verify default AFO reference is fingerprinted when mass based.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     config = tmp_path / "watershed.yaml"
     (tmp_path / "afo.gpkg").write_bytes(b"sample")
     config.write_text("animal_operations: afo.gpkg\nmanure_loading:\n  method: mass_based\n")

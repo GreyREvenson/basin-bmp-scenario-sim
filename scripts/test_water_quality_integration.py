@@ -31,6 +31,21 @@ CASES = [(f'{formulation}/{mode}/formulation.yaml', feedlot, False)
 
 
 def _config(name, concentration=False):
+    """Resolve and validate the selected bundled water-quality configuration.
+
+    Parameters
+    ----------
+    name : str
+        Formulation YAML path relative to the East Fork example directory.
+    concentration : bool, optional
+        Whether to select the concentration-increment AFO input dataset and
+        loading method instead of the formulation's default manure method.
+
+    Returns
+    -------
+    dict
+        Normalized scientific configuration with resolved input paths.
+    """
     path = CONFIG / name
     cfg = normalize_config(read_config(path))
     if concentration:
@@ -45,6 +60,20 @@ def _config(name, concentration=False):
 def inventories(tmp_path_factory):
     # Use one common clipped landscape, in the native domain's metric CRS,
     # so each group evaluates exactly the same physical inventory.
+    """Generate compatible physical inventories for water-quality integration.
+
+    Parameters
+    ----------
+    tmp_path_factory : pytest.TempPathFactory
+        Factory creating the shared temporary inventory output directory.
+
+    Returns
+    -------
+    dict of bool to dict
+        Physical inventory records keyed by whether they target feedlots.
+        ``False`` selects 20 field placements; ``True`` selects two CPS 313
+        placements on the configured AFO host parcels.
+    """
     cfg = _config(CASES[0][0])
     parcels = _load_parcels(cfg, _load_domain(cfg, LOGGER), LOGGER)
     by_pid = {str(row.pid): row for row in parcels.itertuples()}
@@ -67,6 +96,19 @@ def inventories(tmp_path_factory):
 
 @pytest.mark.parametrize('name,afo,concentration', CASES, ids=[f'{name}-{"feedlot" if afo else "field"}{"-concentration" if concentration else ""}' for name, afo, concentration in CASES])
 def test_fixed_inventory_on_full_watershed(name, afo, concentration, inventories):
+    """Verify fixed inventory on full watershed.
+
+    Parameters
+    ----------
+    name : str
+        Formulation YAML path relative to the East Fork example directory.
+    afo : bool
+        Whether to evaluate the feedlot-targeting rather than field inventory.
+    concentration : bool
+        Whether to use the concentration-increment manure-loading method.
+    inventories : dict of bool to dict
+        Shared physical inventory records from the module-scoped fixture.
+    """
     cfg = _config(name, concentration)
     science = PreparedAnnualInputs.from_loaded(cfg, load_and_validate_all(cfg, LOGGER, include_strategy=False), LOGGER)
     assert len(science.parcel_ids) > 1000
@@ -85,7 +127,13 @@ def test_fixed_inventory_on_full_watershed(name, afo, concentration, inventories
 
 
 def test_end_to_end_water_quality_tutorial(tmp_path):
-    """Exercise the shipped GIS, fixed evaluation, streaming and decision configurations."""
+    """Exercise the shipped GIS, fixed evaluation, streaming and decision configurations.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     import json
     import sqlite3
     from contextlib import closing

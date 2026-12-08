@@ -10,7 +10,16 @@ from basin_bmp_sim.common.provenance import _file_content_sha256
 
 
 def check_inline_strategies(root: Path, plan: dict) -> None:
-    """Verify the generated strategy files against the copies recorded in the plan."""
+    """Verify that each retained inline strategy matches its prepared source.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+    plan : dict
+        Prepared study plan defining strategies, execution and reporting
+        configuration.
+    """
     for row in plan['strategies']:
         if 'inline_path' in row:
             snapshot = confined_child(root, row['inline_path'])
@@ -19,7 +28,26 @@ def check_inline_strategies(root: Path, plan: dict) -> None:
 
 
 def study_snapshots_match(root: Path, plan: dict, study_raw: bytes, analysis_raw: bytes) -> bool:
-    """Check the three checkpoint snapshots against the current execution plan."""
+    """Compare persisted study configuration snapshots with the prepared plan.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+    plan : dict
+        Prepared study plan defining strategies, execution and reporting
+        configuration.
+    study_raw : bytes
+        Exact source study YAML bytes retained in the checkpoint.
+    analysis_raw : bytes
+        Generated analysis YAML bytes retained in the checkpoint.
+
+    Returns
+    -------
+    bool
+        True when study YAML, analysis YAML and prepared plan snapshots are
+        unchanged. Inline strategy files are checked separately.
+    """
     return (decode_json(confined_child(root, 'study_plan.json').read_bytes()) == plan
             and confined_child(root, 'study.yaml').read_bytes() == study_raw
             and confined_child(root, 'analysis.yaml').read_bytes() == analysis_raw)
@@ -28,7 +56,23 @@ def study_snapshots_match(root: Path, plan: dict, study_raw: bytes, analysis_raw
 def open_study_checkpoint(
     root: Path, plan: dict, study_raw: bytes, analysis_raw: bytes, *, resume: bool,
 ) -> None:
-    """Publish the plan after all snapshots exist, or verify the saved plan on resume."""
+    """Create or verify an incomplete study checkpoint and its source snapshots.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+    plan : dict
+        Prepared study plan defining strategies, execution and reporting
+        configuration.
+    study_raw : bytes
+        Exact source study YAML bytes retained in the checkpoint.
+    analysis_raw : bytes
+        Generated analysis YAML bytes retained in the checkpoint.
+    resume : bool
+        Whether to reopen and verify an existing checkpoint instead of reserving
+        a fresh run.
+    """
     if resume:
         if not root.is_dir() or not confined_child(root, 'study_plan.json').is_file():
             raise ValueError('No study checkpoint to resume')
@@ -52,7 +96,24 @@ def open_study_checkpoint(
 
 
 def strategy_manifest_digests(root: Path, workflow: str, strategy: dict) -> dict[str, str]:
-    """Read the completed child manifests for one strategy and hash their exact bytes."""
+    """Read the completed child manifests for one strategy and hash their exact bytes.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+    workflow : str
+        Study execution mode, either decoupled or streaming.
+    strategy : dict
+        Prepared strategy entry containing its name and relative output
+        directory.
+
+    Returns
+    -------
+    dict of str to str
+        Paths relative to the study root mapped to completed child manifest
+        digests.
+    """
     directory = strategy['directory']
     if workflow == 'streaming':
         paths = (f'{directory}/run_manifest.json',)
@@ -71,7 +132,21 @@ def strategy_manifest_digests(root: Path, workflow: str, strategy: dict) -> dict
 
 
 def study_run_digests(root: Path, plan: dict) -> dict[str, str]:
-    """Collect child manifest hashes using the paths recorded by the study workflow."""
+    """Collect every completed child run manifest referenced by the study plan.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+    plan : dict
+        Prepared study plan defining strategies, execution and reporting
+        configuration.
+
+    Returns
+    -------
+    dict of str to str
+        Expected study-relative child manifest paths and their content digests.
+    """
     runs = {}
     for strategy in plan['strategies']:
         runs.update(strategy_manifest_digests(root, plan['workflow'], strategy))
@@ -79,7 +154,19 @@ def study_run_digests(root: Path, plan: dict) -> dict[str, str]:
 
 
 def load_completed_study(study_dir: str | Path) -> tuple[dict, dict]:
-    """Read a verified study plan and manifest using only files in the output directory."""
+    """Read a verified study plan and manifest using only files in the output directory.
+
+    Parameters
+    ----------
+    study_dir : str or pathlib.Path
+        Directory containing the completed study checkpoint and child runs.
+
+    Returns
+    -------
+    tuple of dict and dict
+        Verified prepared study plan and completed manifest, including unchanged
+        child-manifest references.
+    """
     root = Path(study_dir).resolve(strict=True)
     raw = confined_child(root, 'study_plan.json').read_bytes()
     plan = decode_json(raw)
@@ -103,7 +190,27 @@ def load_completed_study(study_dir: str | Path) -> tuple[dict, dict]:
 def publish_completed_study(
     root: Path, plan: dict, study_raw: bytes, analysis_raw: bytes, runs: dict[str, str],
 ) -> Path:
-    """Publish the study manifest after rechecking its snapshots and every completed run."""
+    """Publish study completion after rechecking all snapshots and child manifests.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+    plan : dict
+        Prepared study plan defining strategies, execution and reporting
+        configuration.
+    study_raw : bytes
+        Exact source study YAML bytes retained in the checkpoint.
+    analysis_raw : bytes
+        Generated analysis YAML bytes retained in the checkpoint.
+    runs : dict
+        Completed child manifests and their verified SHA-256 digests.
+
+    Returns
+    -------
+    pathlib.Path
+        Completed study manifest recording the verified child run digests.
+    """
     check_inline_strategies(root, plan)
     if not study_snapshots_match(root, plan, study_raw, analysis_raw):
         raise ValueError('Study configuration snapshots changed during execution')
@@ -122,7 +229,32 @@ def publish_completed_study(
 def publish_study_report(
     root: Path, out: Path, plan: dict, manifest: dict, report: Path, plot_index: Path,
 ) -> Path:
-    """Bind the analysis and plot index to the completed study used to produce them."""
+    """Bind the analysis and plot index to the completed study used to produce them.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+    out : pathlib.Path
+        Resolved destination directory for the published artifacts.
+    plan : dict
+        Prepared study plan defining strategies, execution and reporting
+        configuration.
+    manifest : dict
+        Completed run manifest containing identities and artifact hashes.
+    report : pathlib.Path
+        Published decision-report JSON whose exact bytes are included in the
+        report manifest.
+    plot_index : pathlib.Path
+        Published figure index whose exact bytes are included in the report
+        manifest.
+
+    Returns
+    -------
+    pathlib.Path
+        Report manifest binding the analysis output and plot index to the
+        completed study.
+    """
     if load_completed_study(root) != (plan, manifest):
         raise ValueError('Study changed during reporting')
     destination = out / 'report_manifest.json'

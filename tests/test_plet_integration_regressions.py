@@ -60,7 +60,13 @@ def test_wetland_baseline_mass_inputs_can_preserve_originating_parcels() -> None
 
 
 def _patch_loader_preamble(monkeypatch) -> None:
-    """Bypass unrelated file I/O so load-generation config errors are isolated."""
+    """Bypass unrelated file I/O so load-generation config errors are isolated.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     import basin_bmp_sim.config.annual.inputs as input_config
 
     monkeypatch.setattr(input_config, "normalize_config", lambda cfg: cfg)
@@ -103,7 +109,13 @@ def _patch_loader_preamble(monkeypatch) -> None:
 
 
 def test_removed_pathway_mode_key_is_rejected(monkeypatch) -> None:
-    """Ensure stale PLET configuration cannot silently imply old behavior."""
+    """Ensure stale PLET configuration cannot silently imply old behavior.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     import logging
 
     import pytest
@@ -123,7 +135,13 @@ def test_removed_pathway_mode_key_is_rejected(monkeypatch) -> None:
 
 
 def test_unknown_load_generation_mode_is_rejected(monkeypatch) -> None:
-    """Ensure misspelled/unsupported load-generation modes fail explicitly."""
+    """Ensure misspelled/unsupported load-generation modes fail explicitly.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     import logging
 
     import pytest
@@ -141,7 +159,13 @@ def test_unknown_load_generation_mode_is_rejected(monkeypatch) -> None:
     "label", ["watershed_area_mi2", "watershed_area_sqmi", "Watershed Area SQ MI"]
 )
 def test_removed_watershed_area_rusle_input_is_rejected(label) -> None:
-    """Ensure a stale watershed-area row cannot be silently ignored at 100% delivery."""
+    """Ensure a stale watershed-area row cannot be silently ignored at 100% delivery.
+
+    Parameters
+    ----------
+    label : str
+        Label selected by the parameterized test.
+    """
     rusle_inputs = pd.DataFrame(
         [
             {"pid": None, "parameter": "r", "value": 100.0},

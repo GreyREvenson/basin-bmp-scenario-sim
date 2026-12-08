@@ -16,6 +16,19 @@ from test_input_scopes import inputs, write_tables, plet_domain_tables
 
 
 def _inventory(codes=(340, 412, 656)):
+    """Generate the fixed physical inventory used by the scientific test.
+
+    Parameters
+    ----------
+    codes : object, optional
+        Conservation practice codes included in the fixture. Defaults to ``(340,
+        412, 656)``.
+
+    Returns
+    -------
+    object
+        Result of the fixture call to ``strategy.generate``.
+    """
     strategy = BMPStrategy({
         'schema_version': 1, 'base_seed': 33, 'n_realizations': 1,
         'max_placements': len(codes), 'deterministic_design': True,
@@ -28,12 +41,32 @@ def _inventory(codes=(340, 412, 656)):
 
 @pytest.mark.parametrize('case', ['mixed_budget', 'statistical_multi'])
 def test_fixed_inventory_repeated_evaluation(case, tmp_path, monkeypatch):
+    """Verify fixed inventory repeated evaluation.
+
+    Parameters
+    ----------
+    case : str
+        Parametrized combination of inputs and expectations.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     shared, cfg, _ = _case(case, tmp_path)
     inventory = _inventory()
     original = copy.deepcopy(inventory)
     logger = logging.getLogger('annual-inventory-test')
     cfg.update(bmp_limit_n=0, bmp_limit_usd=0., bmp_fail_rate=0.)
     def forbidden(*args, **kwargs):
+        """Inject the failure required by the surrounding regression case.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         raise AssertionError('Physical implementation or cost was resampled')
     monkeypatch.setattr('basin_bmp_sim.execution.annual.generation.sample_bmp_design', forbidden)
     monkeypatch.setattr('basin_bmp_sim.execution.annual.generation.AnnualPlacementGenerator.next_realization', forbidden)
@@ -42,6 +75,20 @@ def test_fixed_inventory_repeated_evaluation(case, tmp_path, monkeypatch):
                     for p in shared['pollutants'])
     prepared = science_inputs(shared)
     def evaluate(value, rng):
+        """Evaluate the synthetic inventory response for this regression.
+
+        Parameters
+        ----------
+        value : object
+            Candidate value supplied to the behavior under test.
+        rng : numpy.random.Generator
+            Seeded random generator used for reproducible fixture calculations.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``adapter.evaluate_annual_inventory``.
+        """
         return adapter.evaluate_annual_inventory(cfg, prepared, value, rng, logger)
     evaluate.metric_specs = metrics
     result = evaluate_inventory(inventory, evaluate, metrics, 99)
@@ -60,6 +107,13 @@ def test_fixed_inventory_repeated_evaluation(case, tmp_path, monkeypatch):
 
 
 def test_statistical_baseline_and_sequential_effect(tmp_path):
+    """Verify statistical baseline and sequential effect.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     shared, cfg, _ = _case('statistical_multi', tmp_path)
     inventory = _inventory((340,))
     logger = logging.getLogger('annual-inventory-test')
@@ -73,6 +127,15 @@ def test_statistical_baseline_and_sequential_effect(tmp_path):
 
 @pytest.mark.parametrize('problem', ['unknown_pid', 'wrong_family', 'wrong_area', 'empty_treatment', 'unknown_cps', 'undeclared_feedlot'])
 def test_reject_incompatible_inventory(problem, tmp_path):
+    """Verify reject incompatible inventory.
+
+    Parameters
+    ----------
+    problem : str
+        Invalid-input variant exercised by the regression.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     shared, cfg, _ = _case('statistical_multi', tmp_path)
     inventory = _inventory((340,))
     placement = inventory['placements'][0]
@@ -93,6 +156,13 @@ def test_reject_incompatible_inventory(problem, tmp_path):
 
 
 def test_factory_rejects_undeclared_nested_scientific_input(tmp_path):
+    """Verify factory rejects undeclared nested scientific input.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     model = tmp_path / 'model.yaml'
     model.write_text('parcels: parcels.gpkg\n', encoding='utf-8')
     with pytest.raises(ValueError, match='Undeclared annual scientific input'):
@@ -100,6 +170,15 @@ def test_factory_rejects_undeclared_nested_scientific_input(tmp_path):
 
 
 def test_both_annual_formulations_through_ensemble_runner(inputs, tmp_path):
+    """Verify both annual formulations through ensemble runner.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     import json
     import yaml
     from basin_bmp_sim.execution.generate_inventory import generate_inventories
@@ -151,6 +230,13 @@ def test_both_annual_formulations_through_ensemble_runner(inputs, tmp_path):
 
 
 def test_wetland_upstream_treatment_and_delivery(tmp_path):
+    """Verify wetland upstream treatment and delivery.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     shared, cfg, _ = _case('statistical_multi', tmp_path)
     shared.update(parcel_ids=['P1', 'P2'], pid_to_index={'P1': 0, 'P2': 1},
                   parcel_area_ha=np.array([1., 2.]), parcel_perim_m=np.array([100., 120.]),
@@ -177,7 +263,15 @@ def test_wetland_upstream_treatment_and_delivery(tmp_path):
 
 
 def test_afo_factory_through_ensemble_runner(inputs, tmp_path):
-    """Load file-backed AFO parameters and explicitly declare source targeting."""
+    """Load file-backed AFO parameters and explicitly declare source targeting.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     import json
     import pandas as pd
     import yaml

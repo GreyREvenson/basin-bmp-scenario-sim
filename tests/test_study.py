@@ -17,6 +17,20 @@ from test_streaming_ensemble import _write, _counts
 
 
 def _study(tmp, workflow='streaming'):
+    """Write the strategy, evaluation and study definitions for this test.
+
+    Parameters
+    ----------
+    tmp : pathlib.Path
+        Path used for the tmp fixture or test output.
+    workflow : str, optional
+        Execution workflow selected for the comparison. Defaults to ``'streaming'``.
+
+    Returns
+    -------
+    tuple
+        Fixture values in the order ``path``, ``spec``, ``cfg``.
+    """
     s, e, cfg = _write(tmp, nested=True)
     s2 = tmp / 'strategy2.yaml'
     second = yaml.safe_load(s.read_text())
@@ -42,10 +56,31 @@ def _study(tmp, workflow='streaming'):
 
 
 def _read(path):
+    """Read a JSON result or manifest from the test output directory.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem location read or written by the helper.
+
+    Returns
+    -------
+    object
+        Result of the fixture call to ``json.loads``.
+    """
     return json.loads(path.read_text(encoding='utf-8'))
 
 
 def _run_in_fresh_interpreter(tmp_path, script):
+    """Execute the configured regression in a fresh Python interpreter.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    script : object
+        Script supplied by the fixture or patched caller.
+    """
     src = Path(__file__).resolve().parents[1] / 'src'
     result = subprocess.run(
         [sys.executable, '-c', dedent(script)], cwd=tmp_path,
@@ -55,6 +90,13 @@ def _run_in_fresh_interpreter(tmp_path, script):
 
 
 def test_planning_and_verification_prepare_without_workers_or_rendering(tmp_path):
+    """Verify planning and verification prepare without workers or rendering.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     _study(tmp_path)
     _run_in_fresh_interpreter(tmp_path, """
         from pathlib import Path
@@ -80,6 +122,15 @@ def test_planning_and_verification_prepare_without_workers_or_rendering(tmp_path
 
 @pytest.mark.parametrize('workflow', ['streaming', 'decoupled'])
 def test_run_and_report_study(tmp_path, workflow):
+    """Verify run and report study.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    workflow : str
+        Execution workflow selected for the comparison.
+    """
     pytest.importorskip('matplotlib')
     config, spec, ev = _study(tmp_path, workflow)
     out = tmp_path / 'out'
@@ -139,11 +190,34 @@ def test_run_and_report_study(tmp_path, workflow):
 
 
 def test_partial_snapshot_copy_leaves_no_resumable_study(tmp_path, monkeypatch):
+    """Verify partial snapshot copy leaves no resumable study.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     config, _, _ = _study(tmp_path)
     out = tmp_path / 'out'
     replace = Path.replace
 
     def interrupt(source, destination):
+        """Fail publication of the analysis snapshot to exercise recovery.
+
+        Parameters
+        ----------
+        source : object
+            Input source read, copied or compared by the helper.
+        destination : pathlib.Path
+            Path used for the destination fixture or test output.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``replace``.
+        """
         if destination == out / 'analysis.yaml':
             raise OSError('analysis snapshot interrupted')
         return replace(source, destination)
@@ -160,10 +234,33 @@ def test_partial_snapshot_copy_leaves_no_resumable_study(tmp_path, monkeypatch):
 
 
 def test_resume_partial_study(tmp_path, monkeypatch):
+    """Verify resume partial study.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     config, _, _ = _study(tmp_path)
     original = InventoryWorker.evaluate
     def fail(self, i):
         # Interrupt only the second strategy, after the first batch commits.
+        """Inject the failure required by the surrounding regression case.
+
+        Parameters
+        ----------
+        self : InventoryWorker
+            Worker instance whose evaluation method is temporarily patched.
+        i : int
+            Index selecting the fixture item or realization.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``original``.
+        """
         if self.strategy.max_placements == 1 and i == 5:
             raise RuntimeError('interrupted')
         return original(self, i)
@@ -196,6 +293,15 @@ def test_resume_partial_study(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize('problem', ['duplicate', 'traversal', 'invalid_plot', 'target_duplicate', 'unconfirmed'])
 def test_study_configuration_validation(tmp_path, problem):
+    """Verify study configuration validation.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    problem : str
+        Invalid-input variant exercised by the regression.
+    """
     config, spec, _ = _study(tmp_path)
     if problem == 'duplicate':
         spec['strategies'][1]['name'] = 'FIRST'
@@ -215,6 +321,15 @@ def test_study_configuration_validation(tmp_path, problem):
 
 @pytest.mark.parametrize('workflow', ['streaming', 'decoupled'])
 def test_tampered_study_artifacts_rejected(tmp_path, workflow):
+    """Verify tampered study artifacts rejected.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    workflow : str
+        Execution workflow selected for the comparison.
+    """
     config, _, _ = _study(tmp_path, workflow)
     out = tmp_path / 'out'
     manifest = study.run_study(config, out)

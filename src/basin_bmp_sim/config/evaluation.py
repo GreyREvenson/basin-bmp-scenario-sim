@@ -22,6 +22,8 @@ ANNUAL_EVALUATOR = "basin_bmp_sim.science.annual.evaluator:create_evaluator"
 
 @dataclass(frozen=True)
 class EvaluationPlan:
+    """Validated evaluator, metric, seed, asset, and experiment declarations."""
+
     base_seed: int
     factory: str
     metrics: tuple[MetricSpec, ...]
@@ -33,7 +35,28 @@ class EvaluationPlan:
 
 
 def parse_evaluation(config) -> EvaluationPlan:
-    """Validate one authoritative evaluation definition for every runner."""
+    """Validate one authoritative evaluation definition for every runner.
+
+    Parameters
+    ----------
+    config : dict
+        Version-1 evaluation definition with base seed, evaluator factory,
+        metric contracts, and optional parameters, assets, experiment, targets,
+        and trajectory settings.
+
+    Returns
+    -------
+    EvaluationPlan
+        Validated evaluator factory declaration, seeds, metric contracts, fixed
+        parameters, asset declarations, experiment layout, targets, and
+        trajectory options; no factory is imported.
+
+    Raises
+    ------
+    ValueError
+        If schema, factory syntax, metric contracts, parameter declarations,
+        experiment options, or targets are invalid.
+    """
     fields(config, {"schema_version", "evaluation_base_seed", "factory", "metrics"},
            {"parameters", "input_files", "experiment", "targets", "trajectory"},
            "evaluation configuration")
@@ -54,7 +77,22 @@ def parse_evaluation(config) -> EvaluationPlan:
 
 
 def evaluation_input_paths(config, base: Path) -> dict[str, Path]:
-    """Resolve explicit assets and known bundled dependencies without a factory call."""
+    """Resolve explicit assets and known bundled dependencies without a factory call.
+
+    Parameters
+    ----------
+    config : dict
+        Evaluation definition containing ``factory`` and optional
+        ``input_files``; paths are resolved relative to ``base``.
+    base : Path
+        Base directory used to resolve relative input paths.
+
+    Returns
+    -------
+    dict of str to pathlib.Path
+        Resolved declared asset paths, plus discovered nested native-model
+        dependencies when the annual evaluator is selected.
+    """
     inputs = config.get("input_files", {})
     if not isinstance(inputs, dict):
         raise ValueError("input_files must be a mapping")

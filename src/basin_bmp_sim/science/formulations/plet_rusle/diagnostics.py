@@ -11,7 +11,24 @@ from basin_bmp_sim.science.sediment.rusle_delivery import rusle_sediment_load_ra
 
 
 def calculate_load_diagnostics(parameters: Mapping[str, Any], *, process_methods=None) -> dict[str, float]:
-    """Report runoff, infiltration and RUSLE sediment from the selected process methods."""
+    """Report runoff, infiltration and RUSLE sediment from the selected process methods.
+
+    Parameters
+    ----------
+    parameters : Mapping[str, Any]
+        Scientific parameters keyed by their canonical names, with values in
+        the formulation's declared units.
+    process_methods : PletProcessMethods or None, optional
+        Resolved runoff, infiltration, sediment, and nutrient kernels; ``None``
+        selects the registered PLET/RUSLE implementations.
+
+    Returns
+    -------
+    dict of str to float
+        Event rainfall/runoff and annual storm/total runoff/infiltration depths
+        in inches, plus annual sediment load rate in kg/ha/yr. Names include
+        their units.
+    """
     runoff = process_methods.runoff if process_methods is not None else plet_annual_surface_runoff_in
     infiltration = process_methods.infiltration if process_methods is not None else plet_annual_infiltration_in
     sediment = process_methods.sediment if process_methods is not None else rusle_sediment_load_rate_kg_ha_yr
@@ -29,7 +46,33 @@ def calculate_load_diagnostics(parameters: Mapping[str, Any], *, process_methods
 
 
 def build_parameter_diagnostics(ctx, sid: int, load_state, *, process_methods=None) -> list[dict]:
-    """Return realized process parameters and derived PLET/RUSLE diagnostics."""
+    """Return realized process parameters and derived PLET/RUSLE diagnostics.
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext or object
+        Annual scientific context providing the full parcel/pollutant order,
+        prepared model inputs, named random streams, and scientific
+        configuration; realization loads are owned separately by the response
+        state.
+    sid : int
+        One-based realization identifier used in outputs or reproducible random
+        streams.
+    load_state : PletRusleState or None
+        Realized PLET state containing paired initial/final parameters,
+        concentrations, and pathway rates; ``None`` yields no rows.
+    process_methods : PletProcessMethods or None, optional
+        Resolved runoff, infiltration, sediment, and nutrient kernels; ``None``
+        selects the registered PLET/RUSLE implementations.
+
+    Returns
+    -------
+    list of dict
+        One row per parcel containing realization ID, initial/final parameter
+        values, concentrations in mg/L, pathway load rates in kg/ha/yr, and
+        derived hydrologic/sediment diagnostics; empty for a statistical
+        realization.
+    """
     if load_state is None:
         return []
     result: list[dict] = []

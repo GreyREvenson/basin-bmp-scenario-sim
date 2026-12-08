@@ -67,6 +67,35 @@ def _removed_mass_by_parcel_kg(
     own parcel-to-outlet membership and delivery coefficients. The recorded
     BMP removal must reconcile with these changes rather than being assigned
     wholesale to the host's outlet and delivery factors.
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext or object
+        Annual scientific context providing the full parcel/pollutant order,
+        prepared model inputs, named random streams, and scientific
+        configuration; realization loads are owned separately by the response
+        state.
+    pre_bmp_load_rates : np.ndarray
+        Parcel-by-pollutant areal load rates before this BMP, in kg/ha/yr.
+    post_bmp_load_rates : np.ndarray
+        Parcel-by-pollutant areal load rates after treatment, in kg/ha/yr.
+    parcel_idx : int
+        Zero-based host-parcel index in the complete hydrologic domain, rather
+        than its position in a filtered selection table.
+    bmp_rec : Dict[str, Any]
+        Placement record containing the host, practice, design, and derived
+        accounting fields used here.
+    recorded_removed_mass_kg : np.ndarray
+        Signed removed mass per pollutant in kg/yr; negative values represent
+        load increases.
+    extra_parcel_indices : Tuple[int, ...]
+        Additional affected parcel indices, such as manure-receiving fields
+        affected by recovery.
+
+    Returns
+    -------
+    List[Tuple[int, np.ndarray]]
+        Signed BMP mass changes on each affected parcel (kg/timestep).
     """
     changes: List[Tuple[int, np.ndarray]] = []
     total = np.zeros(pre_bmp_load_rates.shape[1], dtype=float)
@@ -101,29 +130,31 @@ def _baseline_mass_before_bmp_kg(
 ) -> np.ndarray:
     """Calculate pre-BMP pollutant mass for the parcels represented by a BMP.
 
-        ``pre_bmp_load_rates`` contains the current load rate immediately before this
-        BMP is applied. For the present annual model, rate × area × 1 year gives kg.
-        Wetland denominators include all hydrologically impacted parcels identified
-        by the wetland routine, including parcels that are not BMP-selectable.
-        For manure-capturing AFO BMPs, also include receiving parcels where
-        the BMP induces additional nutrient loading. Each parcel is counted once.
+    ``pre_bmp_load_rates`` contains the current load rate immediately before this
+    BMP is applied. For the present annual model, rate × area × 1 year gives kg.
+    Wetland denominators include all hydrologically impacted parcels identified
+    by the wetland routine, including parcels that are not BMP-selectable.
+    For manure-capturing AFO BMPs, also include receiving parcels where
+    the BMP induces additional nutrient loading. Each parcel is counted once.
 
-        Parameters
-        ----------
-        ctx : Any
-            Active scenario or model context.
-        pre_bmp_load_rates : np.ndarray
-            Parcel pollutant load rates immediately before BMP application.
-        parcel_idx : int
-            Zero-based index of the parcel.
-        bmp_rec : Dict[str, Any]
-            Mutable record for the current BMP placement.
+    Parameters
+    ----------
+    ctx : Any
+        Active scenario or model context.
+    pre_bmp_load_rates : np.ndarray
+        Parcel pollutant load rates immediately before BMP application.
+    parcel_idx : int
+        Zero-based index of the parcel.
+    bmp_rec : Dict[str, Any]
+        Mutable record for the current BMP placement.
+    extra_parcel_indices : Tuple[int, ...]
+        Additional affected parcel indices, such as manure-receiving fields
+        affected by recovery.
 
-        Returns
-        -------
-        np.ndarray
-            Pre-BMP pollutant masses for the represented parcels, in kilograms.
-
+    Returns
+    -------
+    np.ndarray
+        Pre-BMP pollutant masses for the represented parcels, in kilograms.
     """
     n_pol = int(pre_bmp_load_rates.shape[1])
     mass = np.zeros(n_pol, dtype=float)

@@ -24,6 +24,12 @@ def validate_inventory(inventory: dict) -> None:
 
     Built-in design families have common physical invariants. Custom design
     semantics and landscape-dependent dimensions remain evaluator-owned.
+
+    Parameters
+    ----------
+    inventory : dict
+        Validated version-1 physical inventory containing the ordered BMP
+        placements.
     """
     fields(inventory, {"schema_version", "kind", "realization_id", "seed", "stop_reason",
                        "bmp_count", "total_cost_usd", "placements"}, {"landscape_sha256"}, "inventory")
@@ -88,7 +94,17 @@ def validate_inventory(inventory: dict) -> None:
 
 
 def validate_builtin_design(host_pid, design):
-    """Shared local invariants for generated and imported built-in designs."""
+    """Shared local invariants for generated and imported built-in designs.
+
+    Parameters
+    ----------
+    host_pid : str
+        Canonical parcel identifier; a host identifies the physical placement
+        site.
+    design : BMPDesign
+        Realized physical design, with treatment fractions, geometry metadata,
+        and cost quantity.
+    """
     family = design["family"]
     if family == "feature":
         meta = fields(design["metadata"], set(), {"area_ha", "length_m"}, "feature dimensions")
@@ -103,6 +119,20 @@ def validate_builtin_design(host_pid, design):
     if not treated or treated[0]["pid"] != host_pid or treated[0]["fraction"] <= 0:
         raise ValueError("Built-in design must treat its host first with positive fraction")
     def agrees(a, b):
+        """Compare physical dimensions using relative and absolute tolerances.
+
+        Parameters
+        ----------
+        a : float
+            Numeric quantity compared using the shared physical-design tolerance.
+        b : float
+            Numeric quantity compared using the shared physical-design tolerance.
+
+        Returns
+        -------
+        bool
+            Whether both physical quantities agree within the design tolerance.
+        """
         return math.isclose(a, b, rel_tol=1e-8, abs_tol=1e-9)
     if family == "infield":
         fields(meta, set(), set(), "infield metadata")
@@ -127,9 +157,50 @@ def validate_builtin_design(host_pid, design):
 
 
 def validate_design_dimensions(family, meta, quantity, host, treated, ids, areas, perimeters, upstream):
-    """Check a locally valid design against the prepared physical landscape."""
+    """Check a locally valid design against the prepared physical landscape.
+
+    Parameters
+    ----------
+    family : str, optional
+        Physical design family selecting infield, grassed, wetland, or
+        supported feature semantics.
+    meta : dict
+        Physical design metadata with dimensions and family-specific treatment
+        descriptors.
+    quantity : float
+        Serialized physical design cost quantity in hectares; checked against
+        the corresponding design area/footprint.
+    host : int
+        Zero-based host-parcel index in the complete hydrologic domain, rather
+        than its position in a filtered selection table.
+    treated : sequence of tuple
+        Parcel indices paired with their treated fractions, with the host
+        first.
+    ids : sequence of str
+        Parcel identifiers in the order used by the corresponding arrays.
+    areas : sequence of float
+        Parcel areas in hectares, aligned with parcel identifiers.
+    perimeters : sequence of float
+        Parcel perimeters in meters, aligned with parcel identifiers.
+    upstream : sequence of sequence of int
+        Immediate upstream parcel indices for each parcel in model order.
+    """
     area = float(areas[host])
     def agrees(a, b):
+        """Compare physical dimensions using relative and absolute tolerances.
+
+        Parameters
+        ----------
+        a : float
+            Numeric quantity compared using the shared physical-design tolerance.
+        b : float
+            Numeric quantity compared using the shared physical-design tolerance.
+
+        Returns
+        -------
+        bool
+            Whether both physical quantities agree within the design tolerance.
+        """
         return math.isclose(a, b, rel_tol=1e-8, abs_tol=1e-9)
     if family == "infield":
         if not agrees(quantity, area):

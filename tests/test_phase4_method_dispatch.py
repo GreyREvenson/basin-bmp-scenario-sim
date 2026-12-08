@@ -27,6 +27,7 @@ from test_phase2_scenario_generation import _case, _capture
 
 
 def test_approved_formulations_bind_existing_kernels():
+    """Verify approved formulations bind existing kernels."""
     plet = build_method_plan({"load_generation": {"mode": "plet_rusle"}}, "plet_rusle")
     assert plet.formulation.identifier == "plet_rusle_annual_v1"
     assert plet.process_methods is not None
@@ -52,15 +53,46 @@ def test_approved_formulations_bind_existing_kernels():
 
 @pytest.mark.parametrize("identifier", ["plet_rusle_annual_v1", "statistical_annual_v1"])
 def test_plan_reads_each_selected_implementation_once(identifier, monkeypatch):
+    """Verify plan reads each selected implementation once.
+
+    Parameters
+    ----------
+    identifier : str
+        Identifier value whose preservation or validation is exercised.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     formulation = FORMULATIONS[identifier]
     reads = Counter()
 
     class ObservedMethods(UserDict):
+        """Test double implementing Observed Methods."""
         def __init__(self, family, methods):
+            """Initialize the test double and its stored inputs.
+
+            Parameters
+            ----------
+            family : object
+                Family supplied by the fixture or patched caller.
+            methods : object
+                Methods supplied by the fixture or patched caller.
+            """
             super().__init__(methods)
             self.family = family
 
         def __getitem__(self, method):
+            """Return the requested item from the test double.
+
+            Parameters
+            ----------
+            method : object
+                Method supplied by the fixture or patched caller.
+
+            Returns
+            -------
+            object
+                Result of the fixture call to ``super().__getitem__``.
+            """
             reads[(self.family, method)] += 1
             return super().__getitem__(method)
 
@@ -74,13 +106,40 @@ def test_plan_reads_each_selected_implementation_once(identifier, monkeypatch):
 
 
 def test_runoff_and_nutrient_registry_dispatch_actually_executed(tmp_path, monkeypatch):
-    """Checks scientific equations are called via the injected approved methods."""
+    """Checks scientific equations are called via the injected approved methods.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     base, cfg, seed = _case("mixed_budget", tmp_path)
     calls = {"runoff": 0, "nutrients": 0}
     for family, identifier in (("runoff", "plet_curve_number"), ("nutrients", "plet_emc")):
         current = PROCESS_IMPLEMENTATIONS[family][identifier]
 
         def wrapper(*args, _family=family, _compute=current.compute, **kwargs):
+            """Count dispatched BMP-family calls before delegating to the method.
+
+            Parameters
+            ----------
+            _family : object, optional
+                Family supplied by the fixture or patched caller. Defaults to ``family``.
+            _compute : object, optional
+                Compute supplied by the fixture or patched caller. Defaults to
+                ``current.compute``.
+            *args : tuple
+                Positional arguments accepted by the fixture or patched callable.
+            **kwargs : dict
+                Keyword options used to configure the synthetic input or patched call.
+
+            Returns
+            -------
+            object
+                Result of the fixture call to ``_compute``.
+            """
             calls[_family] += 1
             return _compute(*args, **kwargs)
 
@@ -96,6 +155,15 @@ def test_runoff_and_nutrient_registry_dispatch_actually_executed(tmp_path, monke
 
 
 def test_published_plet_diagnostics_use_resolved_process_methods(tmp_path, monkeypatch):
+    """Verify published PLET diagnostics use resolved process methods.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     for family, identifier, compute in (
         ("runoff", "plet_curve_number", lambda params: (1.0, 0.5, 4.0, 6.0)),
         ("infiltration", "plet_balance", lambda params: 9.0),
@@ -118,12 +186,38 @@ def test_published_plet_diagnostics_use_resolved_process_methods(tmp_path, monke
 
 
 def test_bmp_response_registry_dispatch_used_by_realization(tmp_path, monkeypatch):
+    """Verify BMP response registry dispatch used by realization.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     base, cfg, seed = _case("mixed_budget", tmp_path)
     events = []
     family = "infield"
     method = RESPONSE_IMPLEMENTATIONS[family]["plet_pathway_efficiency"]
 
     def observing_response(*args, response_state, targets_feedlot=False):
+        """Record the response-state object before applying the BMP method.
+
+        Parameters
+        ----------
+        response_state : object
+            Response state supplied by the fixture or patched caller.
+        targets_feedlot : bool, optional
+            Targets feedlot supplied by the fixture or patched caller. Defaults to
+            ``False``.
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``method.apply``.
+        """
         events.append(response_state)
         return method.apply(*args, response_state=response_state, targets_feedlot=targets_feedlot)
 
@@ -149,6 +243,13 @@ def test_bmp_response_registry_dispatch_used_by_realization(tmp_path, monkeypatc
 
 
 def test_incomplete_or_unregistered_formulations_rejected_preflight(monkeypatch):
+    """Verify incomplete or unregistered formulations rejected preflight.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     original = FORMULATIONS["plet_rusle_annual_v1"]
     unregistered = replace(original, process_methods={**original.process_methods, "runoff": "not_registered"})
     with pytest.raises(ValueError, match="Unregistered scientific process method"):
@@ -168,12 +269,20 @@ def test_incomplete_or_unregistered_formulations_rejected_preflight(monkeypatch)
 
 
 def test_selection_rejects_an_approved_bmp_with_no_implementation(monkeypatch):
+    """Verify selection rejects an approved BMP with no implementation.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     monkeypatch.delitem(RESPONSE_IMPLEMENTATIONS["wetland"], "plet_pathway_efficiency")
     with pytest.raises(ValueError, match="Unregistered BMP response method wetland"):
         validate_formulation_selection({})
 
 
 def test_direct_plet_resolution_reports_runoff_first_when_multiple_ids_are_invalid():
+    """Verify direct PLET resolution reports runoff first when multiple ids are invalid."""
     methods = {
         "nutrients": "unknown_nutrient", "sediment": "rusle",
         "infiltration": "plet_balance", "runoff": "unknown_runoff",
@@ -183,6 +292,7 @@ def test_direct_plet_resolution_reports_runoff_first_when_multiple_ids_are_inval
 
 
 def test_explicit_incompatible_model_and_unknown_methods_fail():
+    """Verify explicit incompatible model and unknown methods fail."""
     with pytest.raises(ValueError, match="does not match worker baseline mode"):
         build_method_plan({"load_generation": {"mode": "statistical"}}, "plet_rusle")
     with pytest.raises(ValueError, match="Unsupported load-generation mode"):

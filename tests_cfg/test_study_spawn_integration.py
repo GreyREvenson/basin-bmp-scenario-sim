@@ -19,6 +19,7 @@ from basin_bmp_sim.verification.portability import verify_portability
     reason="BASIN_BMP_PORTABILITY_STUDY is required for configured study verification",
 )
 def test_real_scientific_parallel_study_resume_and_reporting():
+    """Verify real scientific parallel study resume and reporting."""
     report = verify_portability(os.environ["BASIN_BMP_PORTABILITY_STUDY"], workers=2)
     assert report["process_start_method"] == "spawn"
     assert report["checks"]["serial_parallel_results_identical"]

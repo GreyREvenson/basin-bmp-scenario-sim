@@ -1,3 +1,5 @@
+"""Regression tests for config path resolution."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -17,6 +19,15 @@ from basin_bmp_sim.common.io import read_config
 
 
 def test_resolve_config_paths_uses_yaml_directory_not_cwd(tmp_path, monkeypatch) -> None:
+    """Verify resolve config paths uses YAML directory not cwd.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     config_dir = tmp_path / "project" / "config"
     input_dir = tmp_path / "project" / "inputs"
     config_dir.mkdir(parents=True)
@@ -55,6 +66,13 @@ def test_resolve_config_paths_uses_yaml_directory_not_cwd(tmp_path, monkeypatch)
 
 
 def test_moving_input_only_requires_yaml_path_change(tmp_path) -> None:
+    """Verify moving input only requires YAML path change.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     config_dir = tmp_path / "config"
     original_dir = tmp_path / "inputs"
     moved_dir = tmp_path / "renamed_inputs"
@@ -81,6 +99,13 @@ def test_moving_input_only_requires_yaml_path_change(tmp_path) -> None:
 
 
 def test_resolve_config_paths_preserves_absolute_paths(tmp_path) -> None:
+    """Verify resolve config paths preserves absolute paths.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     absolute = (tmp_path / "already_absolute.csv").resolve()
     cfg = normalize_config({"bmp_efficiency": str(absolute)})
 
@@ -90,6 +115,15 @@ def test_resolve_config_paths_preserves_absolute_paths(tmp_path) -> None:
 
 
 def test_excretion_factors_path_is_relative_to_yaml_and_case_insensitive(tmp_path, monkeypatch) -> None:
+    """Verify excretion factors path is relative to YAML and case insensitive.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     cfg = normalize_config({
         "manure_loading": {"METHOD": "mass_based", "EXCRETION_FACTORS": "../inputs/rates.csv"}
     })
@@ -100,12 +134,28 @@ def test_excretion_factors_path_is_relative_to_yaml_and_case_insensitive(tmp_pat
 
 
 def test_excretion_factors_default_does_not_depend_on_config_directory(tmp_path) -> None:
+    """Verify excretion factors default does not depend on config directory.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     cfg = normalize_config({"manure_loading": {"method": "mass_based"}})
     resolve_config_paths(cfg, tmp_path / "config" / "model.yaml")
     assert "excretion_factors" not in cfg["manure_loading"]
 
 
 def test_run_from_config_resolves_paths_before_model_is_constructed(tmp_path, monkeypatch) -> None:
+    """Verify run from config resolves paths before model is constructed.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     from basin_bmp_sim.execution import cli as run_model
 
     config_dir = tmp_path / "config"
@@ -126,14 +176,43 @@ def test_run_from_config_resolves_paths_before_model_is_constructed(tmp_path, mo
     seen = {}
 
     class DummyLogger:
+        """Test double implementing Dummy Logger."""
         def info(self, *args, **kwargs):
+            """Accept a info-level message in the test logger.
+
+            Parameters
+            ----------
+            *args : tuple
+                Positional arguments accepted by the fixture or patched callable.
+            **kwargs : dict
+                Keyword options used to configure the synthetic input or patched call.
+            """
             pass
 
     class DummyModel:
+        """Test double implementing Dummy Model."""
         def __init__(self, cfg, data, logger):
+            """Initialize the test double and its stored inputs.
+
+            Parameters
+            ----------
+            cfg : object
+                Model or workflow configuration supplied to the helper.
+            data : object
+                Synthetic data consumed or modified by the test helper.
+            logger : object
+                Logger or logger double used to record diagnostic messages.
+            """
             seen["model_cfg"] = dict(cfg)
 
         def run_all_scenarios(self):
+            """Run all scenarios for this regression.
+
+            Returns
+            -------
+            list
+                Response supplied by the fixture for this regression.
+            """
             return []
 
     monkeypatch.setattr(run_model, "validate_config", lambda cfg: None)

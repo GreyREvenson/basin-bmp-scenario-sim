@@ -17,6 +17,7 @@ from basin_bmp_sim.config.annual.geopackage_schema import GPKG_INPUT_POLLUTANT_L
 from basin_bmp_sim.config.input_distributions import validate_stats_rows
 from basin_bmp_sim.common.table_normalization import validate_unique_rows
 from basin_bmp_sim.config.annual.tables import (
+    _normalize_integer_identifier_value,
     _normalize_identifier_columns,
     _validate_explicit_references,
     _read_model_input_table,
@@ -36,29 +37,57 @@ def _expand_pollutant_load_rate_defaults(
     External GeoPackage inputs have already been normalized to integer PIDs.
     Keeping this helper tolerant of programmatic string IDs makes isolated
     model/unit-test contexts usable without weakening the file-input contract.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Statistical load distributions with ``pid`` and ``pollutant`` keys and
+        optional ``pathway``; null PIDs are shared defaults.
+    parcel_ids : Sequence[Any]
+        Parcel identifiers in the order used by the corresponding arrays.
+    pollutants : Sequence[str]
+        Canonical pollutant names, in the order used by load arrays.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One effective statistical load-rate row per parcel/pollutant and, when
+        present, pathway. Exact PID-specific rows override matching null-PID
+        defaults.
     """
     def pid_key(value: Any) -> Any:
+        """Normalize an integer or programmatic textual parcel key without precision loss.
+
+        Parameters
+        ----------
+        value : int, float, str or None
+            Parcel-key scalar from the statistical input table; null values denote
+            defaults.
+
+        Returns
+        -------
+        int, str or None
+            Exact integer parcel key when numeric, otherwise the original
+            programmatic textual key; ``None`` denotes a shared default.
+        """
         if value is None or pd.isna(value):
             return None
         if isinstance(value, (bool, np.bool_)):
             return str(value)
         text = str(value).strip()
         try:
-            numeric = float(text)
-            if np.isfinite(numeric) and numeric.is_integer():
-                return int(numeric)
+            return _normalize_integer_identifier_value(value, "pollutant load pid")
         except ValueError:
             pass
         return text
 
     out = df.copy()
     valid_pids = {pid_key(pid) for pid in parcel_ids}
-    normalized_pid = out[COL_PID].map(pid_key)
+    normalized_pid = pd.Series([pid_key(value) for value in out[COL_PID]], index=out.index, dtype=object)
     out = out[
         (out[COL_PID].isna() | normalized_pid.isin(valid_pids))
         & out[COL_POLLUTANT].isin(list(pollutants))
     ].copy()
-    normalized_pid = out[COL_PID].map(pid_key)
     if out.empty or not out[COL_PID].isna().any():
         out = out[out[COL_PID].notna()].copy()
         out[COL_PID] = out[COL_PID].map(pid_key)
@@ -108,7 +137,31 @@ def _load_pollutant_load_rate(
     logger: Any,
     *, input_tables: Optional[Mapping[str, pd.DataFrame]] = None,
 ) -> pd.DataFrame:
-    """Load statistical parcel pollutant load rates from ``parcels.gpkg``."""
+    """Load statistical parcel pollutant load rates from ``parcels.gpkg``.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    parcels : pd.DataFrame
+        Parcel rows with identifiers and physical dimensions; spatial
+        operations also require geometry and CRS.
+    pollutants : List[str]
+        Canonical pollutant names, in the order used by load arrays.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+    input_tables : Optional[Mapping[str, pd.DataFrame]]
+        Already resolved input tables keyed by logical table name; absent
+        tables may be read from configured sources.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Normalized statistical areal-load distributions in kg/ha/yr for all
+        modeled parcels and configured pollutants.
+    """
     df = _read_model_input_table(
         cfg, GPKG_INPUT_POLLUTANT_LOAD_RATE, [COL_PID, COL_POLLUTANT], logger,
         required=True, input_tables=input_tables,

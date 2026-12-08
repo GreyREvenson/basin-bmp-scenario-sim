@@ -90,7 +90,21 @@ def parcel_footprint_wgs84(
     *,
     parcel_layer: str = PARCEL_LAYER,
 ) -> Tuple[gpd.GeoDataFrame, Tuple[float, float, float, float]]:
-    """Return parcel polygons in WGS84 and their total bounds."""
+    """Return parcel polygons in WGS84 and their total bounds.
+
+    Parameters
+    ----------
+    parcel_path : Path
+        Input parcel GeoPackage path.
+    parcel_layer : str
+        Name of the parcel feature layer in the GeoPackage.
+
+    Returns
+    -------
+    tuple
+        Parcel polygons reprojected to WGS84 and their west/south/east/north
+        bounds.
+    """
     parcels = _read_parcels(parcel_path, parcel_layer)
     parcels_wgs84 = parcels.to_crs("EPSG:4326")
     minx, miny, maxx, maxy = map(float, parcels_wgs84.total_bounds)
@@ -105,7 +119,22 @@ def _request_json(
     *,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
 ) -> Dict[str, Any]:
-    """Issue one HTTP GET request and decode a JSON/GeoJSON object."""
+    """Issue one HTTP GET request and decode a JSON/GeoJSON object.
+
+    Parameters
+    ----------
+    url : str
+        HTTP service or download URL contacted by the operation.
+    params : Dict[str, Any]
+        HTTP query parameters sent to the WBD feature service.
+    timeout : float
+        Network timeout in seconds.
+
+    Returns
+    -------
+    dict
+        Decoded JSON/GeoJSON response object.
+    """
     query_url = f"{url}?{urlencode(params)}"
     request = Request(
         query_url,
@@ -136,7 +165,25 @@ def download_wbd_huc12(
     page_size: int = DEFAULT_PAGE_SIZE,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
 ) -> gpd.GeoDataFrame:
-    """Download WBD HUC12 polygons intersecting a WGS84 bounding box."""
+    """Download WBD HUC12 polygons intersecting a WGS84 bounding box.
+
+    Parameters
+    ----------
+    bounds_wgs84 : Sequence[float]
+        West, south, east and north bounds in WGS84 longitude/latitude
+        degrees.
+    service_url : str
+        HTTP service or download URL contacted by the operation.
+    page_size : int
+        Maximum records requested per service page.
+    timeout : float
+        Network timeout in seconds.
+
+    Returns
+    -------
+    geopandas.GeoDataFrame
+        Downloaded watershed polygons with normalized HUC12 identifiers.
+    """
     if len(bounds_wgs84) != 4:
         raise ValueError("bounds_wgs84 must be (minx, miny, maxx, maxy)")
     minx, miny, maxx, maxy = map(float, bounds_wgs84)
@@ -207,6 +254,20 @@ def retain_hucs_by_parcel_overlap_threshold(
     ``parcel_huc12.area_fraction``. Therefore a threshold of 0.75 keeps a
     HUC12 only when at least one parcel has 75% or more of its area inside
     that HUC12.
+
+    Parameters
+    ----------
+    hucs : gpd.GeoDataFrame
+        Watershed polygons and their stable HUC identifiers.
+    parcels_wgs84 : gpd.GeoDataFrame
+        Parcel polygons in WGS84 used to evaluate watershed overlap.
+    threshold : float
+        Minimum fraction of a parcel covered by a watershed for retention.
+
+    Returns
+    -------
+    geopandas.GeoDataFrame
+        Watersheds meeting the per-parcel overlap threshold.
     """
     if hucs.crs is None or parcels_wgs84.crs is None:
         raise ValueError("Both HUC12 and parcel geometries must declare a CRS")
@@ -268,7 +329,21 @@ def retain_hucs_by_parcel_overlap_threshold(
     return out
 
 def _normalize_initial_export(table: pd.DataFrame, *, label: str) -> pd.DataFrame:
-    """Normalize the HUC12-keyed values extracted from an EPA PLET export."""
+    """Normalize the HUC12-keyed values extracted from an EPA PLET export.
+
+    Parameters
+    ----------
+    table : pd.DataFrame
+        Input rows normalized or written by the operation.
+    label : str
+        Human-readable context included in validation errors or figure
+        labels.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Normalized HUC12-keyed PLET forcing values.
+    """
     table = table.copy()
     table.columns = [str(column).strip().lower() for column in table.columns]
     if "huc12" not in table.columns:
@@ -291,7 +366,18 @@ def _normalize_initial_export(table: pd.DataFrame, *, label: str) -> pd.DataFram
 
 
 def read_initial_plet_export(path: Path) -> pd.DataFrame:
-    """Extract HUC12 climate forcing from an EPA PLET Excel export."""
+    """Extract HUC12 climate forcing from an EPA PLET Excel export.
+
+    Parameters
+    ----------
+    path : Path
+        EPA PLET Excel export containing the ``1. Watershed Land Use`` sheet.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Extracted and normalized HUC12 climate forcing.
+    """
     try:
         table = pd.read_excel(path, sheet_name="1. Watershed Land Use", engine="calamine")
     except Exception as exc:
@@ -328,11 +414,39 @@ def read_initial_plet_export(path: Path) -> pd.DataFrame:
 
 
 def _parameter_keys(parameter: str) -> list[str]:
+    """Return the scientific identity columns for a forcing parameter.
+
+    Parameters
+    ----------
+    parameter : str
+        Scientific input-variable name whose keys and table schema are
+        selected.
+
+    Returns
+    -------
+    list of str
+        HUC12 key followed by land-cover and pollutant keys when that
+        parameter requires them.
+    """
     return ["huc12", *(["land_cover"] if parameter in LAND_COVER_PARAMETERS else []),
             *(["pollutant"] if parameter in CONCENTRATION_PARAMETERS else [])]
 
 
 def _empty_parameter_table(parameter: str = "avg_rain_in") -> pd.DataFrame:
+    """Create an empty forcing table with its canonical columns.
+
+    Parameters
+    ----------
+    parameter : str
+        Scientific input-variable name whose keys and table schema are
+        selected.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Empty table with identity, distribution, grouping and provenance
+        columns required by the selected scientific parameter.
+    """
     columns = [*_parameter_keys(parameter), *STAT_COLUMNS, "sample_group", "units", "notes"]
     return pd.DataFrame(columns=columns)
 
@@ -342,7 +456,21 @@ def parameter_tables_from_initial_export(
     *,
     source_label: str,
 ) -> Dict[str, pd.DataFrame]:
-    """Convert a wide PLET export to one fixed-value table per parameter."""
+    """Convert a wide PLET export to one fixed-value table per parameter.
+
+    Parameters
+    ----------
+    export : pd.DataFrame
+        Normalized PLET export rows used for climate or concentration
+        reconstruction.
+    source_label : str
+        Provenance label recorded with fixed input values.
+
+    Returns
+    -------
+    dict of pandas.DataFrame
+        Fixed-value forcing tables keyed by scientific parameter name.
+    """
     out: Dict[str, pd.DataFrame] = {
         parameter: _empty_parameter_table(parameter) for parameter in PLET_PARAMETER_TABLES
     }
@@ -362,7 +490,19 @@ def parameter_tables_from_initial_export(
 
 
 def read_existing_parameter_tables(package: Path) -> Dict[str, pd.DataFrame]:
-    """Read existing HUC12 ``input_*`` tables for preservation on WBD refresh."""
+    """Read existing HUC12 ``input_*`` tables for preservation on WBD refresh.
+
+    Parameters
+    ----------
+    package : Path
+        HUC forcing GeoPackage to read or publish.
+
+    Returns
+    -------
+    dict of str to pandas.DataFrame
+        Existing scientific input tables keyed by parameter, or an empty
+        mapping when none are available.
+    """
     out: Dict[str, pd.DataFrame] = {}
     if not package.exists():
         return out
@@ -404,7 +544,23 @@ def _normalize_parameter_table_for_write(
     valid_hucs: set[str],
     parameter: str = "avg_rain_in",
 ) -> pd.DataFrame:
-    """Normalize one input table to the standard HUC12 distribution schema."""
+    """Normalize one input table to the standard HUC12 distribution schema.
+
+    Parameters
+    ----------
+    table : Optional[pd.DataFrame]
+        Input rows normalized or written by the operation.
+    valid_hucs : set[str]
+        Watershed IDs permitted in the output parameter tables.
+    parameter : str
+        Scientific input-variable name whose keys and table schema are
+        selected.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Rows ordered to the canonical scientific distribution schema.
+    """
     base = _empty_parameter_table(parameter)
     if table is None or table.empty:
         return base
@@ -432,7 +588,20 @@ def _create_parameter_table(
     rows: pd.DataFrame,
     parameter: str = "avg_rain_in",
 ) -> None:
-    """Create/register one QGIS-editable HUC12 input table and insert rows."""
+    """Create/register one QGIS-editable HUC12 input table and insert rows.
+
+    Parameters
+    ----------
+    con : sqlite3.Connection
+        Open SQLite connection used for the specified table operation.
+    table_name : str
+        GeoPackage attribute-table name to create and register.
+    rows : pd.DataFrame
+        Prepared table rows in the schema required by the writer.
+    parameter : str
+        Scientific input-variable name whose keys and table schema are
+        selected.
+    """
     stat_defs = ",\n                ".join(
         f'"{column}" {"TEXT" if parameter == "hsg" and column == "value" else "REAL"}'
         for column in STAT_COLUMNS
@@ -480,7 +649,19 @@ def write_huc12_package(
     *,
     layer: str = HUC12_LAYER,
 ) -> None:
-    """Write WBD geometry plus HUC12 parameter tables as one GeoPackage."""
+    """Write WBD geometry plus HUC12 parameter tables as one GeoPackage.
+
+    Parameters
+    ----------
+    package : Path
+        HUC forcing GeoPackage to read or publish.
+    hucs : gpd.GeoDataFrame
+        Watershed polygons and their stable HUC identifiers.
+    parameter_tables : Dict[str, pd.DataFrame]
+        Prepared input tables keyed by scientific parameter name.
+    layer : str
+        Layer or table name selected within the input GeoPackage.
+    """
     package.parent.mkdir(parents=True, exist_ok=True)
     temp = package.with_name(f".{package.stem}.tmp.gpkg")
     if temp.exists():
@@ -523,7 +704,35 @@ def prepare_huc12_forcing(
     page_size: int = DEFAULT_PAGE_SIZE,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
 ) -> Tuple[gpd.GeoDataFrame, pd.DataFrame]:
-    """Download/store HUC12 geometry, preserve inputs, and assign parcels."""
+    """Download/store HUC12 geometry, preserve inputs, and assign parcels.
+
+    Parameters
+    ----------
+    parcel_path : Path
+        Input parcel GeoPackage path.
+    plet_forcing_path : Path
+        HUC forcing GeoPackage to read or publish.
+    area_fraction_threshold : float
+        Minimum fraction of a parcel covered by a watershed for retention.
+    initial_plet_export : Optional[Path]
+        Optional EPA PLET workbook used to initialize forcing values.
+    parcel_layer : str
+        Name of the parcel feature layer in the GeoPackage.
+    huc12_layer : str
+        Watershed polygon layer to read or write.
+    service_url : str
+        HTTP service or download URL contacted by the operation.
+    page_size : int
+        Maximum records requested per service page.
+    timeout : float
+        Network timeout in seconds.
+
+    Returns
+    -------
+    tuple of geopandas.GeoDataFrame and pandas.DataFrame
+        Published HUC12 polygons and the resulting parcel-to-HUC12
+        assignments.
+    """
     parcels_wgs84, bounds = parcel_footprint_wgs84(parcel_path, parcel_layer=parcel_layer)
 
     preserved = read_existing_parameter_tables(plet_forcing_path)
@@ -565,6 +774,7 @@ def prepare_huc12_forcing(
     return hucs, assignments
 
 def main() -> None:
+    """Prepare HUC12 forcing and parcel assignments from USGS WBD."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("parcels", type=Path, help="Parcel GeoPackage to update")
     parser.add_argument(

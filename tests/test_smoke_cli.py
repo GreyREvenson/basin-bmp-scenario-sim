@@ -20,9 +20,32 @@ from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner
 
 
 def _capture_model_writes(monkeypatch):
+    """Capture model writes for this regression.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+
+    Returns
+    -------
+    dict[Path, pd.DataFrame]
+        Constructed or selected ``written`` fixture value.
+    """
     written: dict[Path, pd.DataFrame] = {}
 
     def capture(df: pd.DataFrame, path: Path, *, logger) -> None:
+        """Record produced scientific values for subsequent assertions.
+
+        Parameters
+        ----------
+        df : pandas.DataFrame
+            Tabular fixture supplied to the transformation or validator.
+        path : pathlib.Path
+            Filesystem location read or written by the helper.
+        logger : object
+            Logger or logger double used to record diagnostic messages.
+        """
         del logger
         written[Path(path).relative_to(Path(path).parents[1])] = df.copy()
 
@@ -31,11 +54,31 @@ def _capture_model_writes(monkeypatch):
 
 
 def test_failed_scenario_table_keeps_native_run_incomplete(tmp_path, monkeypatch):
+    """Verify failed scenario table keeps native run incomplete.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     output = tmp_path / "outputs"
     cfg, data = make_statistical_case(
         output, n_jobs=1, n_scenarios=1, random_seed=31001, bmp_limit_n=2,
     )
     def fail_table(df, path, *, logger):
+        """Inject the failure required by the surrounding regression case.
+
+        Parameters
+        ----------
+        df : pandas.DataFrame
+            Tabular fixture supplied to the transformation or validator.
+        path : pathlib.Path
+            Filesystem location read or written by the helper.
+        logger : object
+            Logger or logger double used to record diagnostic messages.
+        """
         raise OSError("scenario table unavailable")
 
     monkeypatch.setattr("basin_bmp_sim.common.io._write_parquet_atomic", fail_table)
@@ -51,6 +94,15 @@ def test_failed_scenario_table_keeps_native_run_incomplete(tmp_path, monkeypatch
 
 
 def test_synthetic_statistical_case_runs_end_to_end(tmp_path, monkeypatch) -> None:
+    """Verify synthetic statistical case runs end to end.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     written = _capture_model_writes(monkeypatch)
     cfg, data = make_statistical_case(
         tmp_path / "outputs",
@@ -71,6 +123,15 @@ def test_synthetic_statistical_case_runs_end_to_end(tmp_path, monkeypatch) -> No
 def test_synthetic_plet_case_uses_supplied_hydrology_and_subsurface_efficiency(
     tmp_path, monkeypatch
 ) -> None:
+    """Verify synthetic PLET case uses supplied hydrology and subsurface efficiency.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     written = _capture_model_writes(monkeypatch)
     cfg, data = make_plet_rusle_case(
         tmp_path / "outputs",

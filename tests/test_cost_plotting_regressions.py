@@ -1,3 +1,5 @@
+"""Regression tests for cost plotting regressions."""
+
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -22,26 +24,97 @@ from basin_bmp_sim.analysis.reporting.annual_trajectory_figures import _build_li
 
 
 class DummyLogger:
+    """Test double implementing Dummy Logger."""
     def __init__(self) -> None:
+        """Initialize the test double and its stored inputs."""
         self.messages = []
 
     def log(self, *args, **kwargs):
+        """Accept a log message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         return None
 
     def verbose(self, message, *args, **kwargs):
+        """Accept a verbose-level message in the test logger.
+
+        Parameters
+        ----------
+        message : str
+            Diagnostic message or expected error text for the test case.
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         self.messages.append(("verbose", str(message)))
 
     def info(self, message, *args, **kwargs):
+        """Accept a info-level message in the test logger.
+
+        Parameters
+        ----------
+        message : str
+            Diagnostic message or expected error text for the test case.
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         self.messages.append(("info", str(message)))
 
     def warning(self, message, *args, **kwargs):
+        """Accept a warning-level message in the test logger.
+
+        Parameters
+        ----------
+        message : str
+            Diagnostic message or expected error text for the test case.
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         self.messages.append(("warning", str(message)))
 
 
 def _dummy_cost_model(cost_df: pd.DataFrame):
+    """Build a cost-accounting double that records sampled components.
+
+    Parameters
+    ----------
+    cost_df : pandas.DataFrame
+        BMP cost components used by the fixture.
+
+    Returns
+    -------
+    tuple
+        Fixture values in the order ``model``, ``captured``.
+    """
     captured = {}
 
     def sample_from_stats(stats, kind=None):
+        """Sample from stats for this regression.
+
+        Parameters
+        ----------
+        stats : object
+            Fixed or stochastic specification used by the sampling fixture.
+        kind : str or None, optional
+            Variant of the synthetic input or operation to exercise. Defaults to
+            ``None``.
+
+        Returns
+        -------
+        float
+            Result of the fixture call to ``float``.
+        """
         captured["stats"] = dict(stats)
         if "value" in stats:
             return float(stats["value"])
@@ -63,6 +136,7 @@ def _dummy_cost_model(cost_df: pd.DataFrame):
 
 
 def test_get_bmp_cost_ignores_blank_value_and_uses_distribution_bounds() -> None:
+    """Verify get BMP cost ignores blank value and uses distribution bounds."""
     cost_df = pd.DataFrame(
         [
             {
@@ -86,6 +160,7 @@ def test_get_bmp_cost_ignores_blank_value_and_uses_distribution_bounds() -> None
 
 
 def test_select_cost_rate_median_ignores_blank_value() -> None:
+    """Verify select cost rate median ignores blank value."""
     row = pd.Series(
         {
             COL_CPS: 340,
@@ -107,6 +182,7 @@ def test_select_cost_rate_median_ignores_blank_value() -> None:
 def test_build_line_segments_preserves_simulation_record_order() -> None:
     # Deliberately use decreasing x values. The old plotting code sorted by x,
     # which changed simulation order. The plot should follow record/step order.
+    """Verify build line segments preserves simulation record order."""
     by_scenario = {1: [(10.0, 1.0), (5.0, 2.0), (12.0, 3.0)]}
 
     lines = _build_line_segments(
@@ -125,6 +201,7 @@ def test_build_line_segments_preserves_simulation_record_order() -> None:
 
 
 def test_build_line_segments_rejects_nonfinite_trajectory_values() -> None:
+    """Verify build line segments rejects nonfinite trajectory values."""
     by_scenario = {7: [(100.0, 1.0), (np.nan, 2.0)]}
 
     with pytest.raises(
@@ -141,6 +218,13 @@ def test_build_line_segments_rejects_nonfinite_trajectory_values() -> None:
 
 
 def test_make_summary_plots_writes_cost_plot_for_finite_records(tmp_path) -> None:
+    """Verify make summary plots writes cost plot for finite records.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     logger = DummyLogger()
     cfg = {CFG_BMP_COST: "bmp_cost.csv"}
     data = {

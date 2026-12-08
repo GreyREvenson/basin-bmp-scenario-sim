@@ -20,6 +20,13 @@ from test_streaming_ensemble import _write
 
 
 def test_native_run_manifest_and_no_reuse(tmp_path):
+    """Verify native run manifest and no reuse.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     cfg = {"outputs": str(tmp_path / "out")}
     directory = reserve_native_output(cfg, n_scenarios=2)
     assert json.loads((directory / "run_manifest.json").read_text())["status"] == "incomplete"
@@ -34,6 +41,13 @@ def test_native_run_manifest_and_no_reuse(tmp_path):
 
 
 def test_native_output_cannot_be_inside_input_directory(tmp_path):
+    """Verify native output cannot be inside input directory.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     source = tmp_path / "inputs"
     source.mkdir()
     with pytest.raises(ValueError, match="must not overwrite"):
@@ -44,6 +58,15 @@ def test_native_output_cannot_be_inside_input_directory(tmp_path):
 @pytest.mark.parametrize("source", ["random_seed: 1\nrandom_seed: 2\n",
                                      "defaults: &d {n_jobs: 1}\nparallel: {<<: *d, n_jobs: 2}\n"])
 def test_duplicate_yaml_keys_rejected(tmp_path, source):
+    """Verify duplicate YAML keys rejected.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    source : str
+        Input source read, copied or compared by the helper.
+    """
     path = tmp_path / "config.yaml"
     path.write_text(source)
     with pytest.raises(ValueError, match="Duplicate YAML configuration key"):
@@ -51,6 +74,13 @@ def test_duplicate_yaml_keys_rejected(tmp_path, source):
 
 
 def test_programmatic_normalization_rejects_ambiguous_keys(tmp_path):
+    """Verify programmatic normalization rejects ambiguous keys.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     with pytest.raises(ValueError, match="Duplicate configuration key"):
         normalize_config({"random_seed": 1, "RANDOM_SEED": 2})
     with pytest.raises(ValueError, match="Duplicate configuration key"):
@@ -62,6 +92,17 @@ def test_programmatic_normalization_rejects_ambiguous_keys(tmp_path):
 
 @pytest.mark.parametrize("worker_fails", [False, True])
 def test_changed_asset_cannot_resume_after_restoration(monkeypatch, tmp_path, worker_fails):
+    """Verify changed asset cannot resume after restoration.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    worker_fails : bool
+        Worker fails selected by the parameterized test.
+    """
     source, evaluation, cfg = _write(tmp_path)
     asset = tmp_path / "input.csv"
     asset.write_text("original", encoding="utf-8")
@@ -72,6 +113,20 @@ def test_changed_asset_cannot_resume_after_restoration(monkeypatch, tmp_path, wo
     original = stream_workers.InventoryWorker.evaluate
 
     def mutate(self, realization_id):
+        """Change a scientific asset during an annual worker calculation.
+
+        Parameters
+        ----------
+        self : InventoryWorker
+            Worker instance whose evaluation method is temporarily patched.
+        realization_id : int
+            Identifier of the physical or scientific realization.
+
+        Returns
+        -------
+        object
+            Constructed or selected ``result`` fixture value.
+        """
         result = original(self, realization_id)
         if realization_id == 2:
             asset.write_text("changed", encoding="utf-8")
@@ -101,6 +156,19 @@ def test_changed_asset_cannot_resume_after_restoration(monkeypatch, tmp_path, wo
     pytest.param(3, 7, id="before-publication"),
 ])
 def test_interrupt_during_provenance_check_can_resume(tmp_path, monkeypatch, hash_number, committed):
+    """Verify interrupt during provenance check can resume.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    hash_number : object
+        Hash number selected by the parameterized test.
+    committed : object
+        Committed selected by the parameterized test.
+    """
     source, evaluation, _ = _write(tmp_path)
     output = tmp_path / "stream"
     checkpoint = output / "stream.sqlite"
@@ -108,6 +176,18 @@ def test_interrupt_during_provenance_check_can_resume(tmp_path, monkeypatch, has
     checks = 0
 
     def interrupted_hash(path):
+        """Change an input during hashing to exercise snapshot verification.
+
+        Parameters
+        ----------
+        path : pathlib.Path
+            Filesystem location read or written by the helper.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``file_hash``.
+        """
         nonlocal checks
         if path == source and checkpoint.exists():
             checks += 1
@@ -134,6 +214,15 @@ def test_interrupt_during_provenance_check_can_resume(tmp_path, monkeypatch, has
 
 
 def test_software_change_rejects_stream_resume(monkeypatch, tmp_path):
+    """Verify software change rejects stream resume.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     source, evaluation, _ = _write(tmp_path)
     output = tmp_path / "stream"
     manifest = runner.stream_ensemble(source, evaluation, output)
@@ -152,6 +241,17 @@ def test_software_change_rejects_stream_resume(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("target", ["strategy", "evaluation", "asset", "asset_parent", "existing_run"])
 def test_stream_output_cannot_overwrite_inputs_or_existing_run(monkeypatch, tmp_path, target):
+    """Verify stream output cannot overwrite inputs or existing run.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    target : str
+        Destination or target specification selected for the test.
+    """
     source, evaluation, cfg = _write(tmp_path)
     input_dir = tmp_path / "inputs"
     input_dir.mkdir()
@@ -173,6 +273,15 @@ def test_stream_output_cannot_overwrite_inputs_or_existing_run(monkeypatch, tmp_
 
 
 def test_discoverable_evaluator_source_is_hashed_and_protected(monkeypatch, tmp_path):
+    """Verify discoverable evaluator source is hashed and protected.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     source, evaluation, cfg = _write(tmp_path)
     module_path = tmp_path / "local_evaluator.py"
     module_path.write_text("# version one\n", encoding="utf-8")

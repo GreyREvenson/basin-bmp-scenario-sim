@@ -28,6 +28,21 @@ SENSITIVITY_RESULT_SCHEMA_VERSION = 1
 
 
 def _strict_number(value: Any, label: str) -> float:
+    """Validate a finite numeric sensitivity setting.
+
+    Parameters
+    ----------
+    value : object
+        Candidate JSON scalar; booleans and nonfinite numbers are rejected.
+    label : str
+        Human-readable context included in validation errors or figure
+        labels.
+
+    Returns
+    -------
+    float
+        Finite JSON numeric value; booleans are rejected.
+    """
     if type(value) not in (float, int):
         raise ValueError(f"{label} must be a finite JSON number (not a boolean)")
     try:
@@ -40,6 +55,21 @@ def _strict_number(value: Any, label: str) -> float:
 
 
 def _read_json(path: Path, label: str) -> dict[str, Any]:
+    """Read a JSON object with a contextual validation error.
+
+    Parameters
+    ----------
+    path : Path
+        JSON file to parse with nonfinite constants rejected.
+    label : str
+        Human-readable context included in validation errors or figure
+        labels.
+
+    Returns
+    -------
+    dict
+        Decoded JSON object with nonfinite constants rejected.
+    """
     try:
         data = json.loads(path.read_text(encoding="utf-8"), parse_constant=lambda s: (_ for _ in ()).throw(ValueError(s)))
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
@@ -60,6 +90,19 @@ class SensitivityConfig:
 
     @classmethod
     def read(cls, path: str | Path) -> "SensitivityConfig":
+        """Read and validate the input sensitivity configuration.
+
+        Parameters
+        ----------
+        path : str | Path
+            Input-association configuration JSON to read.
+
+        Returns
+        -------
+        SensitivityConfig
+            Validated configuration with normalized scientific and execution
+            settings.
+        """
         data = _read_json(Path(path).expanduser().resolve(strict=True), "sensitivity configuration")
         allowed = {"schema_version", "n_bootstrap", "confidence_level", "random_seed", "primary_target"}
         if (set(data) - allowed or type(data.get("schema_version")) is not int or
@@ -81,7 +124,22 @@ class SensitivityConfig:
 
 
 def _input_trace(trace: Mapping[str, Any], ensemble: Mapping[str, Any]) -> tuple[list[dict[str, str]], np.ndarray]:
-    """Match every recorded draw to the ensemble's actual IDs *and* worker seeds."""
+    """Match every recorded draw to the ensemble's actual IDs *and* worker seeds.
+
+    Parameters
+    ----------
+    trace : Mapping[str, Any]
+        Realization-aligned sampled-input trace and its recorded provenance.
+    ensemble : Mapping[str, Any]
+        Validated historical annual result ensemble with aligned realization
+        IDs, metrics and provenance.
+
+    Returns
+    -------
+    tuple of list of dict and numpy.ndarray
+        Feature metadata and the finite realization-by-feature matrix
+        aligned to ensemble IDs and seeds.
+    """
     if (not isinstance(trace, dict) or set(trace) !=
             {"schema_version", "trace_provenance", "sampling_design",
              "sampling_design_confirmed", "features", "realizations"} or
@@ -130,7 +188,20 @@ def _input_trace(trace: Mapping[str, Any], ensemble: Mapping[str, Any]) -> tuple
 
 
 def _average_ranks(values: np.ndarray) -> np.ndarray:
-    """Stable, tie-aware midranks without SciPy or arbitrary jitter."""
+    """Stable, tie-aware midranks without SciPy or arbitrary jitter.
+
+    Parameters
+    ----------
+    values : numpy.ndarray
+        One-dimensional finite observations whose ties receive average
+        ranks.
+
+    Returns
+    -------
+    numpy.ndarray
+        One-based ranks in input order, averaging the positions of equal
+        values.
+    """
     order = np.argsort(values, kind="stable")
     sorted_values = values[order]
     ranks = np.empty(values.size, dtype=np.float64)
@@ -142,7 +213,20 @@ def _average_ranks(values: np.ndarray) -> np.ndarray:
 
 
 def _spearman(a: np.ndarray, b: np.ndarray) -> float | None:
-    """Spearman rho with midranks and null for zero-variance input/output."""
+    """Spearman rho with midranks and null for zero-variance input/output.
+
+    Parameters
+    ----------
+    a : np.ndarray
+        Responses from the first ensemble or variable in the comparison.
+    b : np.ndarray
+        Responses from the second ensemble or variable in the comparison.
+
+    Returns
+    -------
+    float or None
+        Spearman correlation in [-1, 1], or None for a constant variable.
+    """
     if len(a) < 3:
         return None
     ra, rb = _average_ranks(a), _average_ranks(b)
@@ -154,6 +238,27 @@ def _spearman(a: np.ndarray, b: np.ndarray) -> float | None:
 
 def _association(x: np.ndarray, y: np.ndarray, *, config: SensitivityConfig,
                  rng: np.random.Generator) -> dict[str, Any]:
+    """Estimate Spearman association and paired-row bootstrap diagnostics.
+
+    Parameters
+    ----------
+    x : numpy.ndarray, shape (N,)
+        Recorded explanatory feature for each aligned annual realization.
+    y : numpy.ndarray, shape (N,)
+        Scientific response or attainment indicator for the same
+        realizations.
+    config : SensitivityConfig
+        Bootstrap count and central confidence level for the rank
+        association.
+    rng : np.random.Generator
+        Random stream supplied by the caller; draws advance this generator.
+
+    Returns
+    -------
+    dict
+        Observed Spearman correlation, percentile interval when at least 95%
+        of bootstrap draws are defined, and valid/undefined draw counts.
+    """
     coefficient = _spearman(x, y)
     if coefficient is None:
         return {
@@ -186,6 +291,30 @@ def analyze_input_sensitivity(ensemble: Mapping[str, Any], trace: Mapping[str, A
 
     Results are unconditional observational associations and never described as
     Sobol indices, variance fractions, independent effects, or causal drivers.
+
+    Parameters
+    ----------
+    ensemble : Mapping[str, Any]
+        Validated historical annual result ensemble with aligned realization
+        IDs, metrics and provenance.
+    trace : Mapping[str, Any]
+        Realization-aligned sampled-input trace and its recorded provenance.
+    targets : DecisionSupportConfig
+        Named annual pollutant/outlet removal thresholds and optional
+        budget.
+    config : SensitivityConfig
+        Primary target, bootstrap count, confidence level and reproducible
+        analysis seed.
+    ensemble_sha256 : str
+        SHA-256 digest of the corresponding verified source artifact.
+    trace_sha256 : str
+        SHA-256 digest of the corresponding verified source artifact.
+
+    Returns
+    -------
+    dict
+        Feature-to-response rank associations and bootstrap diagnostics,
+        with sampling-design declarations and source hashes.
     """
     if not isinstance(config, SensitivityConfig) or not isinstance(targets, DecisionSupportConfig):
         raise ValueError("Expected SensitivityConfig and DecisionSupportConfig")
@@ -253,7 +382,29 @@ def analyze_input_sensitivity(ensemble: Mapping[str, Any], trace: Mapping[str, A
 def write_input_sensitivity(ensemble_file: str | Path, trace_file: str | Path,
                             targets_file: str | Path, config_file: str | Path,
                             destination: str | Path, *, chart_path: str | Path | None = None) -> Path:
-    """Validate before publishing; never overwrite an input file or the ensemble."""
+    """Validate before publishing; never overwrite an input file or the ensemble.
+
+    Parameters
+    ----------
+    ensemble_file : str | Path
+        Path to a completed historical annual ensemble JSON file.
+    trace_file : str | Path
+        Path to the sampled-input trace JSON.
+    targets_file : str | Path
+        JSON path for annual pollutant/outlet removal targets and optional
+        budget.
+    config_file : str | Path
+        Path to the analysis configuration JSON file.
+    destination : str | Path
+        Destination path at which the completed artifact is published.
+    chart_path : str | Path | None
+        Optional destination for the summary SVG.
+
+    Returns
+    -------
+    pathlib.Path
+        Published exploratory sensitivity report path.
+    """
     sources = [Path(p).expanduser().resolve(strict=True) for p in
                (ensemble_file, trace_file, targets_file, config_file)]
     dest = Path(destination).expanduser().resolve()
@@ -279,6 +430,7 @@ def write_input_sensitivity(ensemble_file: str | Path, trace_file: str | Path,
 
 
 def main() -> None:
+    """Analyze realization-aligned input associations from the command line."""
     import argparse
     parser = argparse.ArgumentParser(description="Phase 17: exploratory realization-aligned input sensitivity")
     parser.add_argument("ensemble_result", type=Path)

@@ -155,6 +155,27 @@ def _load_parcel_selection(
 
     A row with ``pid IS NULL`` supplies the default weight; exact integer PID
     rows override it.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    parcels : pd.DataFrame
+        Parcel rows with identifiers and physical dimensions; spatial
+        operations also require geometry and CRS.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+    input_tables : Optional[Mapping[str, pd.DataFrame]]
+        Already resolved input tables keyed by logical table name; absent
+        tables may be read from configured sources.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Eligible parcel IDs with normalized selection probabilities derived
+        from the optional input weight table or equal weighting.
     """
     from basin_bmp_sim.config.annual.geopackage_schema import GPKG_INPUT_SELECTION_WEIGHT
     from basin_bmp_sim.config.annual.tables import _load_fixed_numeric_variable_table

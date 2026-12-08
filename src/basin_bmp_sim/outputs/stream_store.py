@@ -16,6 +16,20 @@ from basin_bmp_sim.outputs.streaming import (
 
 
 def _initialize(database, fingerprint, identity, initial_state):
+    """Create the SQLite checkpoint and retained-record tables for a new run.
+
+    Parameters
+    ----------
+    database : sqlite3.Connection
+        Open SQLite connection owned by the surrounding store lifetime.
+    fingerprint : str
+        SHA-256 digest of the canonical streaming-run identity.
+    identity : dict
+        Complete streaming-run identity, including provenance, experiment and
+        retention settings.
+    initial_state : dict
+        Empty online accumulator used when creating a new checkpoint.
+    """
     with database:
         database.execute('CREATE TABLE checkpoint (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT, metadata TEXT, next_index INTEGER, status TEXT, state TEXT, rng_policy TEXT)')
         database.execute('CREATE TABLE evaluations (inventory_id INTEGER, parameter_set_id INTEGER, replicate_id INTEGER, payload TEXT, PRIMARY KEY(inventory_id, parameter_set_id, replicate_id))')
@@ -26,6 +40,8 @@ def _initialize(database, fingerprint, identity, initial_state):
 
 @dataclass(frozen=True)
 class _Checkpoint:
+    """Validated committed progress, accumulator state and encoded RNG policy."""
+
     index: int
     status: str
     state: dict
@@ -36,6 +52,19 @@ class _Batch:
     """The accumulator, RNG contract and retained rows for one write transaction."""
 
     def __init__(self, database, checkpoint, identity):
+        """Bind an active transaction to its online state and experiment identity.
+
+        Parameters
+        ----------
+        database : sqlite3.Connection
+            Open SQLite connection owned by the surrounding store lifetime.
+        checkpoint : _Checkpoint
+            Validated persisted accumulator state, progress and evaluator random-
+            stream policy.
+        identity : dict
+            Complete streaming-run identity, including provenance, experiment and
+            retention settings.
+        """
         self.state = checkpoint.state
         self.rng_policy = checkpoint.rng_policy
         self._database = database
@@ -44,6 +73,20 @@ class _Batch:
         self._retained_metrics = set(identity['retained_metrics'] or ())
 
     def retain(self, inventory_id, inventory, rows, current_policy):
+        """Retain one inventory and its selected evaluations within the current batch.
+
+        Parameters
+        ----------
+        inventory_id : int
+            Positive one-based physical inventory identifier.
+        inventory : dict
+            Validated physical inventory, including ordered placements, designs and
+            costs.
+        rows : sequence of dict
+            Scientific evaluation records for the selected inventory or experiment.
+        current_policy : str or None
+            Random-stream policy observed from the worker that produced these rows.
+        """
         encoded = canonical_json(current_policy)
         if self.rng_policy is not None and encoded != self.rng_policy:
             raise ValueError('Evaluator RNG policy changed during streaming execution')
@@ -71,6 +114,8 @@ class _Batch:
 
 @dataclass(frozen=True)
 class _PublishedStream:
+    """Verified completed manifest returned when resume needs no execution."""
+
     published_manifest: Path
 
 
@@ -80,6 +125,20 @@ class StreamStore:
     published_manifest = None
 
     def __init__(self, root, database, identity, fingerprint):
+        """Bind an owned streaming database to its immutable run identity.
+
+        Parameters
+        ----------
+        root : pathlib.Path
+            Resolved directory containing the run artifacts.
+        database : sqlite3.Connection
+            Open SQLite connection owned by the surrounding store lifetime.
+        identity : dict
+            Complete streaming-run identity, including provenance, experiment and
+            retention settings.
+        fingerprint : str
+            SHA-256 digest of the canonical streaming-run identity.
+        """
         self._root = root
         self._database = database
         self._identity = identity
@@ -88,6 +147,14 @@ class StreamStore:
         self.next_index = self._checkpoint().index
 
     def _checkpoint(self):
+        """Load and validate persisted accumulator progress against this run.
+
+        Returns
+        -------
+        _Checkpoint
+            Verified progress, summary accumulator state and observed evaluator RNG
+            policy.
+        """
         row = self._database.execute(
             'SELECT fingerprint,metadata,next_index,status,state,rng_policy FROM checkpoint WHERE id=1'
         ).fetchone()
@@ -106,15 +173,44 @@ class StreamStore:
         return _Checkpoint(index, status, state, policy)
 
     def _invalidate(self):
+        """Persist that changed inputs have made this checkpoint unsafe to resume.
+        """
         with self._database:
             self._database.execute("UPDATE checkpoint SET status='invalid' WHERE id=1")
 
     @contextmanager
     def _transaction(self, inputs_unchanged):
+        """Manage a transaction whose caller verifies captured input provenance.
+
+        Parameters
+        ----------
+        inputs_unchanged : callable
+            Zero-argument callback returning whether the live inputs still match the
+            captured provenance.
+
+        Yields
+        ------
+        callable
+            Input-verification callback accepting a diagnostic message; successful
+            exit commits, and errors roll back the current batch.
+
+        Notes
+        -----
+        The caller invokes the yielded check at the appropriate operation
+        boundaries. Failed transactions recheck inputs and persist an invalid
+        checkpoint if the source identity has changed or become unreadable.
+        """
         database = self._database
         inputs_changed = False
 
         def verify_inputs(message):
+            """Abort this transaction if source provenance no longer matches.
+
+            Parameters
+            ----------
+            message : str
+                Validation error emitted when the captured inputs have changed.
+            """
             nonlocal inputs_changed
             try:
                 inputs_changed = not inputs_unchanged()
@@ -146,7 +242,31 @@ class StreamStore:
 
     @contextmanager
     def batch(self, index, count, inputs_unchanged):
-        """Commit rows and summary progress together, or roll back the whole batch."""
+        """Commit rows and summary progress together, or roll back the whole batch.
+
+        Parameters
+        ----------
+        index : int
+            Zero-based offset of this batch in the selected inventory ID sequence.
+        count : int
+            Positive number of inventories committed by this batch.
+        inputs_unchanged : callable
+            Zero-argument callback returning whether the live inputs still match the
+            captured provenance.
+
+        Yields
+        ------
+        _Batch
+            Transaction-owned state and retention writer; successful exit atomically
+            commits records and progress together.
+
+        Raises
+        ------
+        ValueError
+            The checkpoint was advanced by another writer, batch bounds or
+            progress are inconsistent, or declared inputs changed. A changed
+            source invalidates the checkpoint after rolling back this batch.
+        """
         with self._transaction(inputs_unchanged) as verify_inputs:
             checkpoint = self._checkpoint()
             if checkpoint.index != index:
@@ -165,7 +285,23 @@ class StreamStore:
         self.next_index = index + count
 
     def finish(self, inputs_unchanged, make_summary):
-        """Publish the summary, close the checkpoint, then hash and publish the manifest."""
+        """Publish the summary, close the checkpoint, then hash and publish the manifest.
+
+        Parameters
+        ----------
+        inputs_unchanged : callable
+            Zero-argument callback returning whether the live inputs still match the
+            captured provenance.
+        make_summary : callable
+            Callback converting the final online accumulator state into a
+            serializable summary.
+
+        Returns
+        -------
+        pathlib.Path
+            Completed streaming manifest after final state, provenance and artifact
+            checks.
+        """
         database = self._database
         with self._transaction(inputs_unchanged) as verify_inputs:
             checkpoint = self._checkpoint()
@@ -193,13 +329,51 @@ class StreamStore:
 
 
 def _snapshots_match(root, identity):
+    """Compare retained input snapshots with this run identity.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+    identity : dict
+        Complete streaming-run identity, including provenance, experiment and
+        retention settings.
+
+    Returns
+    -------
+    bool
+        True only when every captured configuration file has the expected
+        content hash.
+    """
     return all((root / name).is_file() and _file_content_sha256(root / name) == digest
                for name, digest in identity['configuration_sha256'].items())
 
 
 @contextmanager
 def open_stream_store(root, identity, copies, initial_state, *, resume=False):
-    """Reserve a fresh run, reopen a checkpoint, or return a verified completed run."""
+    """Reserve a fresh run, reopen a checkpoint, or return a verified completed run.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+    identity : dict
+        Complete streaming-run identity, including provenance, experiment and
+        retention settings.
+    copies : mapping of str to bytes
+        Immutable configuration snapshot bytes keyed by owned output filename.
+    initial_state : dict
+        Empty online accumulator used when creating a new checkpoint.
+    resume : bool, optional
+        Whether to reopen and verify an existing checkpoint instead of reserving
+        a fresh run.
+
+    Yields
+    ------
+    StreamStore or _PublishedStream
+        Owned resumable store, or a verified completed-manifest handle when no
+        further execution is needed; the connection is closed on exit.
+    """
     root = Path(root)
     path = root / 'stream.sqlite'
     fingerprint = stream_fingerprint(identity)

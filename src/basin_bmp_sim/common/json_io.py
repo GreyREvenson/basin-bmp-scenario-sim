@@ -1,5 +1,6 @@
 """Strict JSON exchange and atomic output publication."""
 import json
+import math
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -8,17 +9,51 @@ from basin_bmp_sim.common.paths import replace_with_windows_retry
 
 
 def _dump_json(stream, payload):
+    """Write an indented finite JSON value and one trailing newline.
+
+    Parameters
+    ----------
+    stream : text stream
+        Open writable UTF-8 text stream.
+    payload : JSON-compatible object
+        Record to serialize; nonfinite numeric values are rejected.
+    """
     json.dump(payload, stream, indent=2, allow_nan=False)
     stream.write("\n")
 
 
 def write_json(path, payload):
+    """Exclusively create an indented JSON artifact.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        New destination file; the parent directory must already exist.
+    payload : JSON-compatible object
+        Record to serialize; nonfinite numeric values are rejected.
+
+    Raises
+    ------
+    FileExistsError
+        The destination already exists, including an incomplete earlier write.
+    ValueError
+        A numeric value is nonfinite. The reserved file may remain incomplete.
+    """
     with path.open("x", encoding="utf-8") as stream:
         _dump_json(stream, payload)
 
 
 def replace_reserved_json(path: Path, payload: Any) -> None:
-    """Complete a reserved manifest using the same file mode as its initial write."""
+    """Complete a reserved manifest using the same file mode as its initial write.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Reserved manifest replaced only after the staged JSON is fully written
+        and flushed.
+    payload : JSON-compatible object
+        Record to serialize; nonfinite numeric values are rejected.
+    """
     temporary = path.with_suffix(path.suffix + ".tmp")
     stream = temporary.open("x", encoding="utf-8")
     try:
@@ -33,7 +68,38 @@ def replace_reserved_json(path: Path, payload: Any) -> None:
 
 
 def decode_json(raw):
+    """Decode JSON while rejecting duplicate keys and nonfinite numbers.
+
+    Parameters
+    ----------
+    raw : bytes or str
+        Complete JSON document as encoded bytes or decoded text.
+
+    Returns
+    -------
+    object
+        Decoded JSON value with exact integer tokens and finite floating-point
+        tokens.
+
+    Raises
+    ------
+    ValueError
+        The document is malformed, has duplicate object keys, or contains a
+        nonfinite numeric constant or a floating-point exponent overflow.
+    """
     def unique(pairs):
+        """Build an object from distinct JSON member names.
+
+        Parameters
+        ----------
+        pairs : list of tuple
+            Decoded name/value pairs in source order.
+
+        Returns
+        -------
+        dict
+            Object with unique member names.
+        """
         result = {}
         for key, value in pairs:
             if key in result:
@@ -42,23 +108,83 @@ def decode_json(raw):
         return result
 
     def invalid(token):
+        """Reject a nonstandard JSON numeric constant.
+
+        Parameters
+        ----------
+        token : str
+            NaN or signed Infinity token supplied by the JSON parser.
+        """
         raise ValueError(f"Nonfinite JSON constant {token}")
 
-    return json.loads(raw, object_pairs_hook=unique, parse_constant=invalid)
+    def finite_float(token):
+        """Parse a JSON floating-point token without accepting exponent overflow.
+
+        Parameters
+        ----------
+        token : str
+            Decimal or exponent-form JSON number.
+
+        Returns
+        -------
+        float
+            Finite floating-point representation of the token.
+        """
+        value = float(token)
+        if not math.isfinite(value):
+            raise ValueError(f"Nonfinite JSON number {token}")
+        return value
+
+    return json.loads(raw, object_pairs_hook=unique, parse_constant=invalid,
+                      parse_float=finite_float)
 
 
 def canonical_json(value: Any) -> str:
-    """Encode a compact, sorted JSON record with ASCII escapes."""
+    """Encode a compact, sorted JSON record with ASCII escapes.
+
+    Parameters
+    ----------
+    value : JSON-compatible object
+        Record whose keys are sorted and nonfinite numeric values rejected.
+
+    Returns
+    -------
+    str
+        Compact deterministic ASCII JSON encoding.
+    """
     return json.dumps(value, allow_nan=False, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
 
 
 def publish_json(path: Path, payload: Any) -> None:
-    """Publish an immutable canonical JSON file with a single LF terminator."""
+    """Publish an immutable canonical JSON file with a single LF terminator.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Immutable destination file; an existing file is accepted only when its
+        bytes match the requested canonical encoding.
+    payload : JSON-compatible object
+        Record to serialize; nonfinite numeric values are rejected.
+    """
     publish_bytes(path, (canonical_json(payload) + "\n").encode("ascii"))
 
 
 def publish_bytes(path: Path, raw: bytes) -> None:
-    """Publish immutable bytes and accept an identical file on retry."""
+    """Publish immutable bytes and accept an identical file on retry.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Immutable destination file beneath the caller-owned output directory.
+    raw : bytes
+        Exact immutable file contents to publish.
+
+    Raises
+    ------
+    ValueError
+        An existing destination differs, or a destination/staging path is an
+        unsafe symlink or other unsupported filesystem entry.
+    """
     if path.exists():
         if path.is_symlink() or path.read_bytes() != raw:
             raise ValueError(f"Existing stream output differs: {path}")
@@ -82,7 +208,15 @@ def publish_bytes(path: Path, raw: bytes) -> None:
 
 
 def write_json_atomic(path: Path, value: Any) -> None:
-    """Write a complete JSON file by atomic same-directory replacement."""
+    """Write a complete JSON file by atomic same-directory replacement.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem path of the artifact being read or written.
+    value : JSON-compatible object
+        Complete finite JSON value to publish at the destination.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary: Path | None = None
     try:

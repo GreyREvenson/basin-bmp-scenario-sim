@@ -1,3 +1,5 @@
+"""Regression tests for input scopes."""
+
 from __future__ import annotations
 from basin_bmp_sim.config.annual import delivery, tables as annual_tables
 from basin_bmp_sim.config.annual.settings import normalize_config, resolve_config_paths, validate_config
@@ -31,18 +33,54 @@ from utils.create_parcel_huc import write_parcel_huc
 
 
 class Logger:
+    """Test double implementing Logger."""
     def verbose(self, *args, **kwargs):
+        """Accept a verbose-level message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         pass
 
     def warning(self, *args, **kwargs):
+        """Accept a warning-level message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         pass
 
     def info(self, *args, **kwargs):
+        """Accept a info-level message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         pass
 
 
 class Ctx:
+    """Test double implementing Ctx."""
     def __init__(self, seed=7):
+        """Initialize the test double and its stored inputs.
+
+        Parameters
+        ----------
+        seed : int, optional
+            Seed selecting the reproducible random sequence. Defaults to ``7``.
+        """
         self.rng = np.random.default_rng(seed)
 
     _sample_from_stats = sampling._sample_from_stats
@@ -51,6 +89,15 @@ class Ctx:
 
 
 def write_tables(path, **tables):
+    """Write tables for this regression.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem location read or written by the helper.
+    **tables : dict
+        Keyword options used to configure the synthetic input or patched call.
+    """
     with sqlite3.connect(path) as con:
         for name, rows in tables.items():
             frame = rows if isinstance(rows, pd.DataFrame) else pd.DataFrame(rows)
@@ -59,6 +106,18 @@ def write_tables(path, **tables):
 
 @pytest.fixture
 def inputs(tmp_path):
+    """Write a spatial fixture with parcel, HUC and domain input scopes.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+
+    Returns
+    -------
+    tuple
+        Fixture values in the order ``cfg``, ``paths``, ``parcels``, ``hucs``.
+    """
     crs = "EPSG:32617"
     parcels = gpd.GeoDataFrame(
         {"pid": [1, 2, 3, 4, 5]},
@@ -93,10 +152,31 @@ def inputs(tmp_path):
 
 
 def resolve(cfg, parcels):
+    """Resolve parcel, HUC and domain scientific input tables for the fixture.
+
+    Parameters
+    ----------
+    cfg : object
+        Model or workflow configuration supplied to the helper.
+    parcels : object
+        Parcels supplied by the fixture or patched caller.
+
+    Returns
+    -------
+    object
+        Result of the fixture call to ``load_scoped_input_tables``.
+    """
     return load_scoped_input_tables(cfg, parcels, Logger(), _read_gpkg_input_table)
 
 
 def test_precedence_is_per_parameter_and_preserves_distributions(inputs):
+    """Verify precedence is per parameter and preserves distributions.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     cfg, paths, parcels, _ = inputs
     write_tables(paths["parcels"], input_pollutant_load_rate=[
         {"pid": None, "pollutant": "TN", "value": 1.0},
@@ -122,6 +202,15 @@ def test_precedence_is_per_parameter_and_preserves_distributions(inputs):
 
 @pytest.mark.parametrize("pathways", [False, True])
 def test_statistical_domain_only_run_shares_draws_and_is_reproducible(inputs, pathways):
+    """Verify statistical domain only run shares draws and is reproducible.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    pathways : bool
+        Pollutant pathway values used in the synthetic calculation.
+    """
     cfg, paths, _, _ = inputs
     cfg.pop("huc_parameters")
     rows = [{"pollutant": "TN", "mean": 15.0, "sd": 2.0}]
@@ -151,6 +240,13 @@ def test_statistical_domain_only_run_shares_draws_and_is_reproducible(inputs, pa
 
 
 def plet_domain_tables():
+    """Construct domain-default PLET inputs for every required lookup.
+
+    Returns
+    -------
+    dict
+        Constructed or selected ``tables`` fixture value.
+    """
     tables = {
         "input_land_cover": [{"value": "cropland"}],
         "input_hsg": [{"value": "B"}],
@@ -169,6 +265,17 @@ def plet_domain_tables():
 
 @pytest.mark.parametrize("include_strategy", [True, False])
 def test_plet_checks_rainfall_across_the_modeled_domain_before_adding_defaults(inputs, monkeypatch, include_strategy):
+    """Verify PLET checks rainfall across the modeled domain before adding defaults.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    include_strategy : bool
+        Include strategy selected by the parameterized test.
+    """
     cfg, paths, _, _ = inputs
     cfg.pop("huc_parameters")
     cfg["load_generation"] = {"mode": "plet_rusle"}
@@ -180,6 +287,13 @@ def test_plet_checks_rainfall_across_the_modeled_domain_before_adding_defaults(i
                  input_selection_weight=[{"pid": None, "value": 0.0}, {"pid": 1, "value": 1.0}])
 
     def unexpected_defaults(*args):
+        """Inject the failure required by the surrounding regression case.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        """
         pytest.fail("optional defaults were added before required rainfall coverage was checked")
 
     monkeypatch.setattr(plet_rusle, "_append_parameter_defaults", unexpected_defaults)
@@ -188,6 +302,13 @@ def test_plet_checks_rainfall_across_the_modeled_domain_before_adding_defaults(i
 
 
 def test_plet_domain_and_huc_parameters_reach_runtime(inputs):
+    """Verify PLET domain and HUC parameters reach runtime.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     cfg, paths, parcels, _ = inputs
     cfg["load_generation"] = {"mode": "plet_rusle"}
     write_tables(paths["domain"], **plet_domain_tables())
@@ -221,6 +342,15 @@ def test_plet_domain_and_huc_parameters_reach_runtime(inputs):
 
 @pytest.mark.parametrize("level", [2, 4, 6, 8, 10, 12, 14, 16])
 def test_huc_levels_and_assignment_round_trip(inputs, level):
+    """Verify HUC levels and assignment round trip.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    level : int
+        Level selected by the parameterized test.
+    """
     cfg, paths, parcels, hucs = inputs
     hucs["huc_id"] = ["0" * (level - 1) + "1", "0" * (level - 1) + "2"]
     assignments = assign_parcels_to_hucs(parcels, hucs)
@@ -234,11 +364,25 @@ def test_huc_levels_and_assignment_round_trip(inputs, level):
 
 @pytest.mark.parametrize("value", [5090202, None, "", "*", "050", "a" * 8, "0" * 18])
 def test_invalid_huc_ids_are_rejected(value):
+    """Verify invalid HUC ids are rejected.
+
+    Parameters
+    ----------
+    value : object
+        Candidate value supplied to the behavior under test.
+    """
     with pytest.raises(ValueError):
         normalize_huc_id(value)
 
 
 def test_mixed_levels_and_overlapping_hucs_rejected(inputs):
+    """Verify mixed levels and overlapping HUCs rejected.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     _, _, _, hucs = inputs
     mixed = hucs.copy()
     mixed.loc[0, "huc_id"] = "050902"
@@ -251,6 +395,13 @@ def test_mixed_levels_and_overlapping_hucs_rejected(inputs):
 
 
 def test_invalid_scope_rows_are_not_hidden_by_parcel_overrides(inputs):
+    """Verify invalid scope rows are not hidden by parcel overrides.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     cfg, paths, parcels, _ = inputs
     write_tables(paths["parcels"], input_rain_days=[{"pid": pid, "value": 5.0} for pid in parcels.pid])
     write_tables(paths["domain"], input_rain_days=[{"value": -1.0}])
@@ -262,6 +413,13 @@ def test_invalid_scope_rows_are_not_hidden_by_parcel_overrides(inputs):
 
 
 def test_missing_and_unknown_huc_assignments_fail(inputs):
+    """Verify missing and unknown HUC assignments fail.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     cfg, paths, parcels, _ = inputs
     write_tables(paths["parcels"], parcel_huc=[{"pid": 1, "huc_id": "05090202"}])
     with pytest.raises(ValueError, match="every modeled parcel"):
@@ -272,6 +430,13 @@ def test_missing_and_unknown_huc_assignments_fail(inputs):
 
 
 def test_unknown_table_and_unknown_parameter_huc_fail(inputs):
+    """Verify unknown table and unknown parameter HUC fail.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     cfg, paths, parcels, _ = inputs
     write_tables(paths["domain"], input_typo=[{"value": 1.0}])
     with pytest.raises(ValueError, match="Unknown input_"):
@@ -284,6 +449,13 @@ def test_unknown_table_and_unknown_parameter_huc_fail(inputs):
 
 
 def test_removed_config_alias_and_relative_path(inputs):
+    """Verify removed config alias and relative path.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     cfg, paths, _, _ = inputs
     cfg["plet_forcing"] = cfg["huc_parameters"]
     normalize_config(cfg)
@@ -295,6 +467,13 @@ def test_removed_config_alias_and_relative_path(inputs):
 
 
 def test_selection_and_delivery_tables_obey_scope_precedence(inputs):
+    """Verify selection and delivery tables obey scope precedence.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     cfg, paths, parcels, _ = inputs
     write_tables(paths["parcels"],
         input_selection_weight=[{"pid": None, "value": 1}, {"pid": 1, "value": 4}],
@@ -316,6 +495,17 @@ def test_selection_and_delivery_tables_obey_scope_precedence(inputs):
 
 @pytest.mark.parametrize("include_strategy", [True, False])
 def test_outlet_tables_read_once_for_scoped_delivery_and_clipped_topology(inputs, monkeypatch, include_strategy):
+    """Verify outlet tables read once for scoped delivery and clipped topology.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    include_strategy : bool
+        Include strategy selected by the parameterized test.
+    """
     cfg, paths, parcels, _ = inputs
     # Only parcels 1 and 2 intersect the domain. Outlet relationships for
     # parcels 3–5 still occur in the source package and its delivery table.
@@ -331,6 +521,20 @@ def test_outlet_tables_read_once_for_scoped_delivery_and_clipped_topology(inputs
     read = annual_tables.read_geopackage_table
 
     def count_read(path, name):
+        """Record the table name before delegating to the real reader.
+
+        Parameters
+        ----------
+        path : pathlib.Path
+            Filesystem location read or written by the helper.
+        name : str
+            Name used to identify the fixture, table or output in this test.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``read``.
+        """
         reads.append(name)
         return read(path, name)
 
@@ -351,6 +555,13 @@ def test_outlet_tables_read_once_for_scoped_delivery_and_clipped_topology(inputs
 
 
 def test_statistical_huc_draws_are_shared_only_within_each_huc(inputs):
+    """Verify statistical HUC draws are shared only within each HUC.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     cfg, paths, _, _ = inputs
     write_tables(paths["huc_parameters"], input_pollutant_load_rate=[
         {"huc_id": code, "pollutant": "TN", "mean": 20, "sd": 2}
@@ -367,6 +578,13 @@ def test_statistical_huc_draws_are_shared_only_within_each_huc(inputs):
 
 
 def test_huc12_mapping_preserves_parameter_values(inputs):
+    """Verify HUC12 mapping preserves parameter values.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     cfg, paths, parcels, hucs = inputs
     legacy = paths["huc_parameters"].with_name("legacy.gpkg")
     hucs = hucs.rename(columns={"huc_id": "huc12"})
@@ -392,6 +610,13 @@ def test_huc12_mapping_preserves_parameter_values(inputs):
 
 
 def test_explicit_sample_group_and_unit_conversion_survive_inheritance(inputs):
+    """Verify explicit sample group and unit conversion survive inheritance.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     cfg, paths, parcels, _ = inputs
     write_tables(paths["domain"], input_avg_rain_in=[
         {"mean": 25.4, "sd": 0.0, "units": "mm/event", "sample_group": "regional-rain"},
@@ -405,6 +630,15 @@ def test_explicit_sample_group_and_unit_conversion_survive_inheritance(inputs):
 
 @pytest.mark.parametrize("scope", ["domain", "huc_parameters"])
 def test_duplicate_rows_fail_before_inheritance(inputs, scope):
+    """Verify duplicate rows fail before inheritance.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    scope : str
+        Scope selected by the parameterized test.
+    """
     cfg, paths, parcels, _ = inputs
     row = {"value": 1}
     if scope == "huc_parameters":
@@ -415,6 +649,13 @@ def test_duplicate_rows_fail_before_inheritance(inputs, scope):
 
 
 def test_partial_null_parcel_delivery_key_stays_invalid_with_domain_inputs(inputs):
+    """Verify partial null parcel delivery key stays invalid with domain inputs.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     cfg, paths, parcels, _ = inputs
     write_tables(paths["parcels"], input_sdr_f_to_s=[{"pid": 1, "oid": None, "value": 0.5}])
     write_tables(paths["domain"], input_sdr_f_to_s=[{"oid": None, "value": 0.7}])
@@ -423,6 +664,13 @@ def test_partial_null_parcel_delivery_key_stays_invalid_with_domain_inputs(input
 
 
 def test_statistical_pathway_shapes_cannot_be_mixed_between_scopes(inputs):
+    """Verify statistical pathway shapes cannot be mixed between scopes.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     cfg, paths, parcels, _ = inputs
     write_tables(paths["domain"], input_pollutant_load_rate=[{"pollutant": "TN", "value": 2}])
     write_tables(paths["huc_parameters"], input_pollutant_load_rate=[
@@ -433,12 +681,26 @@ def test_statistical_pathway_shapes_cannot_be_mixed_between_scopes(inputs):
 
 
 def test_no_huc_intersection_is_an_error(inputs):
+    """Verify no HUC intersection is an error.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     _, _, parcels, hucs = inputs
     with pytest.raises(ValueError, match="missing pid"):
         assign_parcels_to_hucs(parcels, hucs.iloc[:1])
 
 
 def test_low_overlap_warning_is_file_only(inputs):
+    """Verify low overlap warning is file only.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     cfg, paths, parcels, _ = inputs
     write_tables(paths["parcels"], parcel_huc=[
         {"pid": pid, "huc_id": "05090202" if pid <= 2 else "05090203", "area_fraction": 0.6}
@@ -447,7 +709,17 @@ def test_low_overlap_warning_is_file_only(inputs):
     warnings = []
 
     class RecordingLogger(Logger):
+        """Test double implementing Recording Logger."""
         def warning(self, message, **kwargs):
+            """Accept a warning-level message in the test logger.
+
+            Parameters
+            ----------
+            message : str
+                Diagnostic message or expected error text for the test case.
+            **kwargs : dict
+                Keyword options used to configure the synthetic input or patched call.
+            """
             warnings.append((message, kwargs))
 
     load_scoped_input_tables(cfg, parcels, RecordingLogger(), _read_gpkg_input_table)
@@ -457,7 +729,13 @@ def test_low_overlap_warning_is_file_only(inputs):
 
 
 def test_scoped_inputs_ignore_rows_from_source_parcels_outside_domain(inputs):
-    """Clipped source parcels must not reappear through inherited tables."""
+    """Clipped source parcels must not reappear through inherited tables.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     cfg, paths, parcels, _ = inputs
     parcels.attrs["source_pid_universe"] = set(parcels.pid) | {6}
     write_tables(paths["parcels"], input_selection_weight=[
@@ -472,7 +750,13 @@ def test_scoped_inputs_ignore_rows_from_source_parcels_outside_domain(inputs):
 
 
 def test_huc_assignment_rejects_duplicate_or_invalid_parcel_geometry(inputs):
-    """Assignment requires one valid, areal polygon for every parcel ID."""
+    """Assignment requires one valid, areal polygon for every parcel ID.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     _, _, parcels, hucs = inputs
     duplicate = parcels.copy()
     duplicate.loc[1, "pid"] = duplicate.loc[0, "pid"]
@@ -489,6 +773,16 @@ def write_registered_domain_inputs(path):
 
     Registering the tables as GeoPackage attributes verifies their physical
     format without depending on shipped project data.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem location read or written by the helper.
+
+    Returns
+    -------
+    set
+        Result of the fixture call to ``set``.
     """
     from basin_bmp_sim.config.annual.geopackage_schema import INPUT_VARIABLE_SPECS
 
@@ -535,7 +829,13 @@ def write_registered_domain_inputs(path):
 
 
 def test_synthetic_domain_tables_follow_registry_and_geopackage_format(inputs):
-    """Generated domain tables use the registered model schema and GPKG format."""
+    """Generated domain tables use the registered model schema and GPKG format.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     from basin_bmp_sim.config.annual.geopackage_schema import INPUT_VARIABLE_SPECS
 
     _, paths, _, _ = inputs
@@ -557,7 +857,13 @@ def test_synthetic_domain_tables_follow_registry_and_geopackage_format(inputs):
 
 
 def test_synthetic_domain_tables_resolve_at_expected_precedence(inputs):
-    """Resolve generated defaults with the production reader and parcel overrides."""
+    """Resolve generated defaults with the production reader and parcel overrides.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     cfg, paths, parcels, _ = inputs
     write_registered_domain_inputs(paths["domain"])
     write_tables(paths["parcels"],
@@ -580,6 +886,13 @@ def test_synthetic_domain_tables_resolve_at_expected_precedence(inputs):
 
 
 def test_explicit_bmp_selection_is_loaded_before_preparation(inputs):
+    """Verify explicit BMP selection is loaded before preparation.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    """
     cfg, paths, _, _ = inputs
     cfg.pop("huc_parameters")
     write_tables(paths["domain"], input_pollutant_load_rate=[

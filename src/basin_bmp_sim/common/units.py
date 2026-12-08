@@ -33,7 +33,18 @@ class UnitSpec:
 
 
 def _unit_key(value: object) -> str:
-    """Normalize a human-authored unit label for comparison."""
+    """Normalize a human-authored unit label for comparison.
+
+    Parameters
+    ----------
+    value : object
+        Unit label normalized for case, whitespace and spelling aliases.
+
+    Returns
+    -------
+    str
+        Normalized key used to compare supported unit labels.
+    """
     text = str(value).strip().lower()
     text = text.replace("µ", "u").replace("μ", "u")
     text = text.replace("²", "2").replace("^2", "2")
@@ -45,6 +56,20 @@ def _unit_key(value: object) -> str:
 
 
 def _spec(canonical: str, aliases: Mapping[str, float]) -> UnitSpec:
+    """Create a unit specification with normalized aliases.
+
+    Parameters
+    ----------
+    canonical : str
+        Canonical output unit label.
+    aliases : mapping of str to float
+        Aliases mapped to their multiplicative conversion factors.
+
+    Returns
+    -------
+    UnitSpec
+        Immutable unit definition with normalized aliases.
+    """
     normalized = {_unit_key(canonical): 1.0}
     normalized.update({_unit_key(label): float(factor) for label, factor in aliases.items()})
     return UnitSpec(canonical=canonical, aliases=normalized)
@@ -183,7 +208,18 @@ _KIND_SPECS: Dict[str, Tuple[UnitSpec, ...]] = {
 
 
 def row_unit(row: Mapping[str, Any]) -> Optional[Any]:
-    """Return a supplied ``units``/``unit`` value, if any."""
+    """Return a supplied ``units``/``unit`` value, if any.
+
+    Parameters
+    ----------
+    row : mapping
+        One input row, including its statistics and optional unit metadata.
+
+    Returns
+    -------
+    object or None
+        Supplied unit/units metadata, or None when neither field is populated.
+    """
     from basin_bmp_sim.common.table_normalization import is_nonblank
 
     for column in ("units", "unit"):
@@ -193,6 +229,21 @@ def row_unit(row: Mapping[str, Any]) -> Optional[Any]:
 
 
 def _find_spec(unit: Any, specs: Sequence[UnitSpec]) -> Tuple[UnitSpec, float]:
+    """Resolve a unit label against candidate physical unit categories.
+
+    Parameters
+    ----------
+    unit : str
+        User-supplied physical or economic unit label.
+    specs : sequence of UnitSpec
+        Candidate categories compatible with the input quantity.
+
+    Returns
+    -------
+    tuple of UnitSpec and float
+        Matching specification and factor converting the input to its canonical
+        unit.
+    """
     key = _unit_key(unit)
     matches = [(spec, spec.aliases[key]) for spec in specs if key in spec.aliases]
     if not matches:
@@ -210,7 +261,21 @@ def _find_spec(unit: Any, specs: Sequence[UnitSpec]) -> Tuple[UnitSpec, float]:
 def infer_unit_kind(
     row: Mapping[str, Any], *, expected_kind: Optional[str] = None
 ) -> Optional[str]:
-    """Infer an expected unit kind from model-row metadata when possible."""
+    """Infer an expected unit kind from model-row metadata when possible.
+
+    Parameters
+    ----------
+    row : mapping
+        One input row, including its statistics and optional unit metadata.
+    expected_kind : str or None, optional
+        Expected physical unit category; None infers the category from row
+        metadata or the supplied label.
+
+    Returns
+    -------
+    str or None
+        Unit category inferred from explicit context or recognized row metadata.
+    """
     from basin_bmp_sim.common.table_normalization import is_nonblank
 
     if expected_kind is not None:
@@ -234,7 +299,23 @@ def convert_statistics(
     *,
     expected_kind: Optional[str] = None,
 ) -> Tuple[Dict[str, float], str]:
-    """Convert numeric statistics from ``unit`` to a canonical model unit."""
+    """Convert numeric statistics from ``unit`` to a canonical model unit.
+
+    Parameters
+    ----------
+    stats : mapping of str to float
+        Fixed value or canonical distribution statistics to validate or convert.
+    unit : str
+        User-supplied physical or economic unit label.
+    expected_kind : str or None, optional
+        Expected physical unit category; None infers the category from row
+        metadata or the supplied label.
+
+    Returns
+    -------
+    tuple of dict and str
+        Canonical numeric statistics and the canonical unit label.
+    """
     from basin_bmp_sim.common.table_normalization import is_nonblank
 
     numeric = {str(key).strip().lower(): float(value) for key, value in stats.items()}
@@ -268,7 +349,24 @@ def convert_row_statistics(
     *,
     expected_kind: Optional[str] = None,
 ) -> Dict[str, float]:
-    """Convert one input row's statistics to canonical internal units."""
+    """Convert one input row's statistics to canonical internal units.
+
+    Parameters
+    ----------
+    row : mapping
+        One input row, including its statistics and optional unit metadata.
+    stats : mapping of str to float
+        Fixed value or canonical distribution statistics to validate or convert.
+    expected_kind : str or None, optional
+        Expected physical unit category; None infers the category from row
+        metadata or the supplied label.
+
+    Returns
+    -------
+    dict of str to float
+        Statistics converted using this row's unit metadata, or unchanged
+        numeric values when no unit was supplied.
+    """
     unit = row_unit(row)
     if unit is None:
         return {str(key).strip().lower(): float(value) for key, value in stats.items()}
@@ -282,7 +380,21 @@ def convert_sampling_mapping(
     *,
     expected_kind: Optional[str] = None,
 ) -> Dict[str, float]:
-    """Extract and unit-normalize statistics from a runtime sampling mapping."""
+    """Extract and unit-normalize statistics from a runtime sampling mapping.
+
+    Parameters
+    ----------
+    stats : mapping of str to float
+        Fixed value or canonical distribution statistics to validate or convert.
+    expected_kind : str or None, optional
+        Expected physical unit category; None infers the category from row
+        metadata or the supplied label.
+
+    Returns
+    -------
+    dict of str to float
+        Recognized numeric statistics expressed in canonical physical units.
+    """
     import pandas as pd
 
     metadata = {"unit", "units", "notes", "sample_group"}
@@ -306,19 +418,54 @@ def convert_sampling_mapping(
 
 
 def canonical_cost_unit(unit: Any) -> Tuple[str, float]:
-    """Return canonical BMP cost unit and conversion factor."""
+    """Return canonical BMP cost unit and conversion factor.
+
+    Parameters
+    ----------
+    unit : str
+        User-supplied physical or economic unit label.
+
+    Returns
+    -------
+    tuple of str and float
+        Canonical USD/ha, USD/m or USD/project unit and its conversion factor.
+    """
     spec, factor = _find_spec(unit, _KIND_SPECS["cost"])
     return spec.canonical, factor
 
 
 def convert_cost_value(value: Any, unit: Any) -> float:
-    """Convert one BMP cost-rate value to its canonical rate unit."""
+    """Convert one BMP cost-rate value to its canonical rate unit.
+
+    Parameters
+    ----------
+    value : float
+        Cost rate in the supplied economic unit.
+    unit : str
+        User-supplied physical or economic unit label.
+
+    Returns
+    -------
+    float
+        Cost rate converted to the matching canonical unit.
+    """
     _, factor = canonical_cost_unit(unit)
     return float(value) * factor
 
 
 def unit_scale_signatures(unit: Any) -> set[Tuple[str, float]]:
-    """Return canonical-unit/factor signatures for a recognized unit label."""
+    """Return canonical-unit/factor signatures for a recognized unit label.
+
+    Parameters
+    ----------
+    unit : str
+        User-supplied physical or economic unit label.
+
+    Returns
+    -------
+    set of tuple of str and float
+        All matching canonical-unit and multiplier pairs for the label.
+    """
     key = _unit_key(unit)
     signatures: set[Tuple[str, float]] = set()
     seen: set[int] = set()
@@ -333,7 +480,21 @@ def unit_scale_signatures(unit: Any) -> set[Tuple[str, float]]:
 
 
 def unit_labels_same_scale(first: Any, second: Any) -> bool:
-    """Return whether two labels interpret unchanged numeric values identically."""
+    """Return whether two labels interpret unchanged numeric values identically.
+
+    Parameters
+    ----------
+    first : object
+        First supplied unit label.
+    second : object
+        Second supplied unit label.
+
+    Returns
+    -------
+    bool
+        True when both labels identify at least one identical canonical unit and
+        conversion factor.
+    """
     if _unit_key(first) == _unit_key(second):
         return True
     first_signatures = unit_scale_signatures(first)

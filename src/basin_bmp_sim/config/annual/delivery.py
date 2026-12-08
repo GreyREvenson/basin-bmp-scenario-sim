@@ -27,7 +27,23 @@ from basin_bmp_sim.common.table_normalization import require_columns, validate_u
 def load_outlet_statistics(
     cfg: Dict[str, Any], logger: Any,
 ) -> tuple[Optional[pd.DataFrame], Optional[pd.DataFrame]]:
-    """Read optional outlet targets and means from a single table snapshot."""
+    """Read optional outlet targets and means from a single table snapshot.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+
+    Returns
+    -------
+    tuple of pandas.DataFrame or None
+        Prepared target rows and observed-mean rows, respectively; each entry
+        is ``None`` if no values of that type are supplied.
+    """
     package = ci_get(cfg, CFG_OUTLETS)
     try:
         table = _read_gpkg_input_table(
@@ -45,7 +61,26 @@ def load_outlet_statistics(
 def _outlet_statistic_column(
     df: pd.DataFrame, value_col: str, logger: Any,
 ) -> Optional[pd.DataFrame]:
-    """Validate the populated rows in one outlet statistic column."""
+    """Validate the populated rows in one outlet statistic column.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Normalized outlet statistics with ``oid`` and ``pollutant`` keys and
+        optional mean/target values.
+    value_col : str
+        Numeric outlet statistic to retain and validate, ordinarily ``mean`` or
+        ``target``.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+
+    Returns
+    -------
+    pandas.DataFrame or None
+        Validated rows whose requested statistic is populated, retaining the
+        outlet/pollutant keys; ``None`` when no such values occur.
+    """
     label = f"{GPKG_OUTLET_STATS_TABLE}.{value_col}"
     required_cols = [COL_OID, COL_POLLUTANT, value_col]
     if value_col not in df.columns:
@@ -71,6 +106,27 @@ def _load_delivery_ratios(
     A global default row is represented by ``pid IS NULL AND oid IS NULL``.
     Partial-NULL keys are invalid. Use the full source relationship table for
     key validation, including parcels outside the clipped model domain.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+    input_tables : Optional[Mapping[str, pd.DataFrame]]
+        Already resolved input tables keyed by logical table name; absent
+        tables may be read from configured sources.
+    parcel_outlets : Optional[pd.DataFrame]
+        Parcel-to-outlet relationship rows with ``pid`` and ``oid`` columns.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row for every source parcel/outlet relationship with all four
+        sediment/nutrient delivery factors; absent factors use neutral values
+        of one.
     """
     if parcel_outlets is None:
         parcel_outlets = _load_parcel_outlets(cfg, logger)

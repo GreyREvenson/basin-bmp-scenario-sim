@@ -24,7 +24,20 @@ from basin_bmp_sim.verification.report_contract import (
 
 
 def audit_reference_evaluator(source: str | None = None) -> dict:
-    """Statically check the bundled callable example's framework imports."""
+    """Statically check the bundled callable example's framework imports.
+
+    Parameters
+    ----------
+    source : str or None, optional
+        Python source text to inspect; None reads the bundled inventory
+        demonstration evaluator.
+
+    Returns
+    -------
+    dict
+        Observed import list and successful public-boundary audit; forbidden
+        framework imports raise ValueError.
+    """
     if source is None:
         source = resources.files('reference_backend').joinpath('inventory_demo.py').read_text(encoding='utf-8')
     checked = set()
@@ -44,6 +57,19 @@ def audit_reference_evaluator(source: str | None = None) -> dict:
 
 
 def _read_report(path):
+    """Read one evidence object and retain its exact file identity.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem path of the artifact being read or written.
+
+    Returns
+    -------
+    tuple of dict and dict
+        Decoded report and origin metadata containing resolved filename and raw-
+        byte digest.
+    """
     path = Path(path).expanduser().resolve(strict=True)
     if not path.is_file():
         raise ValueError('Release evidence must be a file')
@@ -58,19 +84,79 @@ def _read_report(path):
 
 
 def _sha(value):
+    """Check the canonical representation of a SHA-256 digest.
+
+    Parameters
+    ----------
+    value : object
+        Input value whose representation or validity is being checked.
+
+    Returns
+    -------
+    bool
+        True only for a lowercase hexadecimal string with exactly 64 characters.
+    """
     return isinstance(value, str) and re.fullmatch(r'[0-9a-f]{64}', value) is not None
 
 
 def _integer(value, low=0, high=None):
+    """Check a nonboolean Python integer against inclusive bounds.
+
+    Parameters
+    ----------
+    value : object
+        Input value whose representation or validity is being checked.
+    low : int, optional
+        Inclusive minimum, default zero.
+    high : int or None, optional
+        Inclusive maximum, or None for no upper bound.
+
+    Returns
+    -------
+    bool
+        True only when the input is a Python integer within the specified range.
+    """
     return type(value) is int and value >= low and (high is None or value <= high)
 
 
 def _checks(data, required):
+    """Require exactly the expected observed checks with literal True results.
+
+    Parameters
+    ----------
+    data : dict
+        Decoded verification report whose schema, checks and source identities
+        are being validated.
+    required : sequence of str
+        Complete set of required verification check names.
+
+    Returns
+    -------
+    bool
+        True when the report contains every required check, no additional check
+        and no unsuccessful check.
+    """
     checks = data.get('checks')
     return isinstance(checks, dict) and set(checks) == set(required) and all(checks[k] is True for k in required)
 
 
 def _validate_identity(data, label):
+    """Require well-formed evidence matching the installed contract and source.
+
+    Parameters
+    ----------
+    data : dict
+        Decoded verification report whose schema, checks and source identities
+        are being validated.
+    label : str
+        Context included in validation errors and diagnostics.
+
+    Returns
+    -------
+    tuple of str
+        Validated source/configuration digest tuple in the shared identity-field
+        order.
+    """
     identity = tuple(data.get(name) for name in IDENTITY_FIELDS)
     if not all(_sha(value) for value in identity):
         raise ValueError(f'{label} lacks valid source and configuration hashes')
@@ -90,6 +176,19 @@ def _validate_identity(data, label):
 
 
 def _validate_acceptance(data):
+    """Validate complete evaluator probes and their installed source identity.
+
+    Parameters
+    ----------
+    data : dict
+        Decoded verification report whose schema, checks and source identities
+        are being validated.
+
+    Returns
+    -------
+    tuple of str
+        Validated acceptance configuration and source identity.
+    """
     validate_report_contract(data, 'acceptance')
     cases = data.get('cases')
     if (data.get('operating_system') not in {'Windows', 'Linux'}
@@ -121,6 +220,22 @@ def _validate_acceptance(data):
 
 
 def _validate_portability(data, system):
+    """Validate observed spawn, resume, reporting and scientific comparison evidence.
+
+    Parameters
+    ----------
+    data : dict
+        Decoded verification report whose schema, checks and source identities
+        are being validated.
+    system : {'Windows', 'Linux'}
+        Operating system whose observed portability evidence is required.
+
+    Returns
+    -------
+    tuple of str
+        Validated portability configuration and source identity for the
+        requested platform.
+    """
     validate_report_contract(data, 'portability')
     rows = data.get('strategies')
     if (data.get('operating_system') != system or data.get('process_start_method') != 'spawn'
@@ -154,6 +269,22 @@ def evaluate_release_gate(*, acceptance=None, windows=None, linux=None) -> dict:
 
     Scientific result hashes are compared serial/parallel within each platform.
     They need not match across operating systems or dependency builds.
+
+    Parameters
+    ----------
+    acceptance : str or pathlib.Path or None, optional
+        Acceptance report to validate, or None to record missing evidence.
+    windows : str or pathlib.Path or None, optional
+        Observed Windows portability report, or None to record missing evidence.
+    linux : str or pathlib.Path or None, optional
+        Observed Linux portability report, or None to record missing evidence.
+
+    Returns
+    -------
+    dict
+        Release-review status, validated evidence identities and remaining
+        missing checks; malformed or mismatched supplied evidence raises
+        ValueError.
     """
     audit = audit_reference_evaluator()
     checks = {'reference_evaluator_public_imports': 'passed' if audit['passed'] else 'failed'}
@@ -193,6 +324,13 @@ def evaluate_release_gate(*, acceptance=None, windows=None, linux=None) -> dict:
 
 
 def main(argv=None):
+    """Review available release evidence and optionally require a ready result.
+
+    Parameters
+    ----------
+    argv : sequence of str or None, optional
+        Command-line arguments; None uses the process command line.
+    """
     parser = argparse.ArgumentParser(description='Review evaluator acceptance and Windows/Linux study verification evidence.')
     parser.add_argument('--acceptance')
     parser.add_argument('--windows')

@@ -1,3 +1,5 @@
+"""Regression tests for download wbd HUC12."""
+
 from __future__ import annotations
 
 from basin_bmp_sim.config.annual import plet_rusle
@@ -14,15 +16,50 @@ from utils import download_wbd_huc12 as wbd
 
 
 class Logger:
+    """Test double implementing Logger."""
     def verbose(self, *args, **kwargs):
+        """Accept a verbose-level message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         pass
     def warning(self, *args, **kwargs):
+        """Accept a warning-level message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         pass
     def info(self, *args, **kwargs):
+        """Accept a info-level message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         pass
 
 
 def _write_parcels(path: Path) -> None:
+    """Write parcels for this regression.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem location read or written by the helper.
+    """
     schema = {"geometry": "Polygon", "properties": {}}
     with fiona.open(path, "w", driver="GPKG", layer="parcels", schema=schema, crs="EPSG:4326") as dst:
         dst.write({"geometry": mapping(box(-84.10, 39.00, -84.00, 39.10)), "properties": {}})
@@ -30,6 +67,19 @@ def _write_parcels(path: Path) -> None:
 
 
 def _fake_hucs(*, include_sliver: bool = False) -> gpd.GeoDataFrame:
+    """Simulate HUCs for this regression.
+
+    Parameters
+    ----------
+    include_sliver : bool, optional
+        Include sliver supplied by the fixture or patched caller. Defaults to
+        ``False``.
+
+    Returns
+    -------
+    gpd.GeoDataFrame
+        Result of the fixture call to ``gpd.GeoDataFrame``.
+    """
     rows = {
         "huc12": ["050902021001", "050902021002"],
         "name": ["A", "B"],
@@ -52,9 +102,32 @@ def _fake_hucs(*, include_sliver: bool = False) -> gpd.GeoDataFrame:
 
 
 def test_download_wbd_huc12_uses_arcgis_pagination(monkeypatch) -> None:
+    """Verify download wbd HUC12 uses arcgis pagination.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     calls = []
 
     def fake_request(url, params, *, timeout):
+        """Simulate request for this regression.
+
+        Parameters
+        ----------
+        url : str
+            Requested URL intercepted by the network test double.
+        params : object
+            Parameters supplied to the model or request test double.
+        timeout : float
+            Timeout in seconds accepted by the patched operation.
+
+        Returns
+        -------
+        dict
+            Fixture mapping containing ``type``, ``features``.
+        """
         calls.append(dict(params))
         offset = int(params["resultOffset"])
         if offset == 0:
@@ -91,6 +164,15 @@ def test_download_wbd_huc12_uses_arcgis_pagination(monkeypatch) -> None:
 def test_prepare_huc12_forcing_creates_variable_tables_and_populates_export_values(
     tmp_path: Path, monkeypatch
 ) -> None:
+    """Verify prepare HUC12 forcing creates variable tables and populates export values.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     parcels = tmp_path / "parcels.gpkg"
     forcing = tmp_path / "plet_inputs.gpkg"
     _write_parcels(parcels)
@@ -144,6 +226,15 @@ def test_prepare_huc12_forcing_creates_variable_tables_and_populates_export_valu
 
 
 def test_refresh_preserves_distribution_rows_from_geopackage(tmp_path: Path, monkeypatch) -> None:
+    """Verify refresh preserves distribution rows from geopackage.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     parcels = tmp_path / "parcels.gpkg"
     forcing = tmp_path / "plet_inputs.gpkg"
     _write_parcels(parcels)
@@ -190,6 +281,13 @@ def test_refresh_preserves_distribution_rows_from_geopackage(tmp_path: Path, mon
 
 
 def test_threshold_filter_uses_same_below_threshold_semantics(tmp_path: Path) -> None:
+    """Verify threshold filter uses same below threshold semantics.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     parcels = tmp_path / "parcels.gpkg"
     _write_parcels(parcels)
     parcels_wgs84, _ = wbd.parcel_footprint_wgs84(parcels)
@@ -202,6 +300,13 @@ def test_threshold_filter_uses_same_below_threshold_semantics(tmp_path: Path) ->
 
 
 def test_read_initial_plet_export(tmp_path: Path) -> None:
+    """Verify read initial PLET export.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / "plet_export.xlsx"
     source = pd.DataFrame(
         [
@@ -231,6 +336,15 @@ def test_read_initial_plet_export(tmp_path: Path) -> None:
 
 
 def test_initial_plet_export_rejected_after_huc12_inputs_have_values(tmp_path: Path, monkeypatch) -> None:
+    """Verify initial PLET export rejected after HUC12 inputs have values.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     parcels = tmp_path / "parcels.gpkg"
     forcing = tmp_path / "plet_inputs.gpkg"
     _write_parcels(parcels)

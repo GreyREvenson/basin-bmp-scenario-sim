@@ -15,23 +15,23 @@ from basin_bmp_sim.common.columns import COL_PID, COL_POLLUTANT
 def validate_plet_input_table(table: pd.DataFrame, parcel_ids: Sequence[str]) -> pd.DataFrame:
     """Validate and normalize required PLET classifications for every parcel.
 
-        Parameters
-        ----------
-        table : pd.DataFrame
-            Input table containing model data.
-        parcel_ids : Sequence[str]
-            Parcel identifiers in model order.
+    Parameters
+    ----------
+    table : pandas.DataFrame
+        Long-form PLET parameter rows keyed by parcel ID and parameter name,
+        with fixed land-cover/HSG classification values.
+    parcel_ids : Sequence[str]
+        Parcel identifiers in model order.
 
-        Returns
-        -------
-        pd.DataFrame
-            Validated and normalized PLET input table.
+    Returns
+    -------
+    pd.DataFrame
+        Validated and normalized PLET input table.
 
-        Raises
-        ------
-        ValueError
-            If PLET classifications or parameter rows violate the PLET input contract.
-
+    Raises
+    ------
+    ValueError
+        If PLET classifications or parameter rows violate the PLET input contract.
     """
     from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
         PLET_CLASSIFICATION_PARAMETERS,
@@ -128,18 +128,18 @@ def validate_plet_runtime_inputs(
     def effective_parameters(table: Optional[pd.DataFrame], pid: str) -> Dict[str, pd.Series]:
         """Return the effective parameter rows for a parcel.
 
-                Parameters
-                ----------
-                table : Optional[pd.DataFrame]
-                    Input table containing model data.
-                pid : str
-                    Parcel identifier.
+        Parameters
+        ----------
+        table : pandas.DataFrame or None
+            Long-form parcel parameter rows, including null-PID defaults; ``None``
+            supplies no parameters.
+        pid : str
+            Parcel identifier.
 
-                Returns
-                -------
-                Dict[str, pd.Series]
-                    Effective parameter rows keyed by canonical parameter name.
-
+        Returns
+        -------
+        Dict[str, pd.Series]
+            Effective parameter rows keyed by canonical parameter name.
         """
         if table is None:
             return {}
@@ -148,20 +148,20 @@ def validate_plet_runtime_inputs(
     def has_concentration(table: Optional[pd.DataFrame], pid: str, pollutant: str) -> bool:
         """Return whether a parcel has a pollutant concentration input.
 
-                Parameters
-                ----------
-                table : Optional[pd.DataFrame]
-                    Input table containing model data.
-                pid : str
-                    Parcel identifier.
-                pollutant : str
-                    Pollutant name.
+        Parameters
+        ----------
+        table : pandas.DataFrame or None
+            Surface or subsurface concentration rows keyed by parcel and pollutant,
+            including optional null-PID defaults.
+        pid : str
+            Parcel identifier.
+        pollutant : str
+            Pollutant name.
 
-                Returns
-                -------
-                bool
-                    ``True`` when a matching concentration input exists; otherwise ``False``.
-
+        Returns
+        -------
+        bool
+            ``True`` when a matching concentration input exists; otherwise ``False``.
         """
         if table is None or table.empty:
             return False

@@ -13,6 +13,7 @@ PACKAGE = Path(__file__).resolve().parents[1] / "src" / "basin_bmp_sim"
 
 
 def test_loader_is_orchestrator_not_a_legacy_export_surface() -> None:
+    """Verify loader is orchestrator not a legacy export surface."""
     loading = import_module("basin_bmp_sim.config.annual.inputs")
     tree = ast.parse(Path(loading.__file__).read_text(encoding="utf-8"))
     functions = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
@@ -29,6 +30,7 @@ def test_loader_is_orchestrator_not_a_legacy_export_surface() -> None:
 
 
 def test_new_input_modules_own_their_implementations() -> None:
+    """Verify new input modules own their implementations."""
     modules = {
         "config.annual.spatial": ("_load_domain", "_load_parcels", "_build_parcel_down_map", "build_parcel_outlet_map"),
         "config.annual.delivery": ("load_outlet_statistics", "_load_delivery_ratios", "_complete_delivery_ratio_defaults"),
@@ -52,6 +54,13 @@ def test_new_input_modules_own_their_implementations() -> None:
 
 
 def test_annual_selection_and_cost_tables_load_without_scientific_modules(tmp_path):
+    """Verify annual selection and cost tables load without scientific modules.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     (tmp_path / "selection.csv").write_text("cps,probability\n340,1\n", encoding="utf-8")
     (tmp_path / "cost.csv").write_text("cps,unit,value\n340,USD/ha,50\n", encoding="utf-8")
     code = """
@@ -72,6 +81,7 @@ assert 'basin_bmp_sim.config.annual.inputs' not in sys.modules
 
 
 def test_lower_level_modules_do_not_import_input_orchestrator() -> None:
+    """Verify lower level modules do not import input orchestrator."""
     paths = (
         PACKAGE / "config" / "annual" / "spatial.py",
         PACKAGE / "config" / "annual" / "delivery.py",

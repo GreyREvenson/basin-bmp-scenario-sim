@@ -1,3 +1,5 @@
+"""Regression tests for parallel reproducibility."""
+
 from __future__ import annotations
 
 import logging
@@ -29,6 +31,19 @@ from basin_bmp_sim.domain.annual_input_keys import (
 
 
 def _run_case(builder, outputs_dir, *, n_jobs: int, random_seed: int) -> None:
+    """Run case for this regression.
+
+    Parameters
+    ----------
+    builder : object
+        Builder supplied by the fixture or patched caller.
+    outputs_dir : pathlib.Path
+        Directory receiving the model output tables.
+    n_jobs : int
+        Number of parallel jobs configured for the model run.
+    random_seed : int
+        Seed selecting the reproducible random sequence.
+    """
     cfg, data = builder(
         outputs_dir,
         n_jobs=n_jobs,
@@ -41,6 +56,13 @@ def _run_case(builder, outputs_dir, *, n_jobs: int, random_seed: int) -> None:
 
 
 def test_statistical_mode_repeat_run_reproducible_serial(tmp_path) -> None:
+    """Verify statistical mode repeat run reproducible serial.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     outputs_a = tmp_path / "serial_a"
     outputs_b = tmp_path / "serial_b"
 
@@ -58,6 +80,13 @@ def test_statistical_mode_repeat_run_reproducible_serial(tmp_path) -> None:
 
 
 def test_statistical_mode_serial_equals_parallel(tmp_path) -> None:
+    """Verify statistical mode serial equals parallel.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     outputs_serial = tmp_path / "serial"
     outputs_parallel = tmp_path / "parallel"
 
@@ -75,6 +104,13 @@ def test_statistical_mode_serial_equals_parallel(tmp_path) -> None:
 
 
 def test_plet_mode_repeat_run_reproducible_serial(tmp_path) -> None:
+    """Verify PLET mode repeat run reproducible serial.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     outputs_a = tmp_path / "plet_serial_a"
     outputs_b = tmp_path / "plet_serial_b"
 
@@ -92,6 +128,13 @@ def test_plet_mode_repeat_run_reproducible_serial(tmp_path) -> None:
 
 
 def test_plet_mode_serial_equals_parallel(tmp_path) -> None:
+    """Verify PLET mode serial equals parallel.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     outputs_serial = tmp_path / "plet_serial"
     outputs_parallel = tmp_path / "plet_parallel"
 
@@ -109,6 +152,13 @@ def test_plet_mode_serial_equals_parallel(tmp_path) -> None:
 
 
 def test_deterministic_design_produces_identical_scenario_trajectories(tmp_path) -> None:
+    """Verify deterministic design produces identical scenario trajectories.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     cfg, data = make_statistical_case(
         tmp_path, n_jobs=2, n_scenarios=2, random_seed=17, bmp_limit_n=6
     )

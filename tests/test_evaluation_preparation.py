@@ -18,6 +18,17 @@ from test_inventory_evaluation import config, strategy
     lambda value: value["metrics"][0].update(location_ids=[]),
 ])
 def test_invalid_evaluation_does_not_reserve_study_output(tmp_path, workflow, mutation):
+    """Verify invalid evaluation does not reserve study output.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    workflow : str
+        Execution workflow selected for the comparison.
+    mutation : object
+        Mutation applied to the otherwise valid test input.
+    """
     evaluation = config()
     mutation(evaluation)
     (tmp_path / "evaluation.yaml").write_text(yaml.safe_dump(evaluation), encoding="utf-8")
@@ -34,6 +45,15 @@ def test_invalid_evaluation_does_not_reserve_study_output(tmp_path, workflow, mu
 
 
 def test_source_discovery_does_not_import_parent_packages(tmp_path, monkeypatch):
+    """Verify source discovery does not import parent packages.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     package = tmp_path / "unopened_evaluator"
     nested = package / "nested"
     nested.mkdir(parents=True)

@@ -1,3 +1,5 @@
+"""Regression tests for HUC12 PLET forcing."""
+
 from __future__ import annotations
 from basin_bmp_sim.config.annual.settings import resolve_config_paths
 from basin_bmp_sim.config.annual import plet_rusle
@@ -22,25 +24,103 @@ from utils.create_parcel_huc12 import assign_parcels_to_huc12, write_parcel_huc1
 
 
 class Logger:
+    """Test double implementing Logger."""
     def verbose(self, *args, **kwargs):
+        """Accept a verbose-level message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         pass
     def warning(self, *args, **kwargs):
+        """Accept a warning-level message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         pass
     def info(self, *args, **kwargs):
+        """Accept a info-level message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         pass
 
 
 class Ctx:
+    """Test double implementing Ctx."""
     def __init__(self, seed: int = 7):
+        """Initialize the test double and its stored inputs.
+
+        Parameters
+        ----------
+        seed : int, optional
+            Seed selecting the reproducible random sequence. Defaults to ``7``.
+        """
         self.rng = np.random.default_rng(seed)
 
     def _sample_from_stats(self, *args, **kwargs):
+        """Sample from stats for this regression.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``sampling._sample_from_stats``.
+        """
         return sampling._sample_from_stats(self, *args, **kwargs)
 
     def _trunc_normal(self, *args, **kwargs):
+        """Delegate truncated-normal sampling through the test context.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``sampling._trunc_normal``.
+        """
         return sampling._trunc_normal(self, *args, **kwargs)
 
     def _piecewise_quantile_sample(self, *args, **kwargs):
+        """Delegate piecewise-quantile sampling through the test context.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``sampling._piecewise_quantile_sample``.
+        """
         return sampling._piecewise_quantile_sample(self, *args, **kwargs)
 
 
@@ -48,6 +128,17 @@ class Ctx:
 def test_low_parcel_huc12_overlap_is_logged_without_console_warning(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], verbose: bool
 ) -> None:
+    """Verify low parcel HUC12 overlap is logged without console warning.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    capsys : pytest.CaptureFixture[str]
+        Fixture capturing standard output and standard error.
+    verbose : bool
+        Whether verbose diagnostic output is requested.
+    """
     parcels = tmp_path / "parcels.gpkg"
     with sqlite3.connect(parcels) as con:
         pd.DataFrame([
@@ -70,6 +161,7 @@ def test_low_parcel_huc12_overlap_is_logged_without_console_warning(
 
 
 def test_huc12_parameter_precedence_is_exact_then_huc_then_default() -> None:
+    """Verify HUC12 parameter precedence is exact then HUC then default."""
     parcel_source = pd.DataFrame(
         [
             {"pid": None, "parameter": "avg_rain_in", "value": 0.50},
@@ -100,6 +192,20 @@ def test_huc12_parameter_precedence_is_exact_then_huc_then_default() -> None:
     )
 
     def exact(pid: int, parameter: str) -> float:
+        """Extract the unique parcel-parameter value from the merged forcing table.
+
+        Parameters
+        ----------
+        pid : int
+            Pid supplied by the fixture or patched caller.
+        parameter : str
+            Scientific or configuration parameter selected for the test.
+
+        Returns
+        -------
+        float
+            Result of the fixture call to ``float``.
+        """
         rows = merged[(merged["pid"] == pid) & (merged["parameter"] == parameter)]
         assert len(rows) == 1
         return float(rows.iloc[0]["value"])
@@ -112,6 +218,7 @@ def test_huc12_parameter_precedence_is_exact_then_huc_then_default() -> None:
 
 
 def test_huc12_hsg_and_land_cover_specific_rusle_respect_parcel_overrides() -> None:
+    """Verify HUC12 hsg and land cover specific RUSLE respect parcel overrides."""
     parcel_source = pd.DataFrame([
         {"pid": None, "parameter": "land_cover", "value": "cropland"},
         {"pid": 2, "parameter": "land_cover", "value": "forest"},
@@ -140,6 +247,13 @@ def test_huc12_hsg_and_land_cover_specific_rusle_respect_parcel_overrides() -> N
 
 
 def test_huc12_concentrations_respect_parcel_overrides(tmp_path: Path) -> None:
+    """Verify HUC12 concentrations respect parcel overrides.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / "forcing.gpkg"
     hucs = gpd.GeoDataFrame(
         {"huc12": ["050902021001"]},
@@ -181,6 +295,13 @@ def test_huc12_concentrations_respect_parcel_overrides(tmp_path: Path) -> None:
 
 
 def test_huc12_hsg_and_rusle_tables_load_with_expected_keys(tmp_path: Path) -> None:
+    """Verify HUC12 hsg and RUSLE tables load with expected keys.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / "forcing.gpkg"
     hucs = gpd.GeoDataFrame(
         {"huc12": ["050902021001"]},
@@ -204,6 +325,13 @@ def test_huc12_hsg_and_rusle_tables_load_with_expected_keys(tmp_path: Path) -> N
 
 
 def test_huc12_hsg_rejects_distributions(tmp_path: Path) -> None:
+    """Verify HUC12 hsg rejects distributions.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / "forcing.gpkg"
     hucs = gpd.GeoDataFrame(
         {"huc12": ["050902021001"]},
@@ -221,6 +349,7 @@ def test_huc12_hsg_rejects_distributions(tmp_path: Path) -> None:
 
 
 def test_huc12_distribution_is_sampled_once_per_huc12_per_scenario() -> None:
+    """Verify HUC12 distribution is sampled once per HUC12 per scenario."""
     parcel_source = pd.DataFrame(
         [
             {"pid": None, "parameter": "rain_days", "value": 120.0},
@@ -256,6 +385,13 @@ def test_huc12_distribution_is_sampled_once_per_huc12_per_scenario() -> None:
 
 
 def test_plet_huc12_loader_requires_spatial_huc12_layer(tmp_path: Path) -> None:
+    """Verify PLET HUC12 loader requires spatial HUC12 layer.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / "plet_inputs.gpkg"
     with sqlite3.connect(path) as con:
         pd.DataFrame([{"huc12": "050902021001", "value": 0.598}]).to_sql(
@@ -266,12 +402,32 @@ def test_plet_huc12_loader_requires_spatial_huc12_layer(tmp_path: Path) -> None:
 
 
 def _write_polygon_gpkg(path: Path, layer: str, schema: dict, features: list[dict]) -> None:
+    """Write polygon GeoPackage for this regression.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem location read or written by the helper.
+    layer : str
+        GeoPackage layer name requested by the reader or writer.
+    schema : dict
+        Schema supplied by the fixture or patched caller.
+    features : list[dict]
+        Features supplied by the fixture or patched caller.
+    """
     with fiona.open(path, "w", driver="GPKG", layer=layer, schema=schema, crs="EPSG:4326") as dst:
         for feature in features:
             dst.write(feature)
 
 
 def test_create_parcel_huc12_uses_greatest_area_overlap(tmp_path: Path) -> None:
+    """Verify create parcel HUC12 uses greatest area overlap.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     parcels = tmp_path / "parcels.gpkg"
     hucs = tmp_path / "hucs.gpkg"
     _write_polygon_gpkg(
@@ -314,6 +470,13 @@ def test_create_parcel_huc12_uses_greatest_area_overlap(tmp_path: Path) -> None:
 
 
 def test_resolve_config_paths_resolves_huc_parameters(tmp_path: Path) -> None:
+    """Verify resolve config paths resolves HUC parameters.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     cfg_path = tmp_path / "config" / "model.yaml"
     cfg_path.parent.mkdir(parents=True)
     cfg_path.write_text("n_scenarios: 1\n", encoding="utf-8")
@@ -323,6 +486,13 @@ def test_resolve_config_paths_resolves_huc_parameters(tmp_path: Path) -> None:
 
 
 def test_huc12_input_tables_are_loaded_separately_from_spatial_layer(tmp_path: Path) -> None:
+    """Verify HUC12 input tables are loaded separately from spatial layer.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / "plet_inputs.gpkg"
     hucs = gpd.GeoDataFrame(
         {
@@ -356,6 +526,13 @@ def test_huc12_input_tables_are_loaded_separately_from_spatial_layer(tmp_path: P
 
 
 def test_huc12_fraction_units_are_validated_with_parameter_context(tmp_path: Path) -> None:
+    """Verify HUC12 fraction units are validated with parameter context.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / "plet_inputs.gpkg"
     hucs = gpd.GeoDataFrame(
         {"huc12": ["050902021001"], "name": ["Example"]},

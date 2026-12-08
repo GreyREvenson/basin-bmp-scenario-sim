@@ -18,6 +18,21 @@ from test_afo import _parcels, _state, _ctx, _package
 
 
 def _mass_package(tmp_path, *, weight=False):
+    """Write a synthetic AFO package with mass-based manure management.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    weight : bool, optional
+        Selection weight or weight-table option exercised by the test. Defaults to
+        ``False``.
+
+    Returns
+    -------
+    object
+        Constructed or selected ``path`` fixture value.
+    """
     path = _package(tmp_path / 'afo.gpkg')
     with sqlite3.connect(path) as con:
         pd.DataFrame([dict(afo_id='A1',
@@ -35,11 +50,29 @@ def _mass_package(tmp_path, *, weight=False):
 
 
 def _load(path, mode='plet_rusle', **kwargs):
+    """Load the synthetic AFO package with the requested manure method.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem location read or written by the helper.
+    mode : str, optional
+        Scientific or execution mode selected for this test case. Defaults to
+        ``'plet_rusle'``.
+    **kwargs : dict
+        Keyword options used to configure the synthetic input or patched call.
+
+    Returns
+    -------
+    object
+        Result of the fixture call to ``load_afo_inputs``.
+    """
     return load_afo_inputs(path, _parcels(), ['TN', 'TP'], method='mass_based', mode=mode,
                            pathways=['surface', 'subsurface'], surface_pathway='surface', **kwargs)
 
 
 def test_default_annual_export_is_independent_of_runoff():
+    """Verify default annual export is independent of runoff."""
     basic = dict(applied_n_kg=100, applied_p_kg=30,
                  tn_surface_export_fraction=0.2, tp_surface_export_fraction=0.04)
     assert manure_surface_export_kg(**basic) == pytest.approx({'TN': 20., 'TP': 1.2})
@@ -48,6 +81,7 @@ def test_default_annual_export_is_independent_of_runoff():
 
 
 def test_opt_in_runoff_adjustment_and_mass_cap():
+    """Verify opt in runoff adjustment and mass cap."""
     basic = dict(applied_n_kg=100, applied_p_kg=30,
                  tn_surface_export_fraction=0.2, tp_surface_export_fraction=0.04,
                  runoff_adjusted_export=True, reference_runoff_mm=200.)
@@ -64,6 +98,13 @@ def test_opt_in_runoff_adjustment_and_mass_cap():
 
 
 def test_production_factors_and_same_animal_count_for_feeding(tmp_path):
+    """Verify production factors and same animal count for feeding.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     factors=reference_excretion_factors()
     assert factors['beef']['tn_kg_1000kg_day']['mean'] > 0
     ctx=_ctx({"excretion_factors": factors})
@@ -77,6 +118,13 @@ def test_production_factors_and_same_animal_count_for_feeding(tmp_path):
 
 
 def test_plet_mass_allocation_conserves_and_preserves_subsurface(tmp_path):
+    """Verify PLET mass allocation conserves and preserves subsurface.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     inp=_load(_mass_package(tmp_path,weight=True))
     state=_state()
     ctx=_ctx(inp)
@@ -98,6 +146,13 @@ def test_plet_mass_allocation_conserves_and_preserves_subsurface(tmp_path):
 
 
 def test_statistical_mode_loads_direct_feedlot_and_manure(tmp_path):
+    """Verify statistical mode loads direct feedlot and manure.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     inp=_load(_mass_package(tmp_path),mode='statistical')
     ctx=_ctx(inp)
     ctx.parcel_ids=['1','2','3','4']
@@ -114,6 +169,13 @@ def test_statistical_mode_loads_direct_feedlot_and_manure(tmp_path):
 
 
 def test_invalid_missing_management_and_statistical_hydrology(tmp_path):
+    """Verify invalid missing management and statistical hydrology.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path=_mass_package(tmp_path)
     with sqlite3.connect(path) as con:
         con.execute('DELETE FROM afo_manure_management')
@@ -122,6 +184,13 @@ def test_invalid_missing_management_and_statistical_hydrology(tmp_path):
 
 
 def test_shared_selection_exact_nonnegative_and_reproducible(tmp_path):
+    """Verify shared selection exact nonnegative and reproducible.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path=_mass_package(tmp_path)
     inp=_load(path,mode='statistical')
     a_ctx=_ctx(inp,seed=10)
@@ -136,6 +205,13 @@ def test_shared_selection_exact_nonnegative_and_reproducible(tmp_path):
 
 
 def test_distributed_management_fraction_and_count(tmp_path):
+    """Verify distributed management fraction and count.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     package = _mass_package(tmp_path)
     with sqlite3.connect(package) as conn:
         conn.execute('ALTER TABLE afo_manure_management ADD COLUMN tn_surface_export_fraction_value REAL')
@@ -154,6 +230,15 @@ def test_distributed_management_fraction_and_count(tmp_path):
 
 @pytest.mark.parametrize("domain_default", [True, False])
 def test_statistical_huc_hydrology_inheritance(tmp_path, domain_default):
+    """Verify statistical HUC hydrology inheritance.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    domain_default : bool
+        Domain default selected by the parameterized test.
+    """
     package = _mass_package(tmp_path)
     with sqlite3.connect(package) as conn:
         conn.execute('DROP TABLE afo_hydrology')
@@ -185,6 +270,13 @@ def test_statistical_huc_hydrology_inheritance(tmp_path, domain_default):
 
 
 def test_statistical_missing_precipitation_is_rejected(tmp_path):
+    """Verify statistical missing precipitation is rejected.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     package = _mass_package(tmp_path)
     with sqlite3.connect(package) as conn:
         conn.execute('UPDATE afo_hydrology SET annual_precip_mm=NULL')
@@ -194,6 +286,17 @@ def test_statistical_missing_precipitation_is_rejected(tmp_path):
 
 @pytest.mark.parametrize('runoff,expected_factor', [(0.,0.),(100.,.5),(200.,1.),(400.,2.),(10000.,5.)])
 def test_statistical_runoff_option_scales_and_caps(tmp_path, runoff, expected_factor):
+    """Verify statistical runoff option scales and caps.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    runoff : float
+        Runoff selected by the parameterized test.
+    expected_factor : float
+        Expected factor selected by the parameterized test.
+    """
     path = _mass_package(tmp_path)
     with sqlite3.connect(path) as con:
         con.execute('UPDATE afo_hydrology SET annual_runoff_mm=?', (runoff,))
@@ -210,6 +313,13 @@ def test_statistical_runoff_option_scales_and_caps(tmp_path, runoff, expected_fa
 
 
 def test_default_statistical_requires_only_feedlot_hydrology(tmp_path):
+    """Verify default statistical requires only feedlot hydrology.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path=_mass_package(tmp_path)
     with sqlite3.connect(path) as con:
         con.execute('UPDATE afo_hydrology SET annual_runoff_mm=NULL')
@@ -231,11 +341,29 @@ def test_default_statistical_requires_only_feedlot_hydrology(tmp_path):
     ({'runoff_adjusted_export': 'true'},'must be boolean'),
 ])
 def test_runoff_config_validation(tmp_path, kwargs, error):
+    """Verify runoff config validation.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    kwargs : dict
+        Kwargs selected by the parameterized test.
+    error : str
+        Exception or fault specification exercised by this regression.
+    """
     with pytest.raises(ValueError,match=error):
         _load(_mass_package(tmp_path), **kwargs)
 
 
 def test_legacy_aple_coefficients_cannot_silently_pass(tmp_path):
+    """Verify legacy aple coefficients cannot silently pass.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = _mass_package(tmp_path)
     with sqlite3.connect(path) as con:
         con.execute('ALTER TABLE afo_manure_management ADD COLUMN wep_fraction REAL')
@@ -245,6 +373,13 @@ def test_legacy_aple_coefficients_cannot_silently_pass(tmp_path):
 
 
 def test_invalid_fraction_distribution_fails_early(tmp_path):
+    """Verify invalid fraction distribution fails early.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = _mass_package(tmp_path)
     with sqlite3.connect(path) as con:
         con.execute('UPDATE afo_manure_management SET tp_surface_export_fraction=2')
@@ -253,6 +388,13 @@ def test_invalid_fraction_distribution_fails_early(tmp_path):
 
 
 def test_no_manure_months_in_mass_based_allocation(tmp_path):
+    """Verify no manure months in mass based allocation.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     inp = _load(_mass_package(tmp_path), mode='statistical')
     ctx=_ctx(inp)
     ctx.parcel_ids=['1','2','3','4']

@@ -232,6 +232,9 @@ def load_scoped_input_tables(
     reader : Callable[..., pandas.DataFrame]
         Input-table reader accepting ``(package, table, required_columns,
         label, logger)``.
+    include_strategy : bool
+        Whether to load placement-selection and economic inputs in addition to
+        the scientific inputs.
     read_parcel_outlets : Callable[[], pandas.DataFrame], optional
         Supply the parcel-to-outlet edges used by this load. Rows with a
         default outlet request them on first use.

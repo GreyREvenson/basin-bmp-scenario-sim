@@ -6,7 +6,20 @@ from typing import Iterator, Mapping, Sequence
 
 
 def pid_sort_key(pid: object) -> tuple[int, int | str, str]:
-    """Sort integer-like parcel IDs numerically; others lexicographically."""
+    """Sort integer-like parcel IDs numerically; others lexicographically.
+
+    Parameters
+    ----------
+    pid : str or int
+        Physical parcel identifier to compare numerically when its complete
+        text is integer-like.
+
+    Returns
+    -------
+    tuple
+        Numeric-first sort category, parsed integer or original text, and
+        original text as a stable tie-breaker.
+    """
     text = str(pid)
     if text.lstrip("-").isdigit():
         return (0, int(text), text)
@@ -20,6 +33,21 @@ def immediate_upstream_indices(
 
     The index maps the full modeled parcel domain to contiguous positions.
     Terminal links and edges outside that domain contribute no upstream index.
+
+    Parameters
+    ----------
+    downstream : Mapping[str, str | None]
+        Immediate downstream parcel ID for each parcel, with ``None`` for a
+        terminal parcel.
+    pid_to_index : Mapping[str, int]
+        Map from canonical parcel ID to its position in the full hydrologic
+        domain.
+
+    Returns
+    -------
+    tuple of tuple of int
+        Immediate upstream full-domain indices for each modeled parcel,
+        preserving source iteration order within each adjacency group.
     """
     upstream: list[list[int]] = [[] for _ in pid_to_index]
     for source, target in downstream.items():
@@ -34,6 +62,11 @@ def validate_acyclic_upstream_map(upstream_by_pid: Mapping[str, Sequence[str]]) 
     Uses iterative depth-first traversal rather than recursion so very long
     upstream chains do not hit the Python recursion limit. The error identifies
     an actual cycle (rather than a downstream parcel that depends on one).
+
+    Parameters
+    ----------
+    upstream_by_pid : Mapping[str, Sequence[str]]
+        Immediate upstream parcel IDs for every modeled parcel.
     """
     # 0 = unseen; 1 = in the current traversal path; 2 = complete.
     state: dict[str, int] = {}
@@ -83,6 +116,28 @@ def iter_full_upstream_by_distance(
     yielded once, including when two drainage branches converge. The wetland
     host is never returned. This iterates the modeled hydrologic parcel
     universe, not the BMP-selection subset.
+
+    Parameters
+    ----------
+    parcel_idx : int
+        Zero-based host-parcel index in the complete hydrologic domain, rather
+        than its position in a filtered selection table.
+    immediate_upstream_indices : Sequence[Sequence[int]]
+        Immediate upstream parcel indices for each parcel in model order.
+    parcel_ids : Sequence[str]
+        Parcel identifiers in the order used by the corresponding arrays.
+
+    Yields
+    ------
+    int
+        Unique full-domain index of an upstream parcel, ordered by shortest
+        hop distance and then parcel ID; the host itself is excluded.
+
+    Raises
+    ------
+    ValueError
+        If domain lengths disagree or an adjacency index is outside the full
+        parcel universe.
     """
     if len(immediate_upstream_indices) != len(parcel_ids):
         raise ValueError("upstream parcel indices and hydrologic parcel IDs must have equal lengths")
@@ -104,7 +159,14 @@ def iter_full_upstream_by_distance(
 
 
 def validate_acyclic_downstream_map(downstream: dict[str, str | None]) -> None:
-    """Validate a functional source→downstream drainage graph iteratively."""
+    """Validate a functional source→downstream drainage graph iteratively.
+
+    Parameters
+    ----------
+    downstream : dict[str, str | None]
+        Immediate downstream parcel ID for each parcel, with ``None`` for a
+        terminal parcel.
+    """
     complete: set[str] = set()
     for source in downstream:
         if source in complete:

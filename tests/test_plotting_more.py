@@ -1,3 +1,5 @@
+"""Regression tests for plotting more."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -22,23 +24,68 @@ from basin_bmp_sim.analysis.reporting.annual_trajectory_figures import _build_li
 
 
 class DummyLogger:
+    """Test double implementing Dummy Logger."""
     def __init__(self) -> None:
+        """Initialize the test double and its stored inputs."""
         self.messages: list[tuple[str, str]] = []
 
     def log(self, *args, **kwargs):
+        """Accept a log message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         return None
 
     def verbose(self, message, *args, **kwargs):
+        """Accept a verbose-level message in the test logger.
+
+        Parameters
+        ----------
+        message : str
+            Diagnostic message or expected error text for the test case.
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         self.messages.append(("verbose", str(message)))
 
     def info(self, message, *args, **kwargs):
+        """Accept a info-level message in the test logger.
+
+        Parameters
+        ----------
+        message : str
+            Diagnostic message or expected error text for the test case.
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         self.messages.append(("info", str(message)))
 
     def warning(self, message, *args, **kwargs):
+        """Accept a warning-level message in the test logger.
+
+        Parameters
+        ----------
+        message : str
+            Diagnostic message or expected error text for the test case.
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         self.messages.append(("warning", str(message)))
 
 
 def test_build_line_segments_starts_each_scenario_at_origin() -> None:
+    """Verify build line segments starts each scenario at origin."""
     by_scenario = {
         1: [(10.0, 1.0), (12.0, 2.0)],
         2: [(5.0, 0.5)],
@@ -57,6 +104,7 @@ def test_build_line_segments_starts_each_scenario_at_origin() -> None:
 
 
 def test_build_line_segments_returns_empty_list_for_empty_scenarios() -> None:
+    """Verify build line segments returns empty list for empty scenarios."""
     lines = _build_line_segments(
         {},
         pollutant="TN",
@@ -69,6 +117,13 @@ def test_build_line_segments_returns_empty_list_for_empty_scenarios() -> None:
 
 
 def test_make_summary_plots_warns_once_for_missing_target_denominator(tmp_path) -> None:
+    """Verify make summary plots warns once for missing target denominator.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     logger = DummyLogger()
     cfg = {
         CFG_BMP_COST: "bmp_cost.csv",
@@ -93,6 +148,13 @@ def test_make_summary_plots_warns_once_for_missing_target_denominator(tmp_path) 
 
 
 def test_make_summary_plots_warns_once_for_missing_mean_denominator(tmp_path) -> None:
+    """Verify make summary plots warns once for missing mean denominator.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     logger = DummyLogger()
     cfg = {
         CFG_BMP_COST: "bmp_cost.csv",
@@ -117,6 +179,13 @@ def test_make_summary_plots_warns_once_for_missing_mean_denominator(tmp_path) ->
 
 
 def test_make_summary_plots_skips_empty_axis_combination_without_warning_when_no_records(tmp_path) -> None:
+    """Verify make summary plots skips empty axis combination without warning when no records.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     logger = DummyLogger()
     cfg = {CFG_BMP_COST: "bmp_cost.csv"}
     data = {

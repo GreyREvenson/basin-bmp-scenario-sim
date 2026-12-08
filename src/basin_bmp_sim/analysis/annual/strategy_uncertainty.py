@@ -38,6 +38,19 @@ class UncertaintyConfig:
 
     @classmethod
     def read(cls, filename: str | Path) -> "UncertaintyConfig":
+        """Read and validate the strategy uncertainty configuration.
+
+        Parameters
+        ----------
+        filename : str | Path
+            Bootstrap and sampling-design configuration JSON to read.
+
+        Returns
+        -------
+        UncertaintyConfig
+            Validated configuration with normalized scientific and execution
+            settings.
+        """
         try:
             data = json.loads(Path(filename).expanduser().resolve(strict=True).read_text(encoding="utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -72,7 +85,17 @@ class UncertaintyConfig:
 
 
 def _validate_sampling_design(records: list[dict[str, Any]], config: UncertaintyConfig) -> None:
-    """Metadata checks supplement, but never replace, analyst design validation."""
+    """Metadata checks supplement, but never replace, analyst design validation.
+
+    Parameters
+    ----------
+    records : list[dict[str, Any]]
+        Verified annual realization or strategy records with aligned
+        response arrays.
+    config : UncertaintyConfig
+        Declared independent or paired design and any required pairing
+        identifier.
+    """
     if any(len(record["worker_seeds"]) < 2 for record in records):
         raise ValueError("Bootstrap inference requires at least two realizations per strategy")
     first = records[0]
@@ -99,6 +122,24 @@ def _single_realization_win_probability(a: np.ndarray, b: np.ndarray, *,
 
     Independent comparisons use all cross-product pairs without materializing
     an N x M matrix. Pairing uses the same realization index in both arrays.
+
+    Parameters
+    ----------
+    a : np.ndarray
+        Responses from the first ensemble or variable in the comparison.
+    b : np.ndarray
+        Responses from the second ensemble or variable in the comparison.
+    paired : bool
+        Whether rows are scientifically matched across ensembles and must be
+        resampled together.
+    larger_is_better : bool
+        Whether a larger response favors the second ensemble.
+
+    Returns
+    -------
+    float
+        P(B wins) + 0.5 P(tie) for matched or independent random
+        realizations.
     """
     if not larger_is_better:
         a, b = -a, -b
@@ -112,7 +153,30 @@ def _single_realization_win_probability(a: np.ndarray, b: np.ndarray, *,
 
 def _metric(samples: np.ndarray, indices: int, bootstrap_differences: np.ndarray,
             confidence_level: float, *, beneficial_direction: int) -> dict[str, Any]:
-    """Difference is always B minus A; direction is +1 for benefit, -1 for cost."""
+    """Difference is always B minus A; direction is +1 for benefit, -1 for cost.
+
+    Parameters
+    ----------
+    samples : np.ndarray
+        Observed mean differences, ordered like the analysis response
+        columns.
+    indices : int
+        Column index of the response being summarized.
+    bootstrap_differences : np.ndarray
+        Bootstrap B-minus-A mean differences, with resamples along axis
+        zero.
+    confidence_level : float
+        Central confidence level used to select bootstrap percentile bounds.
+    beneficial_direction : int
+        Sign multiplier for favorable differences: +1 for benefits and -1
+        for cost.
+
+    Returns
+    -------
+    dict
+        Observed B-minus-A difference, central percentile interval and
+        favorable bootstrap fraction with half weight for ties.
+    """
     difference = float(samples[indices])
     alpha = (1.0 - confidence_level) / 2
     lower, upper = np.quantile(bootstrap_differences[:, indices], [alpha, 1 - alpha])
@@ -126,7 +190,23 @@ def _metric(samples: np.ndarray, indices: int, bootstrap_differences: np.ndarray
 
 
 def _matrix(record: dict[str, Any], target_config: DecisionSupportConfig) -> np.ndarray:
-    """[cost USD, target1 kg, target1 hit, ..., joint hit, budget hit]."""
+    """[cost USD, target1 kg, target1 hit, ..., joint hit, budget hit].
+
+    Parameters
+    ----------
+    record : dict[str, Any]
+        One strategy record containing aligned costs, responses and
+        realization metadata.
+    target_config : DecisionSupportConfig
+        Validated annual pollutant/outlet removal targets and optional
+        budget in USD.
+
+    Returns
+    -------
+    numpy.ndarray
+        Realization rows with cost, target masses, target-hit indicators,
+        joint hits and optional budget indicators as columns.
+    """
     n = len(record["costs"])
     arrays = [record["costs"]]
     joint = np.ones(n, dtype=bool)
@@ -144,7 +224,28 @@ def _matrix(record: dict[str, Any], target_config: DecisionSupportConfig) -> np.
 
 def _bootstrap_differences(a: np.ndarray, b: np.ndarray, *, rng: np.random.Generator,
                            n_bootstrap: int, paired: bool) -> np.ndarray:
-    """Bound peak memory by resampling in batches, preserving RNG determinism."""
+    """Bound peak memory by resampling in batches, preserving RNG determinism.
+
+    Parameters
+    ----------
+    a : np.ndarray
+        Responses from the first ensemble or variable in the comparison.
+    b : np.ndarray
+        Responses from the second ensemble or variable in the comparison.
+    rng : np.random.Generator
+        Random stream supplied by the caller; draws advance this generator.
+    n_bootstrap : int
+        Number of bootstrap resamples.
+    paired : bool
+        Whether rows are scientifically matched across ensembles and must be
+        resampled together.
+
+    Returns
+    -------
+    numpy.ndarray, shape (n_bootstrap, K)
+        B-minus-A mean differences for the K response columns in each
+        resample.
+    """
     result = np.empty((n_bootstrap, a.shape[1]), dtype=np.float64)
     for start in range(0, n_bootstrap, 64):
         count = min(64, n_bootstrap - start)
@@ -159,7 +260,26 @@ def analyze_strategy_uncertainty(
     target_config: DecisionSupportConfig,
     uncertainty_config: UncertaintyConfig,
 ) -> dict[str, Any]:
-    """Perform pairwise Monte Carlo precision analysis, never scientific ranking."""
+    """Perform pairwise Monte Carlo precision analysis, never scientific ranking.
+
+    Parameters
+    ----------
+    comparison_config : StrategyComparisonConfig
+        Validated named strategy sources, primary target and scientific-
+        comparability declarations.
+    target_config : DecisionSupportConfig
+        Validated annual pollutant/outlet removal targets and optional
+        budget in USD.
+    uncertainty_config : UncertaintyConfig
+        Bootstrap design and precision settings, or their JSON path for
+        file-based entry points.
+
+    Returns
+    -------
+    dict
+        Pairwise B-minus-A effects, bootstrap intervals and single-
+        realization win probabilities under the declared sampling design.
+    """
     if (comparison_config.comparison_mode != "comparable" or
             not comparison_config.scientific_comparability_confirmed or
             comparison_config.scientific_model_id is None):
@@ -263,7 +383,29 @@ def write_strategy_uncertainty(
     *,
     chart_path: str | Path | None = None,
 ) -> Path:
-    """Publish a separate report; never overwrite sources or config files."""
+    """Publish a separate report; never overwrite sources or config files.
+
+    Parameters
+    ----------
+    comparison_config_file : str | Path
+        JSON path for the named strategy sources and scientific-
+        comparability declarations.
+    target_config_file : str | Path
+        JSON path for annual pollutant/outlet removal targets and optional
+        budget.
+    uncertainty_config_file : str | Path
+        Bootstrap design and precision settings, or their JSON path for
+        file-based entry points.
+    destination : str | Path
+        Destination path at which the completed artifact is published.
+    chart_path : str | Path | None
+        Optional destination for the summary SVG.
+
+    Returns
+    -------
+    pathlib.Path
+        Published bootstrap comparison report path.
+    """
     configs = [Path(p).expanduser().resolve(strict=True) for p in (
         comparison_config_file, target_config_file, uncertainty_config_file)]
     dest = Path(destination).expanduser().resolve()
@@ -285,6 +427,7 @@ def write_strategy_uncertainty(
 
 
 def main() -> None:
+    """Run annual strategy bootstrap comparisons from the command line."""
     import argparse
     parser = argparse.ArgumentParser(description="Phase 16: bootstrap uncertainty for comparable BMP strategies")
     parser.add_argument("comparison_config", type=Path)

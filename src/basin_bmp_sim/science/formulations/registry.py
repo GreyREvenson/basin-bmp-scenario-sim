@@ -36,7 +36,20 @@ FORMULATIONS: dict[str, Formulation] = {
 
 
 def select_formulation(cfg: Mapping[str, Any]) -> Formulation:
-    """Choose the registered definition compatible with the configuration."""
+    """Choose the registered definition compatible with the configuration.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native scientific configuration with optional formulation identifier
+        and a ``load_generation.mode`` declaration.
+
+    Returns
+    -------
+    Formulation
+        Registered formulation definition consistent with the configured
+        baseline mode and any explicit formulation identifier.
+    """
     simulation = cfg.get("simulation") or {}
     if not isinstance(simulation, dict):
         raise ValueError("simulation must be a mapping")
@@ -77,7 +90,20 @@ def select_formulation(cfg: Mapping[str, Any]) -> Formulation:
 
 
 def validate_formulation_selection(cfg: Mapping[str, Any]) -> Formulation:
-    """Check configuration and verify every selected implementation before a run."""
+    """Check configuration and verify every selected implementation before a run.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native scientific configuration whose formulation and registered
+        process/response implementations must agree.
+
+    Returns
+    -------
+    Formulation
+        Selected formulation after all declared process and BMP response
+        methods have been resolved successfully.
+    """
     form = select_formulation(cfg)
     from basin_bmp_sim.science.formulations.builder import validate_registered_formulation
     validate_registered_formulation(form)

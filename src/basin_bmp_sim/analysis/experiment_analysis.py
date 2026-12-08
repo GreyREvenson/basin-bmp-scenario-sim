@@ -9,7 +9,22 @@ from basin_bmp_sim.common.validation import finite
 
 
 def summarize_targets(results, targets):
-    """Empirical attainment fractions; no independence-based confidence intervals."""
+    """Empirical attainment fractions; no independence-based confidence intervals.
+
+    Parameters
+    ----------
+    results : sequence of dict
+        Verified scientific evaluation records with inventory identities and
+        declared metric values.
+    targets : sequence of dict
+        Validated named environmental thresholds with metric, location,
+        quantity and inclusive comparison operator.
+
+    Returns
+    -------
+    dict
+        Named empirical target counts and fractions.
+    """
     if not results:
         raise ValueError("Cannot summarize targets for an empty ensemble")
     summary = {}
@@ -26,6 +41,18 @@ def crossed_variance(values):
     These are descriptive sums of squares, not unbiased population variance
     components or causal/Sobol indices. In particular, noisy cell means may
     contain within-cell sampling error.
+
+    Parameters
+    ----------
+    values : array_like, shape (O, I, R)
+        Finite balanced parameter-set by inventory by replicate response
+        grid.
+
+    Returns
+    -------
+    dict
+        Population variance, its four descriptive finite-grid components and
+        component fractions.
     """
     a = np.asarray(values, dtype=float)
     if a.ndim != 3 or not a.size or not np.isfinite(a).all():
@@ -51,7 +78,34 @@ def crossed_variance(values):
 
 
 def summarize_experiment(results, metrics, inventory_ids, parameter_sets, replicates, targets):
-    """Summarize a complete balanced grid and count physical costs only once."""
+    """Summarize a complete balanced grid and count physical costs only once.
+
+    Parameters
+    ----------
+    results : sequence of dict
+        Verified scientific evaluation records with inventory identities and
+        declared metric values.
+    metrics : sequence of MetricSpec
+        Declared scalar metrics, including units, spatial locations and
+        paired-baseline support.
+    inventory_ids : sequence of int
+        Selected distinct physical-inventory IDs in the order used for the
+        balanced grid.
+    parameter_sets : int
+        Number of outer scientific parameter sets, indexed from one.
+    replicates : int
+        Number of repeated scientific evaluations per inventory and
+        parameter set.
+    targets : sequence of dict
+        Validated named environmental thresholds with metric, location,
+        quantity and inclusive comparison operator.
+
+    Returns
+    -------
+    dict
+        Pooled, conditional and finite-grid summaries of the complete
+        crossed experiment.
+    """
     rows = {}
     physical = {}
     for row in results:
@@ -94,11 +148,46 @@ def compare_matched_evaluations(left, right, left_metrics, right_metrics):
     Callers supply verified evaluation records and their respective metric
     declarations. Matching seed IDs is a reproducibility check, not evidence
     that distinct scientific models draw the same environmental conditions.
+
+    Parameters
+    ----------
+    left : sequence of dict
+        Verified scientific evaluation records with inventory identities and
+        declared metric values.
+    right : sequence of dict
+        Verified scientific evaluation records with inventory identities and
+        declared metric values.
+    left_metrics : sequence of MetricSpec
+        Declared scalar metrics, including units, spatial locations and
+        paired-baseline support.
+    right_metrics : sequence of MetricSpec
+        Declared scalar metrics, including units, spatial locations and
+        paired-baseline support.
+
+    Returns
+    -------
+    dict
+        Right-minus-left descriptive contrasts for identically indexed
+        inventories and seeds.
     """
     if not left or not right or not left_metrics or set(left_metrics) != set(right_metrics):
         raise ValueError("Comparison requires nonempty results and matching metric declarations")
 
     def index(results):
+        """Index matched evaluations by parameter-set, inventory and replicate IDs.
+
+        Parameters
+        ----------
+        results : sequence of dict
+            Verified scientific evaluation records with inventory identities and
+            declared metric values.
+
+        Returns
+        -------
+        dict
+            Evaluation records indexed by parameter-set, inventory and replicate
+            IDs.
+        """
         indexed = {}
         for row in results:
             key = (row.get("parameter_set_id"), row["realization_id"], row.get("replicate_id"))

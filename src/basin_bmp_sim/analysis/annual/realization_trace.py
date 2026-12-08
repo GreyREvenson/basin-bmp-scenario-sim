@@ -23,6 +23,26 @@ LEDGER_SCHEMA_VERSION = 1
 
 def _finite(value: Any, label: str, *, minimum: float | None = None,
             maximum: float | None = None) -> float:
+    """Validate a finite trace value and optional inclusive bounds.
+
+    Parameters
+    ----------
+    value : object
+        Candidate numeric trace field to validate against finite-value and
+        range requirements.
+    label : str
+        Human-readable context included in validation errors or figure
+        labels.
+    minimum : float | None
+        Optional inclusive physical bound; None leaves this side unbounded.
+    maximum : float | None
+        Optional inclusive physical bound; None leaves this side unbounded.
+
+    Returns
+    -------
+    float
+        Finite numeric trace value satisfying the supplied inclusive bounds.
+    """
     if type(value) not in (int, float):
         raise ValueError(f"{label} must be a finite number")
     number = float(value)
@@ -40,6 +60,23 @@ def extract_realization_trace(ensemble: Mapping[str, Any], *, source_sha256: str
     The source must contain complete embedded replay definitions; no guessed
     samples or RNG calls are permitted. The scientifically independent units
     here are annual *scenarios*, not their potentially dependent BMPs/parcels.
+
+    Parameters
+    ----------
+    ensemble : Mapping[str, Any]
+        Validated historical annual result ensemble with aligned realization
+        IDs, metrics and provenance.
+    source_sha256 : str
+        SHA-256 digest of the corresponding verified source artifact.
+    confirm_external_independence : bool
+        Analyst assertion that external trace features are independent
+        sampled inputs rather than response-derived diagnostics.
+
+    Returns
+    -------
+    tuple of dict and dict
+        Scenario-level sampled-input feature matrix and placement-level
+        ledger, each retaining source provenance.
     """
     if not isinstance(ensemble, dict):
         raise ValueError("Input ensemble must be a JSON object")
@@ -61,6 +98,15 @@ def extract_realization_trace(ensemble: Mapping[str, Any], *, source_sha256: str
 
     features: list[dict[str, str]] = []
     def add(name: str, units: str) -> None:
+        """Register a unique trace feature and its scientific unit.
+
+        Parameters
+        ----------
+        name : str
+            Unique feature name registered in the sampled-input trace schema.
+        units : str
+            Scientific unit label recorded with the exported trace feature.
+        """
         features.append({"name": name, "units": units, "role": "realized_diagnostic"})
 
     add("realized_bmp_count", "count")
@@ -180,6 +226,24 @@ def write_realization_trace(ensemble_file: str | Path, trace_file: str | Path, *
 
     Validation precedes any writes. The trace and optional ledger each have
     an atomic replacement, but publication of both is not a transaction.
+
+    Parameters
+    ----------
+    ensemble_file : str | Path
+        Path to a completed historical annual ensemble JSON file.
+    trace_file : str | Path
+        Path to the sampled-input trace JSON.
+    ledger_file : str | Path | None
+        Optional JSON destination for the placement-level trace ledger.
+    confirm_external_independence : bool
+        Analyst assertion that external trace features are independent
+        sampled inputs rather than response-derived diagnostics.
+
+    Returns
+    -------
+    Path
+        Published sampled-input trace JSON path; any requested ledger is
+        written separately.
     """
     source = Path(ensemble_file).expanduser().resolve(strict=True)
     trace_dest = Path(trace_file).expanduser().resolve()
@@ -204,6 +268,7 @@ def write_realization_trace(ensemble_file: str | Path, trace_file: str | Path, *
 
 
 def main() -> None:
+    """Export recorded annual BMP traces from the command line."""
     parser = argparse.ArgumentParser(description="Export recorded BMP realization traces from saved annual ensembles")
     parser.add_argument("ensemble", type=Path)
     parser.add_argument("trace", type=Path)

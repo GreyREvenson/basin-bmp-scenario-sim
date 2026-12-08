@@ -13,20 +13,53 @@ from test_streaming_ensemble import _write
 
 
 def _windows_permission_error(code: int = 5) -> PermissionError:
+    """Create a permission error with the Windows status under test.
+
+    Parameters
+    ----------
+    code : int, optional
+        Code supplied by the fixture or patched caller. Defaults to ``5``.
+
+    Returns
+    -------
+    PermissionError
+        Constructed or selected ``error`` fixture value.
+    """
     error = PermissionError(13, "Access is denied")
     error.winerror = code
     return error
 
 
 def _publish(destination: Path) -> None:
+    """Publish a known JSON payload through the atomic writer.
+
+    Parameters
+    ----------
+    destination : pathlib.Path
+        Path used for the destination fixture or test output.
+    """
     write_json_atomic(destination, {"status": "complete", "items": [{"id": 10, "seed": 42}]})
 
 
 def _assert_no_temporary_files(tmp_path: Path) -> None:
+    """Assert that atomic publication left no staging files behind.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     assert list(tmp_path.glob(".*.tmp")) == []
 
 
 def test_failed_completion_preserves_reservation_and_can_retry(tmp_path):
+    """Verify failed completion preserves reservation and can retry.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     manifest = tmp_path / "run_manifest.json"
     write_json(manifest, {"status": "incomplete"})
     original = manifest.read_bytes()
@@ -43,6 +76,13 @@ def test_failed_completion_preserves_reservation_and_can_retry(tmp_path):
 
 
 def test_manifest_completion_respects_existing_staging_file(tmp_path):
+    """Verify manifest completion respects existing staging file.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     manifest = tmp_path / "run_manifest.json"
     write_json(manifest, {"status": "incomplete"})
     original = manifest.read_bytes()
@@ -55,6 +95,15 @@ def test_manifest_completion_respects_existing_staging_file(tmp_path):
 
 
 def test_identical_completed_resume_does_not_replace_existing_result(tmp_path, monkeypatch):
+    """Verify identical completed resume does not replace existing result.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     source, evaluation, _ = _write(tmp_path)
     output = tmp_path / "stream"
     stream_inventory.stream_ensemble(source, evaluation, output)
@@ -62,6 +111,15 @@ def test_identical_completed_resume_does_not_replace_existing_result(tmp_path, m
               for p in output.iterdir() if p.is_file()}
 
     def fail_if_replaced(self, target):
+        """Inject the failure required by the surrounding regression case.
+
+        Parameters
+        ----------
+        self : pathlib.Path
+            Source path receiving the patched replacement operation.
+        target : object
+            Destination or target specification selected for the test.
+        """
         pytest.fail("An unchanged completed run should not be replaced")
 
     monkeypatch.setattr(Path, "replace", fail_if_replaced)
@@ -74,6 +132,17 @@ def test_identical_completed_resume_does_not_replace_existing_result(tmp_path, m
 
 @pytest.mark.parametrize("winerror", [5, 32])
 def test_retry_transient_windows_replacement_failure(tmp_path, monkeypatch, winerror):
+    """Verify retry transient windows replacement failure.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    winerror : int
+        Winerror selected by the parameterized test.
+    """
     destination = tmp_path / "ensemble.json"
     destination.write_bytes(b"previous result")
     original_replace = Path.replace
@@ -81,6 +150,20 @@ def test_retry_transient_windows_replacement_failure(tmp_path, monkeypatch, wine
     delays = []
 
     def flaky_replace(self, target):
+        """Fail initial file replacements before allowing publication to succeed.
+
+        Parameters
+        ----------
+        self : pathlib.Path
+            Source path receiving the patched replacement operation.
+        target : object
+            Destination or target specification selected for the test.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``original_replace``.
+        """
         calls.append((self, target))
         if len(calls) <= 2:
             raise _windows_permission_error(winerror)
@@ -96,12 +179,30 @@ def test_retry_transient_windows_replacement_failure(tmp_path, monkeypatch, wine
 
 
 def test_persistent_windows_denial_preserves_existing_result(tmp_path, monkeypatch):
+    """Verify persistent windows denial preserves existing result.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     destination = tmp_path / "ensemble.json"
     destination.write_bytes(b"previous result")
     calls = []
     delays = []
 
     def always_denied(self, target):
+        """Inject the failure required by the surrounding regression case.
+
+        Parameters
+        ----------
+        self : pathlib.Path
+            Source path receiving the patched replacement operation.
+        target : object
+            Destination or target specification selected for the test.
+        """
         calls.append(target)
         raise _windows_permission_error()
 
@@ -116,11 +217,29 @@ def test_persistent_windows_denial_preserves_existing_result(tmp_path, monkeypat
 
 
 def test_non_windows_permission_denial_is_not_retried(tmp_path, monkeypatch):
+    """Verify non windows permission denial is not retried.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     destination = tmp_path / "ensemble.json"
     destination.write_bytes(b"previous result")
     calls = []
 
     def denied(self, target):
+        """Inject the failure required by the surrounding regression case.
+
+        Parameters
+        ----------
+        self : pathlib.Path
+            Source path receiving the patched replacement operation.
+        target : object
+            Destination or target specification selected for the test.
+        """
         calls.append(target)
         raise PermissionError("ordinary permission denial")
 
@@ -134,12 +253,35 @@ def test_non_windows_permission_denial_is_not_retried(tmp_path, monkeypatch):
 
 
 def test_metadata_publication_retries_windows_denial(tmp_path, monkeypatch):
+    """Verify metadata publication retries windows denial.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     destination = tmp_path / "run.json"
     original_replace = Path.replace
     calls = []
     monkeypatch.setattr(paths, "sleep", lambda _: None)
 
     def flaky_replace(self, target):
+        """Fail initial file replacements before allowing publication to succeed.
+
+        Parameters
+        ----------
+        self : pathlib.Path
+            Source path receiving the patched replacement operation.
+        target : object
+            Destination or target specification selected for the test.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``original_replace``.
+        """
         calls.append(target)
         if len(calls) == 1:
             raise _windows_permission_error(32)
@@ -153,6 +295,13 @@ def test_metadata_publication_retries_windows_denial(tmp_path, monkeypatch):
 
 
 def test_atomic_writer_replaces_modified_file_with_complete_record(tmp_path):
+    """Verify atomic writer replaces modified file with complete record.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     destination = tmp_path / "ensemble.json"
     _publish(destination)
     original = destination.read_bytes()
@@ -163,6 +312,13 @@ def test_atomic_writer_replaces_modified_file_with_complete_record(tmp_path):
 
 
 def test_stream_publication_never_overwrites_different_existing_output(tmp_path):
+    """Verify stream publication never overwrites different existing output.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     destination = tmp_path / "summary.json"
     publish_json(destination, {"status": "complete"})
     expected = destination.read_bytes()
@@ -173,10 +329,28 @@ def test_stream_publication_never_overwrites_different_existing_output(tmp_path)
 
 
 def test_immutable_publication_removes_failed_staging_file_and_can_retry(tmp_path, monkeypatch):
+    """Verify immutable publication removes failed staging file and can retry.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     destination = tmp_path / "summary.json"
     payload = {"z": "é", "a": 1}
 
     def deny_replace(self, target):
+        """Inject the failure required by the surrounding regression case.
+
+        Parameters
+        ----------
+        self : pathlib.Path
+            Source path receiving the patched replacement operation.
+        target : object
+            Destination or target specification selected for the test.
+        """
         raise _windows_permission_error(32)
 
     with monkeypatch.context() as patch:

@@ -16,6 +16,7 @@ MODEL_CONFIGS = sorted(EXAMPLES.glob("*/*/formulation.yaml"))
 
 
 def test_documentation_local_links_exist():
+    """Verify documentation local links exist."""
     paths = [ROOT / "readme.md", ROOT / "contributing.md",
              *DOCS.rglob("*.md"), *(ROOT / "examples").rglob("*.md")]
     missing = []
@@ -30,6 +31,7 @@ def test_documentation_local_links_exist():
 
 
 def test_independent_documentation_has_no_history():
+    """Verify independent documentation has no history."""
     assert not (DOCS / "history").exists()
     assert not (DOCS / "documentation_revision_plan.md").exists()
     assert not list(DOCS.rglob("phase[0-9]*.md"))
@@ -40,6 +42,13 @@ def test_independent_documentation_has_no_history():
 
 
 def test_independent_tutorial(tmp_path):
+    """Verify independent tutorial.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     import json
     from basin_bmp_sim.execution.generate_inventory import generate_inventories
     from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
@@ -77,6 +86,13 @@ def test_independent_tutorial(tmp_path):
 
 @pytest.mark.parametrize("path", MODEL_CONFIGS, ids=lambda p: str(p.relative_to(EXAMPLES)))
 def test_example_configuration_is_documented_and_valid(path):
+    """Verify example configuration is documented and valid.
+
+    Parameters
+    ----------
+    path : object
+        Filesystem location read or written by the helper.
+    """
     from basin_bmp_sim.common.io import read_config
     from basin_bmp_sim.config.annual.settings import normalize_config, resolve_config_paths, validate_config
 
@@ -95,7 +111,13 @@ def test_example_configuration_is_documented_and_valid(path):
 
 
 def test_east_fork_standalone_geopackage(tmp_path):
-    """Real-data GIS smoke test, intentionally outside the ordinary suite."""
+    """Real-data GIS smoke test, intentionally outside the ordinary suite.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     import json
     import yaml
     pytest.importorskip('fiona')
@@ -116,6 +138,13 @@ def test_east_fork_standalone_geopackage(tmp_path):
 
 
 def test_independent_study_commands(tmp_path):
+    """Verify independent study commands.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     import json
     import shlex
     import shutil
@@ -152,6 +181,13 @@ def test_independent_study_commands(tmp_path):
 
 
 def test_canonical_east_fork_studies(tmp_path):
+    """Verify canonical east fork studies.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     from basin_bmp_sim.config.study import prepare_study
     from basin_bmp_sim.config.annual.settings import normalize_config, resolve_config_paths
     from basin_bmp_sim.common.io import read_config
@@ -177,7 +213,15 @@ def test_canonical_east_fork_studies(tmp_path):
 
 @pytest.mark.parametrize("path", MODEL_CONFIGS, ids=lambda p: str(p.relative_to(EXAMPLES)))
 def test_east_fork_parameterization_is_portable(path, tmp_path):
-    """A copied parameterization contains all inputs needed by its primary study."""
+    """A copied parameterization contains all inputs needed by its primary study.
+
+    Parameters
+    ----------
+    path : object
+        Filesystem location read or written by the helper.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     import shutil
     from basin_bmp_sim.common.io import read_config
     from basin_bmp_sim.config.annual.settings import normalize_config, resolve_config_paths, validate_config

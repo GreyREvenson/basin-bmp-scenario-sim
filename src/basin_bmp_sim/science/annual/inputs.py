@@ -27,6 +27,22 @@ from basin_bmp_sim.science.formulations.registry import validate_formulation_sel
 
 
 def _outlet_values(table, column):
+    """Index outlet observations or targets by outlet and pollutant.
+
+    Parameters
+    ----------
+    table : pandas.DataFrame or None
+        Outlet rows containing ``oid``, ``pollutant``, and the requested
+        observed-mean or target column; ``None`` gives an empty lookup.
+    column : str
+        Numeric statistic column, such as ``mean`` or ``target``, whose annual
+        mass values are indexed.
+
+    Returns
+    -------
+    dict
+        Observed or target values indexed by ``(outlet ID, pollutant)``.
+    """
     if table is None:
         return {}
     return {
@@ -36,6 +52,19 @@ def _outlet_values(table, column):
 
 
 def _delivery_coefficients(table):
+    """Prepare delivery-factor mappings for each parcel and outlet pair.
+
+    Parameters
+    ----------
+    table : pandas.DataFrame or None
+        Validated ``pid``/``oid`` rows with sediment and nutrient field-to-
+        stream and stream-to-outlet fractions; ``None`` gives an empty lookup.
+
+    Returns
+    -------
+    dict
+        Delivery coefficient mappings indexed by ``(parcel ID, outlet ID)``.
+    """
     if table is None:
         return {}
     columns = ("sdr_f_to_s", "sdr_s_to_o", "ndr_f_to_s", "ndr_s_to_o")
@@ -46,11 +75,45 @@ def _delivery_coefficients(table):
 
 
 def _statistics(row, identifiers):
+    """Extract non-null distribution statistics while excluding identifier fields.
+
+    Parameters
+    ----------
+    row : mapping or pandas.Series
+        One prepared scientific row containing canonical statistics and
+        identifier fields.
+    identifiers : sequence of str
+        Identifier columns excluded from a row's numeric distribution
+        specification.
+
+    Returns
+    -------
+    dict
+        Distribution fields from the row, with null and identifier entries
+        removed.
+    """
     return {key: value for key, value in row.items()
             if key not in identifiers and not pd.isna(value)}
 
 
 def _efficiency_statistics(table, bmp_cps, pollutant_to_index):
+    """Arrange pathway efficiency distributions in practice and pollutant order.
+
+    Parameters
+    ----------
+    table : pandas.DataFrame
+        Efficiency distributions keyed by ``cps``, ``pollutant``, and
+        ``pathway``; efficiencies are signed fractions.
+    bmp_cps : sequence of int
+        Available practice codes in their configured order.
+    pollutant_to_index : mapping of str to int
+        Map from canonical pollutant names to load-array column indices.
+
+    Returns
+    -------
+    dict
+        Practice-keyed tuples of pollutant/pathway distribution mappings.
+    """
     result = {code: [None] * len(pollutant_to_index) for code in bmp_cps}
     for _, row in table.iterrows():
         values = result[int(row["cps"])]
@@ -63,6 +126,30 @@ def _efficiency_statistics(table, bmp_cps, pollutant_to_index):
 
 
 def _load_rate_statistics(table, pid_to_index, pollutant_to_index, aggregate, mode):
+    """Arrange parcel load distributions in the prepared model array order.
+
+    Parameters
+    ----------
+    table : pandas.DataFrame or None
+        Effective parcel/pollutant load distributions in kg/ha/yr, optionally
+        keyed by pathway. ``None`` is permitted only for the PLET/RUSLE mode.
+    pid_to_index : mapping of str to int
+        Map from canonical parcel ID to its position in the full hydrologic
+        domain.
+    pollutant_to_index : mapping of str to int
+        Map from canonical pollutant names to load-array column indices.
+    aggregate : bool
+        Whether one aggregate load is supplied instead of explicit pathway
+        loads.
+    mode : str
+        Load-generation mode, normally ``statistical`` or ``plet_rusle``.
+
+    Returns
+    -------
+    tuple
+        Parcel-ordered tuples of pollutant distributions, including pathway
+        mappings when explicit.
+    """
     result = [[None] * len(pollutant_to_index) for _ in pid_to_index]
     if table is None:
         if mode != LOAD_MODE_PLET_RUSLE:
@@ -120,7 +207,14 @@ class PreparedAnnualInputs:
 
     @cached_property
     def landscape_sha256(self) -> str:
-        """Hash this snapshot's immutable parcel dimensions and links on first use."""
+        """Hash this snapshot's immutable parcel dimensions and links on first use.
+
+        Returns
+        -------
+        str
+            Cached SHA-256 hex digest of the prepared parcel IDs, dimensions, and
+            drainage links, independent of their original geometry serialization.
+        """
         return fingerprint_upstream(
             self.parcel_ids, self.parcel_area_ha, self.parcel_perim_m, self.parcel_up_idxs
         )
@@ -128,7 +222,26 @@ class PreparedAnnualInputs:
     @classmethod
     def from_loaded(cls, cfg: Mapping[str, Any], data: Mapping[str, Any],
                     logger: logging.Logger) -> PreparedAnnualInputs:
-        """Prepare validated annual data for native runs or fixed-inventory evaluation."""
+        """Prepare validated annual data for native runs or fixed-inventory evaluation.
+
+        Parameters
+        ----------
+        cfg : mapping
+            Native annual model configuration with resolved input paths and the
+            scientific settings required by this loader or evaluator.
+        data : Mapping[str, Any]
+            Validated annual input bundle returned by the input loader.
+        logger : logging.Logger
+            Logger receiving validation, preparation, or realization diagnostics;
+            framework loggers also support the verbose level.
+
+        Returns
+        -------
+        PreparedAnnualInputs
+            Scientific snapshot with ordered full-domain parcel arrays, validated
+            pathway distributions, outlet delivery factors, AFO inputs, and
+            registered formulation settings.
+        """
         if cfg.get("simulation") is not None:
             selection_cfg = dict(cfg)
             generation = dict(selection_cfg.get("load_generation") or {})

@@ -8,6 +8,19 @@ from basin_bmp_sim.analysis.reporting.inventory_figures import KINDS, plot_repor
 
 
 def main(argv=None):
+    """Render selected figure types from a completed inventory analysis report.
+
+    Parameters
+    ----------
+    argv : sequence of str or None, optional
+        Command-line arguments; None uses the process command line.
+
+    Returns
+    -------
+    int
+        Zero on success; invalid inputs or plotting errors terminate through
+        argparse.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('report')
     parser.add_argument('output_dir')

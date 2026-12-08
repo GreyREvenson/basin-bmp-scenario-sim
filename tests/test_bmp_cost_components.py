@@ -1,3 +1,5 @@
+"""Regression tests for BMP cost components."""
+
 from pathlib import Path
 
 import pandas as pd
@@ -9,14 +11,40 @@ from basin_bmp_sim.config.annual.strategy import _load_bmp_cost
 
 
 class DummyLogger:
+    """Test double implementing Dummy Logger."""
     def verbose(self, *args, **kwargs):
+        """Accept a verbose-level message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         pass
 
     def warning(self, *args, **kwargs):
+        """Accept a warning-level message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         pass
 
 
 def test_load_bmp_cost_allows_multiple_named_components_per_cps(tmp_path: Path):
+    """Verify load BMP cost allows multiple named components per cps.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / "bmp_cost.csv"
     pd.DataFrame(
         [
@@ -32,6 +60,13 @@ def test_load_bmp_cost_allows_multiple_named_components_per_cps(tmp_path: Path):
 
 
 def test_load_bmp_cost_preserves_legacy_single_row_files(tmp_path: Path):
+    """Verify load BMP cost preserves legacy single row files.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / "bmp_cost.csv"
     pd.DataFrame([{"cps": 340, "unit": "USD/ha", "value": 100.0}]).to_csv(path, index=False)
 
@@ -42,6 +77,13 @@ def test_load_bmp_cost_preserves_legacy_single_row_files(tmp_path: Path):
 
 
 def test_load_bmp_cost_rejects_duplicate_component_key(tmp_path: Path):
+    """Verify load BMP cost rejects duplicate component key.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / "bmp_cost.csv"
     pd.DataFrame(
         [
@@ -55,6 +97,13 @@ def test_load_bmp_cost_rejects_duplicate_component_key(tmp_path: Path):
 
 
 def test_load_bmp_cost_rejects_same_component_with_different_units(tmp_path: Path):
+    """Verify load BMP cost rejects same component with different units.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / "bmp_cost.csv"
     pd.DataFrame(
         [
@@ -69,6 +118,15 @@ def test_load_bmp_cost_rejects_same_component_with_different_units(tmp_path: Pat
 
 @pytest.mark.parametrize("second_price", [10, 20])
 def test_cost_components_match_normalized_cps_across_csv_files(tmp_path, second_price):
+    """Verify cost components match normalized cps across CSV files.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    second_price : int
+        Second price selected by the parameterized test.
+    """
     first = tmp_path / "first.csv"
     second = tmp_path / "second.csv"
     header = "cps,cost_component,unit,value\n"

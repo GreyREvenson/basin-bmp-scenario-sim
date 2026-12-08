@@ -26,6 +26,22 @@ from test_input_distribution_standardization import Ctx
 
 
 def _alter(path, table, column, value, *, field_type='REAL'):
+    """Alter an input-table field to exercise AFO validation.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem location read or written by the helper.
+    table : str
+        Table name requested by the reader or writer.
+    column : str
+        Column selected for the input transformation or validation.
+    value : object
+        Candidate value supplied to the behavior under test.
+    field_type : str, optional
+        Field type supplied by the fixture or patched caller. Defaults to
+        ``'REAL'``.
+    """
     with sqlite3.connect(path) as conn:
         cols = {r[1] for r in conn.execute(f'PRAGMA table_info("{table}")')}
         if column not in cols:
@@ -46,6 +62,19 @@ def _alter(path, table, column, value, *, field_type='REAL'):
     ('animal_days', {'animal_days_mean': 200}, 'mean\\+sd'),
 ])
 def test_animal_parameters_reject_bad_statistics_before_simulation(tmp_path, parameter, values, pattern):
+    """Verify animal parameters reject bad statistics before simulation.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    parameter : str
+        Scientific or configuration parameter selected for the test.
+    values : dict
+        Values selected by the parameterized test.
+    pattern : str
+        Pattern used to match the expected diagnostic.
+    """
     package = _mass_package(tmp_path)
     for col, value in values.items():
         _alter(package, 'afo_animals', col, value)
@@ -54,6 +83,13 @@ def test_animal_parameters_reject_bad_statistics_before_simulation(tmp_path, par
 
 
 def test_valid_bounded_animal_days_normal_is_sampled_within_366(tmp_path):
+    """Verify valid bounded animal days normal is sampled within 366.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     package = _mass_package(tmp_path)
     _alter(package, 'afo_animals', 'animal_days_mean', 360)
     _alter(package, 'afo_animals', 'animal_days_sd', 100)
@@ -67,6 +103,13 @@ def test_valid_bounded_animal_days_normal_is_sampled_within_366(tmp_path):
 
 
 def test_count_distribution_accepted_without_base_value(tmp_path):
+    """Verify count distribution accepted without base value.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     package = _mass_package(tmp_path)
     _alter(package, 'afo_animals', 'count', None)
     _alter(package, 'afo_animals', 'count_mean', 10)
@@ -80,6 +123,21 @@ def test_count_distribution_accepted_without_base_value(tmp_path):
     ('afo_animals', 'tn_kg_1000kg_day', {'tn_kg_1000kg_day': .5, 'tn_kg_1000kg_day_mean': .4, 'tn_kg_1000kg_day_sd': .1}, 'mixes fixed value'),
 ])
 def test_conflict_rejected_in_manure_handling_or_override(tmp_path, table, field, extra, expected):
+    """Verify conflict rejected in manure handling or override.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    table : str
+        Table name requested by the reader or writer.
+    field : str
+        Input field whose value or validation is being exercised.
+    extra : dict
+        Extra selected by the parameterized test.
+    expected : str
+        Expected result for this parameterized case.
+    """
     package = _mass_package(tmp_path)
     for col, value in extra.items():
         _alter(package, table, col, value)
@@ -88,6 +146,13 @@ def test_conflict_rejected_in_manure_handling_or_override(tmp_path, table, field
 
 
 def test_recovery_fraction_reuses_shared_validation(tmp_path):
+    """Verify recovery fraction reuses shared validation.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     package = _mass_package(tmp_path)
     with sqlite3.connect(package) as con:
         pd.DataFrame([{'afo_id': 'A1', 'cps': 313,
@@ -100,6 +165,13 @@ def test_recovery_fraction_reuses_shared_validation(tmp_path):
 
 
 def test_sampled_field_counts_reject_conflicts(tmp_path):
+    """Verify sampled field counts reject conflicts.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     package = _package(tmp_path/'fields.gpkg', allocation='sampled')
     _alter(package, 'afo_operations', 'n_fields_mean', 2.)
     _alter(package, 'afo_operations', 'n_fields_sd', .2)
@@ -108,6 +180,13 @@ def test_sampled_field_counts_reject_conflicts(tmp_path):
 
 
 def test_statistical_hydrology_rejects_conflicting_hydrologic_values(tmp_path):
+    """Verify statistical hydrology rejects conflicting hydrologic values.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     package = _mass_package(tmp_path)
     _alter(package, 'afo_hydrology', 'annual_precip_mm_mean', 900)
     _alter(package, 'afo_hydrology', 'annual_precip_mm_sd', 100)
@@ -116,6 +195,7 @@ def test_statistical_hydrology_rejects_conflicting_hydrologic_values(tmp_path):
 
 
 def test_standard_model_input_and_named_parameter_use_same_validation():
+    """Verify standard model input and named parameter use same validation."""
     with pytest.raises(ValueError, match='mixes fixed value'):
         validate_stats_rows(pd.DataFrame([{'parameter': 'cn', 'value': 60, 'mean': 70, 'sd': 1}]), 'plet_inputs')
     with pytest.raises(ValueError, match='mixes fixed value'):
@@ -123,6 +203,13 @@ def test_standard_model_input_and_named_parameter_use_same_validation():
 
 
 def test_feedlot_cost_uses_footprint_by_default_not_parcel_area(tmp_path):
+    """Verify feedlot cost uses footprint by default not parcel area.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     package = _mass_package(tmp_path)
     data = _load(package, feedlot_bmp_cps=[313])
     assert feedlot_bmp_cost_quantities(data, '1', 313) == (.2, None)
@@ -133,6 +220,13 @@ def test_feedlot_cost_uses_footprint_by_default_not_parcel_area(tmp_path):
 
 
 def test_feedlot_cost_mixed_components_explicit_area_length_and_project(tmp_path):
+    """Verify feedlot cost mixed components explicit area length and project.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     package = _mass_package(tmp_path)
     with sqlite3.connect(package) as con:
         pd.DataFrame([{'afo_id': 'A1', 'cps': 313,
@@ -157,6 +251,7 @@ def test_feedlot_cost_mixed_components_explicit_area_length_and_project(tmp_path
 
 
 def test_feedlot_cost_multiple_operations_sum_areas_and_lengths():
+    """Verify feedlot cost multiple operations sum areas and lengths."""
     inputs = {'operations': [
         {'afo_id': 'A1', 'pid': '1', 'feedlot_area_ha': .2},
         {'afo_id': 'A2', 'pid': '1', 'feedlot_area_ha': .15}],
@@ -166,6 +261,13 @@ def test_feedlot_cost_multiple_operations_sum_areas_and_lengths():
 
 
 def test_invalid_feedlot_cost_dimensions_rejected_at_loading(tmp_path):
+    """Verify invalid feedlot cost dimensions rejected at loading.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     package = _mass_package(tmp_path)
     with sqlite3.connect(package) as con:
         pd.DataFrame([{'afo_id': 'A1', 'cps': 313, 'cost_area_ha': -1}]).to_sql(
@@ -175,6 +277,15 @@ def test_invalid_feedlot_cost_dimensions_rejected_at_loading(tmp_path):
 
 
 def test_missing_length_based_feedlot_cost_dimension_rejected_before_scenarios(inputs, tmp_path):
+    """Verify missing length based feedlot cost dimension rejected before scenarios.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     cfg, paths, _, _ = inputs
     cfg.pop('huc_parameters')
     cfg['pollutants'] = ['TN', 'TP']
@@ -193,7 +304,17 @@ def test_missing_length_based_feedlot_cost_dimension_rejected_before_scenarios(i
 
 
 def test_scenario_bmp_record_uses_feedlot_cost_area_not_host_parcel(inputs, tmp_path, monkeypatch):
-    """End-to-end placement calculation without requiring a Parquet engine."""
+    """End-to-end placement calculation without requiring a Parquet engine.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     import logging
     from pathlib import Path
     from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner, _run_one_scenario
@@ -217,6 +338,17 @@ def test_scenario_bmp_record_uses_feedlot_cost_area_not_host_parcel(inputs, tmp_
     written = {}
 
     def record(df, path, *, logger):
+        """Capture an output table for later regression assertions.
+
+        Parameters
+        ----------
+        df : pandas.DataFrame
+            Tabular fixture supplied to the transformation or validator.
+        path : pathlib.Path
+            Filesystem location read or written by the helper.
+        logger : object
+            Logger or logger double used to record diagnostic messages.
+        """
         written[path.parent.name] = df.copy()
 
     monkeypatch.setattr('basin_bmp_sim.common.io._write_parquet_atomic', record)
@@ -229,7 +361,13 @@ def test_scenario_bmp_record_uses_feedlot_cost_area_not_host_parcel(inputs, tmp_
 
 
 def test_legacy_concentration_mode_samples_prefixed_animal_count(tmp_path):
-    """Legacy PLET load calculation uses the sampled count, not a NULL base."""
+    """Legacy PLET load calculation uses the sampled count, not a NULL base.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     from test_afo import _ctx, _state
     from basin_bmp_sim.science.afo.concentration_increment import initialize_concentration_increment_baseline
 
@@ -250,6 +388,19 @@ def test_legacy_concentration_mode_samples_prefixed_animal_count(tmp_path):
     ('afo_animals', 'factor_tn', 'factor_tn_mean'),
 ])
 def test_fixed_only_afo_fields_reject_ignored_stat_columns(tmp_path, table, base, extra):
+    """Verify fixed only AFO fields reject ignored stat columns.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    table : str
+        Table name requested by the reader or writer.
+    base : str
+        Base selected by the parameterized test.
+    extra : str
+        Extra selected by the parameterized test.
+    """
     package = _mass_package(tmp_path)
     _alter(package, table, extra, 3)
     with pytest.raises(ValueError, match='mixes fixed value'):
@@ -257,6 +408,13 @@ def test_fixed_only_afo_fields_reject_ignored_stat_columns(tmp_path, table, base
 
 
 def test_feedlot_cost_dimension_rejects_distribution_even_with_other_fixed_dimension(tmp_path):
+    """Verify feedlot cost dimension rejects distribution even with other fixed dimension.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     package = _mass_package(tmp_path)
     with sqlite3.connect(package) as con:
         pd.DataFrame([{'afo_id': 'A1', 'cps': 313, 'cost_length_m': 5,

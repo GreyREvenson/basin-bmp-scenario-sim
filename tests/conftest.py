@@ -12,6 +12,13 @@ from pathlib import Path
 
 
 def pytest_configure(config) -> None:
+    """Register test configuration and shared pytest markers.
+
+    Parameters
+    ----------
+    config : object
+        Configuration object provided to the test or pytest hook.
+    """
     source = str((Path(__file__).resolve().parents[1] / "src").resolve())
     entries = [part for part in os.environ.get("PYTHONPATH", "").split(os.pathsep) if part]
     if source not in entries:

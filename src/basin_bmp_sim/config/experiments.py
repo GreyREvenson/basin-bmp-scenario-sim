@@ -10,6 +10,8 @@ CLASSIFICATIONS = frozenset({"aleatory", "epistemic", "structural", "mixed"})
 
 @dataclass(frozen=True)
 class ExperimentSpec:
+    """Balanced inventory/parameter/replicate design and uncertainty metadata."""
+
     parameter_sets: int
     replicates: int
     parameter_draws: dict
@@ -18,7 +20,30 @@ class ExperimentSpec:
 
 
 def parse_experiment(value, fixed_parameters: dict) -> ExperimentSpec:
-    """Validate a balanced crossed experiment and its uncertainty declarations."""
+    """Validate a balanced crossed experiment and its uncertainty declarations.
+
+    Parameters
+    ----------
+    value : dict
+        Experiment configuration with parameter-set and replicate counts and
+        optional outer draws, IDs, and source metadata.
+    fixed_parameters : dict
+        Evaluator parameters already fixed outside the outer sampling
+        specification.
+
+    Returns
+    -------
+    ExperimentSpec
+        Validated outer parameter-set and replicate counts, supported epistemic
+        draw specifications, optional inventory subset, and uncertainty-source
+        metadata.
+
+    Raises
+    ------
+    ValueError
+        If counts, epistemic distributions, inventory IDs, source metadata, or
+        fixed/sampled parameter declarations violate the experiment contract.
+    """
     fields(value, {"parameter_sets", "replicates"},
            {"parameter_draws", "inventory_ids", "sources"}, "experiment")
     outer = integer(value["parameter_sets"], "parameter_sets", 1)

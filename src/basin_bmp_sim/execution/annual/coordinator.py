@@ -22,10 +22,37 @@ from basin_bmp_sim.science.annual.realization import AnnualModelRealization
 
 
 def _is_index(value) -> bool:
+    """Check whether a scalar is an integer parcel index rather than a boolean.
+
+    Parameters
+    ----------
+    value : object
+        Input value whose representation or validity is being checked.
+
+    Returns
+    -------
+    bool
+        True for Python and NumPy integer scalars, excluding boolean scalars.
+    """
     return isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_))
 
 
 def _upstream_by_pid(ctx, parcels):
+    """Validate indexed upstream connectivity and express it using parcel identities.
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext or AnnualPlacementContext
+        Prepared context exposing one upstream index sequence per parcel.
+    parcels : list of str
+        Parcel identities in the context index order.
+
+    Returns
+    -------
+    dict of str to list of str
+        Parcel-to-upstream-neighbor mapping with valid distinct indices and no
+        self-links.
+    """
     if len(ctx.parcel_up_idxs) != len(parcels):
         raise ValueError("Annual domain upstream connectivity has the wrong number of parcels")
     upstream = {}
@@ -39,6 +66,18 @@ def _upstream_by_pid(ctx, parcels):
 
 
 def _practice_codes(ctx):
+    """Validate a nonempty set of unique positive conservation practice codes.
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext or AnnualPlacementContext
+        Prepared context whose BMP practice codes are being compared.
+
+    Returns
+    -------
+    set of int
+        Validated available practice codes.
+    """
     codes = list(ctx.bmp_cps)
     if (not codes or any(not _is_index(v) or v <= 0 for v in codes)
             or len(set(codes)) != len(codes)):
@@ -47,7 +86,17 @@ def _practice_codes(ctx):
 
 
 def validate_annual_domain(ctx: AnnualScientificContext, generation: AnnualPlacementContext) -> None:
-    """Check both domains before a placement index can be used to change scientific state."""
+    """Check both domains before a placement index can be used to change scientific state.
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext
+        Scientific domain defining parcel/pollutant order, geometry, topology
+        and formulation.
+    generation : AnnualPlacementContext
+        Worker-local placement domain and sampling state that must agree with
+        the scientific domain.
+    """
     for name in ("parcel_ids", "outlet_oids", "pollutants", "pathway_names"):
         ids = list(map(str, getattr(ctx, name)))
         if not ids or any(not value for value in ids) or len(set(ids)) != len(ids):
@@ -134,7 +183,35 @@ class AnnualRunCoordinator:
         cls, ctx: AnnualScientificContext, generation: AnnualPlacementContext, cfg, logger,
         *, scenario_id: int, seed: int, replay: AnnualReplayRecord | None = None,
     ) -> AnnualRunCoordinator:
-        """Prepare native science and placement state without transport wrappers."""
+        """Prepare native science and placement state without transport wrappers.
+
+        Parameters
+        ----------
+        ctx : AnnualScientificContext
+            Worker-local scientific domain and RNG shared with placement to preserve
+            native draw order.
+        generation : AnnualPlacementContext
+            Worker-local placement domain and sampling state that must agree with
+            the scientific domain.
+        cfg : mapping
+            Resolved native annual model and placement configuration.
+        logger : logging.Logger
+            Logger receiving diagnostic and progress messages.
+        scenario_id : int
+            Positive one-based native annual scenario identifier.
+        seed : int
+            Unsigned worker seed reproducing the native realization random draw
+            sequence.
+        replay : AnnualReplayRecord or None, optional
+            Completed annual realization whose placement and scientific draws are
+            reused; None samples a new realization.
+
+        Returns
+        -------
+        AnnualRunCoordinator
+            Initialized coordinator owning independent scientific and placement
+            state for this realization.
+        """
         integer(scenario_id, "scenario_id", low=1)
         integer(seed, "worker seed", low=0, high=2**64 - 1)
         validate_annual_domain(ctx, generation)
@@ -149,6 +226,8 @@ class AnnualRunCoordinator:
         return run
 
     def _validate_scientific_state(self) -> None:
+        """Reject nonfinite or incorrectly shaped baseline and current parcel load arrays.
+        """
         shape = (len(self.ctx.parcel_ids), len(self.ctx.pollutants))
         for name in ("baseline_load_rates", "load_rates"):
             values = np.asarray(getattr(self.model, name), dtype=float)
@@ -156,11 +235,21 @@ class AnnualRunCoordinator:
                 raise ValueError(f"Annual scientific {name} has invalid shape or nonfinite values")
 
     def _require_usable(self) -> None:
+        """Reject attempts to continue or publish a previously failed realization.
+        """
         if self._failed:
             raise RuntimeError("Annual run failed; start a fresh realization before continuing")
 
     def next_bmp(self) -> CompletedBMPResponse | None:
-        """Complete selection, response, recovery, cost and mass accounting once."""
+        """Complete selection, response, recovery, cost and mass accounting once.
+
+        Returns
+        -------
+        CompletedBMPResponse or None
+            Completed placement with cost in USD and cumulative delivered
+            reductions, or None when no eligible placement remains; failures
+            permanently invalidate this coordinator.
+        """
         self._require_usable()
         if self._exhausted:
             return None
@@ -204,7 +293,14 @@ class AnnualRunCoordinator:
             raise
 
     def completed_replay(self) -> AnnualReplayRecord:
-        """Collect completed choices and scientific draws without resampling."""
+        """Collect completed choices and scientific draws without resampling.
+
+        Returns
+        -------
+        AnnualReplayRecord
+            Completed placements and realized scientific draws for this scenario; no
+            pending or unconsumed replay placement may remain.
+        """
         self._require_usable()
         replay = self.generator.complete_scenario(
             self.generator_context, self.scenario_id, self.seed,

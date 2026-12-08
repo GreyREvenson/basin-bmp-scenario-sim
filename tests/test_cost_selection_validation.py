@@ -24,19 +24,69 @@ class DummyLogger:
     """Minimal logger implementing the interface used by cost helpers."""
 
     def log(self, *args, **kwargs):
+        """Accept a log message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         return None
 
     def verbose(self, *args, **kwargs):
+        """Accept a verbose-level message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         return None
 
     def warning(self, *args, **kwargs):
+        """Accept a warning-level message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         return None
 
     def info(self, *args, **kwargs):
+        """Accept a info-level message in the test logger.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         return None
 
 
 def _model(cost_df: pd.DataFrame | None, cps: list[int]) -> SimpleNamespace:
+    """Build the model double used to validate cost-based selection.
+
+    Parameters
+    ----------
+    cost_df : pd.DataFrame | None
+        BMP cost components used by the fixture.
+    cps : list[int]
+        Conservation practice code selected for the test.
+
+    Returns
+    -------
+    SimpleNamespace
+        Constructed or selected ``model`` fixture value.
+    """
     model = SimpleNamespace(
         logger=DummyLogger(),
         data={
@@ -53,6 +103,7 @@ def _model(cost_df: pd.DataFrame | None, cps: list[int]) -> SimpleNamespace:
 
 
 def test_cost_based_selection_requires_cost_table() -> None:
+    """Verify cost based selection requires cost table."""
     model = _model(None, [340, 590])
 
     with pytest.raises(
@@ -63,6 +114,7 @@ def test_cost_based_selection_requires_cost_table() -> None:
 
 
 def test_cost_based_selection_rejects_missing_cps_cost_entry() -> None:
+    """Verify cost based selection rejects missing cps cost entry."""
     costs = pd.DataFrame(
         [{COL_CPS: 340, COL_UNIT: "usd/project", "value": 100.0}]
     )
@@ -76,6 +128,7 @@ def test_cost_based_selection_rejects_missing_cps_cost_entry() -> None:
 
 
 def test_cost_based_selection_rejects_cost_row_without_usable_value() -> None:
+    """Verify cost based selection rejects cost row without usable value."""
     costs = pd.DataFrame(
         [
             {COL_CPS: 340, COL_UNIT: "usd/project", "value": 100.0},
@@ -96,6 +149,7 @@ def test_cost_based_selection_rejects_cost_row_without_usable_value() -> None:
 
 
 def test_cost_based_selection_allows_blank_value_when_distribution_is_defined() -> None:
+    """Verify cost based selection allows blank value when distribution is defined."""
     costs = pd.DataFrame(
         [
             {
@@ -121,6 +175,7 @@ def test_cost_based_selection_allows_blank_value_when_distribution_is_defined() 
 
 
 def test_cost_based_selection_returns_finite_probabilities_with_complete_costs() -> None:
+    """Verify cost based selection returns finite probabilities with complete costs."""
     costs = pd.DataFrame(
         [
             {COL_CPS: 340, COL_UNIT: "usd/ha", "value": 100.0},

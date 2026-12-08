@@ -50,17 +50,39 @@ def _load_pollutants(cfg: Dict[str, Any]) -> List[str]:
     -------
     list[str]
         Normalized pollutant names.
+
+    Raises
+    ------
+    ValueError
+        If the setting is absent/empty, a label is unsupported, or multiple
+        labels normalize to the same pollutant.
     """
     pols = ci_get(cfg, CFG_POLLUTANTS)
     if isinstance(pols, str):
         pols = [pols]
     if not pols:
         raise ValueError(f"At least one {CFG_POLLUTANTS} value must be specified")
-    return [normalize_pollutant_label(p) for p in pols]
+    normalized = [normalize_pollutant_label(p) for p in pols]
+    if len(set(normalized)) != len(normalized):
+        raise ValueError("Pollutants contain duplicate normalized names")
+    return normalized
 
 
 def _load_cps(cfg: Dict[str, Any]) -> List[int]:
-    """Load CPS codes while rejecting booleans, fractions, and non-finite values."""
+    """Load CPS codes while rejecting booleans, fractions, and non-finite values.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Native configuration containing ``cps`` as a scalar code or sequence of
+        codes.
+
+    Returns
+    -------
+    list of int
+        Unique finite integer conservation-practice codes in configuration
+        order; positivity is not enforced by this helper.
+    """
     cps = ci_get(cfg, CFG_CPS)
     if isinstance(cps, (int, float, np.integer, np.floating)) and not isinstance(cps, (bool, np.bool_)):
         cps = [cps]
@@ -94,6 +116,9 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any, *, include_strategy:
         Scenario configuration mapping.
     logger : Any
         Logger used for progress reporting.
+    include_strategy : bool
+        Whether to load placement-selection and economic inputs in addition to
+        the scientific inputs.
 
     Returns
     -------
@@ -121,6 +146,14 @@ def load_and_validate_all(cfg: Dict[str, Any], logger: Any, *, include_strategy:
         # Wildcard delivery inputs and network validation use the same source edges.
         @cache
         def read_parcel_outlets():
+            """Read and cache the parcel-to-outlet edges for this input load.
+
+            Returns
+            -------
+            pandas.DataFrame
+                Normalized source parcel-to-outlet relationship table, cached for all
+                consumers within this input load.
+            """
             return spatial._load_parcel_outlets(cfg, logger)
 
         input_tables = load_scoped_input_tables(

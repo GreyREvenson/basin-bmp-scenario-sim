@@ -22,6 +22,20 @@ from test_phase14_ensemble_decision_support import _analysis_config, _synthetic_
 def _trace(ensemble):
     # Input features are independent of stored BMP response fields; the source
     # must be a real sampling trace for scientific interpretation in practice.
+    """Construct an explicitly aligned scientific-input trace for sensitivity.
+
+    Parameters
+    ----------
+    ensemble : object
+        Ensemble supplied by the fixture or patched caller.
+
+    Returns
+    -------
+    dict
+        Fixture mapping containing ``schema_version``, ``sampling_design``,
+        ``sampling_design_confirmed``, ``trace_provenance``, ``features``,
+        ``realizations``.
+    """
     return {
         "schema_version": 1,
         "sampling_design": "independent",
@@ -41,6 +55,18 @@ def _trace(ensemble):
 
 
 def _files(tmp_path):
+    """Write ensemble, trace and sensitivity settings for the test.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+
+    Returns
+    -------
+    tuple
+        Fixture values in the order ``result``, ``trace``, ``targets``, ``config``.
+    """
     ensemble = _synthetic_ensemble()
     result = tmp_path / "ensemble.json"
     trace = tmp_path / "trace.json"
@@ -55,6 +81,7 @@ def _files(tmp_path):
 
 
 def test_tied_rank_calculation_negative_correlation_and_constant():
+    """Verify tied rank calculation negative correlation and constant."""
     np.testing.assert_allclose(_average_ranks(np.array([4.0, 2, 2, 7, -1])), [4, 2.5, 2.5, 5, 1])
     assert _spearman(np.array([1., 2., 3., 4.]), np.array([-1., -2., -3., -4.])) == pytest.approx(-1)
     assert _spearman(np.array([1., 1., 1., 1.]), np.arange(4.)) is None
@@ -63,6 +90,13 @@ def test_tied_rank_calculation_negative_correlation_and_constant():
 
 
 def test_signed_mass_cost_and_attainment_are_distinct_outputs(tmp_path):
+    """Verify signed mass cost and attainment are distinct outputs.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     source, trace, targets, cfg = _files(tmp_path)
     dest = tmp_path / "analysis.json"
     write_input_sensitivity(source, trace, targets, cfg, dest)
@@ -89,6 +123,13 @@ def test_signed_mass_cost_and_attainment_are_distinct_outputs(tmp_path):
 
 
 def test_repeatability_and_valid_svg_without_source_changes(tmp_path):
+    """Verify repeatability and valid svg without source changes.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     source, trace, targets, config = _files(tmp_path)
     before = {p: p.read_bytes() for p in (source, trace, targets, config)}
     a, b = tmp_path / "first.json", tmp_path / "second.json"
@@ -123,6 +164,17 @@ def test_repeatability_and_valid_svg_without_source_changes(tmp_path):
     (lambda t: t.update(unexpected="extra"), "schema"),
 ])
 def test_invalid_trace_preserves_report(tmp_path, change, expected):
+    """Verify invalid trace preserves report.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    change : object
+        Input change or paired environmental change exercised by the test.
+    expected : str
+        Expected result for this parameterized case.
+    """
     source, trace, targets, config = _files(tmp_path)
     prior = tmp_path / "existing.json"
     prior.write_bytes(b"existing valid artifact")
@@ -141,6 +193,17 @@ def test_invalid_trace_preserves_report(tmp_path, change, expected):
     ("primary_target", "missing"),
 ])
 def test_invalid_config_or_primary_target_is_rejected(tmp_path, field, value):
+    """Verify invalid config or primary target is rejected.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    field : str
+        Input field whose value or validation is being exercised.
+    value : object
+        Candidate value supplied to the behavior under test.
+    """
     ensemble, trace, targets, config = _files(tmp_path)
     data = json.loads(config.read_text())
     data[field] = value
@@ -150,6 +213,13 @@ def test_invalid_config_or_primary_target_is_rejected(tmp_path, field, value):
 
 
 def test_rejects_destination_collision_and_unknown_target(tmp_path):
+    """Verify rejects destination collision and unknown target.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     source, trace, targets, config = _files(tmp_path)
     for bad in (source, trace, targets, config):
         with pytest.raises(ValueError, match="must not overwrite"):
@@ -171,6 +241,13 @@ def test_rejects_destination_collision_and_unknown_target(tmp_path):
 
 
 def test_constant_target_indicates_null_not_false_zero(tmp_path):
+    """Verify constant target indicates null not false zero.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     source, trace, targets, config = _files(tmp_path)
     data = json.loads(source.read_text())
     for summary, scenario in zip(data["scenario_summaries"], data["scenarios"]):
@@ -186,6 +263,13 @@ def test_constant_target_indicates_null_not_false_zero(tmp_path):
 
 
 def test_cli_matches_direct_api(tmp_path):
+    """Verify CLI matches direct API.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     source, trace, targets, config = _files(tmp_path)
     expected = tmp_path / "expected.json"
     actual = tmp_path / "actual.json"
@@ -197,6 +281,13 @@ def test_cli_matches_direct_api(tmp_path):
 
 
 def test_in_memory_api_rejects_tampered_ensemble(tmp_path):
+    """Verify in memory API rejects tampered ensemble.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     source, trace, targets, config = _files(tmp_path)
     data = json.loads(source.read_text())
     data["scenario_summaries"][0]["outlet_removed_mass_kg"][0] += 100
@@ -207,6 +298,13 @@ def test_in_memory_api_rejects_tampered_ensemble(tmp_path):
 
 
 def test_svg_feature_limit_only_affects_optional_chart(tmp_path):
+    """Verify svg feature limit only affects optional chart.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     source, trace, targets, config = _files(tmp_path)
     data = json.loads(trace.read_text())
     # Expand a trace without changing its scenario identity or ordering.

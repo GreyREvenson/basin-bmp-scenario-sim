@@ -11,7 +11,28 @@ from .sampling import _draw
 
 
 def _select_manure_fields(ctx: Any, inputs: Mapping[str, Any], eligible_area: Mapping[str, float]) -> list[dict[str, Any]]:
-    """Select receivers once per realization with shared explicit/stochastic rules."""
+    """Select receivers once per realization with shared explicit/stochastic rules.
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext or object
+        Annual scientific context providing the full parcel/pollutant order,
+        prepared model inputs, named random streams, and scientific
+        configuration; realization loads are owned separately by the response
+        state.
+    inputs : Mapping[str, Any]
+        Prepared animal-feeding-operation inputs, including operation, animal,
+        and receiving-field data when configured.
+    eligible_area : Mapping[str, float]
+        Eligible receiving area in hectares for each candidate parcel.
+
+    Returns
+    -------
+    list of dict
+        Operation/host/receiver assignments with eligible area in ha,
+        allocation policy, and optional receiver weight or manure exposure
+        duration.
+    """
     operations = inputs["operations"]
     fields = inputs["fields"]
     geometry = inputs["geometry"]

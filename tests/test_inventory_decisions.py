@@ -16,23 +16,64 @@ from test_inventory_evaluation import strategy, config
 
 
 def dump(path, value):
+    """Write a YAML fixture and return its path.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem location read or written by the helper.
+    value : object
+        Candidate value supplied to the behavior under test.
+
+    Returns
+    -------
+    pathlib.Path
+        Constructed or selected ``path`` fixture value.
+    """
     path.write_text(yaml.safe_dump(value), encoding='utf-8')
     return path
 
 
 def read(path):
+    """Read a JSON result or manifest from the test output directory.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Filesystem location read or written by the helper.
+
+    Returns
+    -------
+    object
+        Result of the fixture call to ``json.loads``.
+    """
     return json.loads(path.read_text(encoding='utf-8'))
 
 
 def objective():
+    """Build a paired-change objective with an explicit favorable direction.
+
+    Returns
+    -------
+    dict
+        Mapping of the configured fields returned to the caller.
+    """
     return dict(metric='recharge_volume', location='basin', quantity='change', direction='increase')
 
 
 def target():
+    """Build an environmental target with an inclusive comparison operator.
+
+    Returns
+    -------
+    dict
+        Mapping of the configured fields returned to the caller.
+    """
     return dict(name='goal', metric='recharge_volume', location='basin', quantity='change', operator='>=', threshold=10)
 
 
 def test_spatial_counts_include_zero_parcels_and_distinguish_host_treatment():
+    """Verify spatial counts include zero parcels and distinguish host treatment."""
     cfg = strategy()
     cfg['parcels'].append(dict(pid='c', area_ha=1, perim_m=100, weight=0, eligible_cps=[]))
     gen = BMPStrategy(cfg)
@@ -54,7 +95,34 @@ def test_spatial_counts_include_zero_parcels_and_distinguish_host_treatment():
     ('increase', 1, '>=', '<='), ('decrease', -1, '<=', '>='),
 ])
 def test_budget_bounds_and_cost_effectiveness(direction, sign, operator, reverse):
+    """Verify budget bounds and cost effectiveness.
+
+    Parameters
+    ----------
+    direction : str
+        Direction selected by the parameterized test.
+    sign : object
+        Sign selected by the parameterized test.
+    operator : str
+        Operator selected by the parameterized test.
+    reverse : str
+        Reverse selected by the parameterized test.
+    """
     def row(cost, change):
+        """Build a cost and paired-response record for decision analysis.
+
+        Parameters
+        ----------
+        cost : object
+            Cost supplied by the fixture or patched caller.
+        change : object
+            Input change or paired environmental change exercised by the test.
+
+        Returns
+        -------
+        dict
+            Fixture mapping containing ``total_cost_usd``, ``values``.
+        """
         return {'total_cost_usd': cost, 'values': {'recharge_volume': {'basin': {'change': sign * change}}}}
     results = [row(100,20),row(None,21),row(200,20),row(None,-1),row(0,0)]
     goal = dict(target(), operator=operator, threshold=sign * 20)
@@ -73,6 +141,7 @@ def test_budget_bounds_and_cost_effectiveness(direction, sign, operator, reverse
 
 
 def test_pareto_multidimensional_and_ties():
+    """Verify pareto multidimensional and ties."""
     assert pareto_flags([[1,2,3],[1,2,3],[2,3,3],[2,1,2]]) == [True,True,False,True]
     with pytest.raises(ValueError):
         pareto_flags([[1,2],[1]])
@@ -80,6 +149,18 @@ def test_pareto_multidimensional_and_ties():
 
 @pytest.fixture
 def runs(tmp_path):
+    """Produce matching retained and streamed runs for decision comparisons.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+
+    Returns
+    -------
+    dict
+        Constructed or selected ``analysis`` fixture value.
+    """
     s = strategy()
     s['practices'][0]['cost_components']=[{'unit':'usd/project','statistics':{'value':50}}]
     c = config()
@@ -94,6 +175,15 @@ def runs(tmp_path):
 
 
 def test_crossed_report_counts_and_conditional_decisions(tmp_path,runs):
+    """Verify crossed report counts and conditional decisions.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    runs : object
+        Completed runs or run definitions used for the comparison.
+    """
     out = analyze_strategies(dump(tmp_path/'a.yaml',runs),tmp_path/'report.json')
     row = read(out)['strategies'][0]
     assert row['implementation']['n_inventories']==3
@@ -107,6 +197,15 @@ def test_crossed_report_counts_and_conditional_decisions(tmp_path,runs):
 
 
 def test_spatial_only_report(tmp_path,runs):
+    """Verify spatial only report.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    runs : object
+        Completed runs or run definitions used for the comparison.
+    """
     a={'schema_version':1,'strategies':[{'name':'physical','inventory_dir':'inv'}]}
     row=read(analyze_strategies(dump(tmp_path/'a.yaml',a),tmp_path/'report.json'))['strategies'][0]
     assert row['implementation']['n_inventories']==3
@@ -114,6 +213,15 @@ def test_spatial_only_report(tmp_path,runs):
 
 
 def test_strategy_comparison(tmp_path,runs):
+    """Verify strategy comparison.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    runs : object
+        Completed runs or run definitions used for the comparison.
+    """
     s=strategy()
     s['practices'][0]['cost_components']=[{'unit':'usd/project','statistics':{'value':100}}]
     generate_inventories(dump(tmp_path/'s2.yaml',s),tmp_path/'inv2')
@@ -129,6 +237,13 @@ def test_strategy_comparison(tmp_path,runs):
 
 
 def test_pareto_near_tie_preserves_unrounded_objective_means(tmp_path):
+    """Verify pareto near tie preserves unrounded objective means.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     physical = dict(strategy(), n_realizations=1)
     physical['practices'][0]['cost_components'] = [{'unit': 'usd/project', 'statistics': {'value': 50}}]
     physical['parcels'][1]['weight'] = 0  # Parcel b stays untreated.
@@ -170,6 +285,17 @@ def test_pareto_near_tie_preserves_unrounded_objective_means(tmp_path):
 
 @pytest.mark.parametrize('filename',['evaluation_1_1_1.json','evaluation.yaml','summary.json'])
 def test_tampered_evaluation_rejected(tmp_path,runs,filename):
+    """Verify tampered evaluation rejected.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    runs : object
+        Completed runs or run definitions used for the comparison.
+    filename : str
+        Path used for the filename fixture or test output.
+    """
     p=tmp_path/'ev'/filename
     p.write_bytes(p.read_bytes()+b' ')
     with pytest.raises(ValueError,match='hash mismatch'):
@@ -182,6 +308,19 @@ def test_tampered_evaluation_rejected(tmp_path,runs,filename):
     'ev/evaluation_99.json', 'stream/run_manifest.json',
 ])
 def test_analysis_rechecks_sources_before_publishing(tmp_path, runs, monkeypatch, changed):
+    """Verify analysis rechecks sources before publishing.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    runs : object
+        Completed runs or run definitions used for the comparison.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    changed : str
+        Changed selected by the parameterized test.
+    """
     from basin_bmp_sim.execution import analyze_inventory
 
     if changed.startswith('stream/'):
@@ -192,6 +331,20 @@ def test_analysis_rechecks_sources_before_publishing(tmp_path, runs, monkeypatch
     compare = analyze_inventory.pareto_comparison
 
     def change_after_reading(*args, **kwargs):
+        """Modify an input after analysis to exercise final hash verification.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+
+        Returns
+        -------
+        object
+            Constructed or selected ``frontier`` fixture value.
+        """
         frontier = compare(*args, **kwargs)
         # Preserve existing JSON/YAML semantics, or add an unexpected evaluation file.
         with changed_path.open('ab') as file:
@@ -206,6 +359,15 @@ def test_analysis_rechecks_sources_before_publishing(tmp_path, runs, monkeypatch
 
 
 def test_wrong_identity_even_with_updated_hash(tmp_path,runs):
+    """Verify wrong identity even with updated hash.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    runs : object
+        Completed runs or run definitions used for the comparison.
+    """
     p=tmp_path/'ev'/'evaluation_1_1_1.json'
     row=read(p); row['total_cost_usd']=0
     p.write_text(json.dumps(row),encoding='utf-8')
@@ -217,23 +379,59 @@ def test_wrong_identity_even_with_updated_hash(tmp_path,runs):
 
 
 def test_overlapping_report_rejected(tmp_path,runs):
+    """Verify overlapping report rejected.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    runs : object
+        Completed runs or run definitions used for the comparison.
+    """
     with pytest.raises(ValueError,match='overlap'):
         analyze_strategies(dump(tmp_path/'a.yaml',runs),tmp_path/'inv'/'report.json')
 
 
 def test_physical_budget_without_evaluation(tmp_path,runs):
+    """Verify physical budget without evaluation.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    runs : object
+        Completed runs or run definitions used for the comparison.
+    """
     a={'schema_version':1,'budget_usd':49,'strategies':[{'name':'physical','inventory_dir':'inv'}]}
     row=read(analyze_strategies(dump(tmp_path/'a.yaml',a),tmp_path/'report.json'))['strategies'][0]
     assert row['implementation_budget']['fraction_upper']==0
 
 
 def test_incomplete_grid_rejected(tmp_path,runs):
+    """Verify incomplete grid rejected.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    runs : object
+        Completed runs or run definitions used for the comparison.
+    """
     (tmp_path/'ev'/'evaluation_1_1_1.json').unlink()
     with pytest.raises(ValueError,match='file set'):
         analyze_strategies(dump(tmp_path/'a.yaml',runs),tmp_path/'report.json')
 
 
 def test_unknown_cost_precludes_frontier(tmp_path,runs):
+    """Verify unknown cost precludes frontier.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    runs : object
+        Completed runs or run definitions used for the comparison.
+    """
     generate_inventories(dump(tmp_path/'s2.yaml',strategy()),tmp_path/'inv2')
     evaluate_ensemble(tmp_path/'e.yaml',tmp_path/'inv2',tmp_path/'ev2')
     runs['strategies'].append({'name':'two','inventory_dir':'inv2','evaluation_dir':'ev2'})
@@ -244,6 +442,15 @@ def test_unknown_cost_precludes_frontier(tmp_path,runs):
 
 
 def test_ordinary_evaluation_and_report_settings(tmp_path,runs):
+    """Verify ordinary evaluation and report settings.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    runs : object
+        Completed runs or run definitions used for the comparison.
+    """
     evaluate_ensemble(dump(tmp_path/'ordinary.yaml',config()),tmp_path/'inv',tmp_path/'ordinary')
     runs['strategies'][0]['evaluation_dir']='ordinary'
     report=read(analyze_strategies(dump(tmp_path/'a.yaml',runs),tmp_path/'report.json'))

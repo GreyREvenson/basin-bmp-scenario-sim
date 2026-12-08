@@ -1,3 +1,5 @@
+"""Regression tests for PLET subsurface efficiency."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -15,45 +17,40 @@ class _ListLogger:
     """
 
     def __init__(self) -> None:
-        """
-        Initialize empty in-memory message stores.
-        """
+        """Initialize empty in-memory message stores."""
         self.warning_messages: list[str] = []
         self.verbose_messages: list[str] = []
 
     def warning(self, msg, *args) -> None:
-        """
-        Record a formatted warning message.
+        """Record a formatted warning message.
 
         Parameters
         ----------
         msg : str
             Format string or message body.
-        *args
-            Positional arguments interpolated into ``msg`` using ``%`` formatting.
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
         """
         if args:
             msg = msg % args
         self.warning_messages.append(str(msg))
 
     def verbose(self, msg, *args) -> None:
-        """
-        Record a formatted verbose message.
+        """Record a formatted verbose message.
 
         Parameters
         ----------
         msg : str
             Format string or message body.
-        *args
-            Positional arguments interpolated into ``msg`` using ``%`` formatting.
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
         """
         if args:
             msg = msg % args
         self.verbose_messages.append(str(msg))
 
     def text(self) -> str:
-        """
-        Return all collected messages as a single lowercase string.
+        """Return all collected messages as a single lowercase string.
 
         Returns
         -------
@@ -64,8 +61,7 @@ class _ListLogger:
 
 
 def _base_efficiency_table() -> pd.DataFrame:
-    """
-    Construct a valid canonical PLET BMP-efficiency fixture table.
+    """Construct a valid canonical PLET BMP-efficiency fixture table.
 
     Returns
     -------
@@ -128,9 +124,7 @@ def _base_efficiency_table() -> pd.DataFrame:
 
 
 def test_plet_missing_subsurface_rows_are_completed_as_valid_fixed_zero_rows() -> None:
-    """
-    Verify that missing PLET subsurface rows are synthesized as valid fixed-zero rows.
-    """
+    """Verify that missing PLET subsurface rows are synthesized as valid fixed-zero rows."""
     logger = _ListLogger()
     df = _base_efficiency_table()
 
@@ -158,8 +152,12 @@ def test_plet_missing_subsurface_rows_are_completed_as_valid_fixed_zero_rows() -
 
 @pytest.mark.parametrize("bad_label", ["groundwater", "shallow subsurface", "deep subsurface"])
 def test_plet_unexpected_pathway_labels_are_ignored_and_zero_subsurface_is_added(bad_label: str) -> None:
-    """
-    Verify that noncanonical pathway labels are ignored and replaced by zero subsurface rows.
+    """Verify that noncanonical pathway labels are ignored and replaced by zero subsurface rows.
+
+    Parameters
+    ----------
+    bad_label : str
+        Bad label selected by the parameterized test.
     """
     logger = _ListLogger()
     df = _base_efficiency_table()
@@ -190,9 +188,7 @@ def test_plet_unexpected_pathway_labels_are_ignored_and_zero_subsurface_is_added
 
 
 def test_plet_missing_surface_row_is_error() -> None:
-    """
-    Verify that every CPS-pollutant pair still requires a canonical surface row.
-    """
+    """Verify that every CPS-pollutant pair still requires a canonical surface row."""
     logger = _ListLogger()
     df = _base_efficiency_table()
     df = df[df["pollutant"] != "TN"].copy()

@@ -19,7 +19,26 @@ STAT_FEEDLOT_RUNOFF_DAY_FRACTION = 0.50
 
 
 def _feedlot_concentration(op: Mapping[str, Any], animals: Sequence[Mapping[str, Any]], pol: str) -> float:
-    """PLET feedlot mg/L from pollutant-specific equivalent animal density."""
+    """PLET feedlot mg/L from pollutant-specific equivalent animal density.
+
+    Parameters
+    ----------
+    op : Mapping[str, Any]
+        One operation record containing the feedlot area and manure-pack
+        assumptions.
+    animals : Sequence[Mapping[str, Any]]
+        Animal cohort rows, identified by operation and species, with counts
+        and annual occupancy inputs.
+    pol : str
+        Canonical pollutant name, usually TN, TP, or TSS.
+
+    Returns
+    -------
+    float
+        Feedlot runoff concentration in mg/L for the requested pollutant,
+        capped at the PLET reference maximum; zero for pollutants without a
+        feedlot concentration model.
+    """
     if pol not in _FEEDLOT_MAX_CONC:
         return 0.
     area_ac = float(op["feedlot_area_ha"]) / 0.40468564224
@@ -30,7 +49,29 @@ def _feedlot_concentration(op: Mapping[str, Any], animals: Sequence[Mapping[str,
 
 def _feedlot_runoff_kg(op: Mapping[str, Any], animals: Sequence[Mapping[str, Any]],
                        parameters: Mapping[str, Any], pollutants: Sequence[str]) -> dict[str, float]:
-    """PLET feedlot CN (91–94), EAU density, manure pack, concentration and load."""
+    """PLET feedlot CN (91–94), EAU density, manure pack, concentration and load.
+
+    Parameters
+    ----------
+    op : Mapping[str, Any]
+        One operation record containing the feedlot area and manure-pack
+        assumptions.
+    animals : Sequence[Mapping[str, Any]]
+        Animal cohort rows, identified by operation and species, with counts
+        and annual occupancy inputs.
+    parameters : Mapping[str, Any]
+        Scientific parameters keyed by their canonical names, with values in
+        the formulation's declared units.
+    pollutants : Sequence[str]
+        Canonical pollutant names, in the order used by load arrays.
+
+    Returns
+    -------
+    dict of str to float
+        Annual direct-feedlot load in kg/yr for each supported configured
+        pollutant, using the operation footprint and its paved-area curve
+        number.
+    """
     paved = float(op["paved_pct"])
     cn = _FEEDLOT_CN[min(int(paved // 25), 3)]
     forcing = dict(parameters)

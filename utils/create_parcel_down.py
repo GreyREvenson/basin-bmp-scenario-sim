@@ -25,6 +25,13 @@ except ImportError:  # Direct execution as python utils/create_parcel_down.py
 
 
 def parse_args():
+    """Parse command-line options for parcel drainage routing.
+
+    Returns
+    -------
+    argparse.Namespace
+        Validated argument values for the command-line workflow.
+    """
     parser = argparse.ArgumentParser(
         description="Derive a representative, acyclic parcel_down network using "
                     "WhiteboxTools D8 hydrology and parcel-origin drainage shares."
@@ -104,6 +111,13 @@ def parse_args():
 
 
 def setup_logging(level: str):
+    """Configure console logging at the requested severity.
+
+    Parameters
+    ----------
+    level : str
+        Requested logging level or Markdown heading level.
+    """
     logging.basicConfig(
         level=getattr(logging, level),
         format="%(asctime)s [%(levelname)s] %(message)s",
@@ -112,7 +126,16 @@ def setup_logging(level: str):
 
 
 def _reject_missing_parcel_geometries(gdf: gpd.GeoDataFrame, id_field: str) -> None:
-    """Never omit a parcel from drainage routing because its geometry is absent."""
+    """Never omit a parcel from drainage routing because its geometry is absent.
+
+    Parameters
+    ----------
+    gdf : gpd.GeoDataFrame
+        Parcel geometries with a declared CRS and the identifiers required
+        by the operation.
+    id_field : str
+        Column identifying each parcel uniquely.
+    """
     missing = gdf.geometry.isna() | gdf.geometry.is_empty
     if missing.any():
         pids = gdf.loc[missing, id_field].astype(str).tolist()
@@ -130,6 +153,20 @@ def read_parcels(parcels_path: str, id_field: str, layer: str | None = None) -> 
     Pyogrio does not expose it as a normal attribute. Recover the real FIDs,
     never a synthetic zero-based row index, when the requested field is the
     GeoPackage feature-ID column (e.g., ``pid``).
+
+    Parameters
+    ----------
+    parcels_path : str
+        Input parcel GeoPackage path.
+    id_field : str
+        Column identifying each parcel uniquely.
+    layer : str | None
+        Layer or table name selected within the input GeoPackage.
+
+    Returns
+    -------
+    geopandas.GeoDataFrame
+        Validated parcel geometries and recovered stable identifiers.
     """
     from pathlib import Path
 
@@ -203,6 +240,21 @@ def read_parcels(parcels_path: str, id_field: str, layer: str | None = None) -> 
 
 
 def reproject_to_match(gdf: gpd.GeoDataFrame, target_crs) -> gpd.GeoDataFrame:
+    """Reproject parcel geometries into the requested DEM CRS.
+
+    Parameters
+    ----------
+    gdf : gpd.GeoDataFrame
+        Parcel geometries with a declared CRS and the identifiers required
+        by the operation.
+    target_crs : pyproj.CRS or equivalent
+        Coordinate reference system used for the projected result.
+
+    Returns
+    -------
+    geopandas.GeoDataFrame
+        Parcel frame expressed in the requested coordinate reference system.
+    """
     if gdf.crs is None:
         raise ValueError("Parcels have no CRS. Please define a CRS before running.")
     if target_crs is None:
@@ -219,12 +271,30 @@ def rasterize_parcels(
     out_shape: Tuple[int, int],
     transform
 ) -> Tuple[np.ndarray, Dict[int, str], Dict[str, int]]:
-    """
-    Rasterize parcels to match DEM grid.
+    """Rasterize parcels to match DEM grid.
     Returns:
       - pid_raster: int array where each cell is code for parcel id, 0 for background
       - code_to_pid: dict mapping int code -> original pid (string repr)
       - pid_to_code: dict mapping original pid (string repr) -> int code
+
+    Parameters
+    ----------
+    gdf : gpd.GeoDataFrame
+        Parcel geometries with a declared CRS and the identifiers required
+        by the operation.
+    id_field : str
+        Column identifying each parcel uniquely.
+    out_shape : Tuple[int, int]
+        Number of rows and columns in the target raster grid.
+    transform : affine.Affine
+        Transformation from raster column/row coordinates to projected
+        coordinates.
+
+    Returns
+    -------
+    tuple
+        Parcel-code raster, code-to-original-ID mapping and inverse ID-to-
+        code mapping.
     """
     pids = gdf[id_field].astype(str).tolist()
     unique_pids = list(dict.fromkeys(pids))  # preserve order as in gdf
@@ -248,6 +318,18 @@ def _stage_drainage_output_paths(destinations: Dict[str, "Path"]) -> Dict[str, "
 
     If any destination is not writable, fail before modifying the GeoPackage.
     Each temporary file resides on the destination filesystem for replacement.
+
+    Parameters
+    ----------
+    destinations : dict of pathlib.Path
+        Named final routing output paths validated before temporary files
+        are allocated.
+
+    Returns
+    -------
+    dict of str to Path
+        Named temporary output paths beside the validated final
+        destinations; allocated files are cleaned if preparation fails.
     """
     from pathlib import Path
     resolved = [Path(p).resolve() for p in destinations.values()]
@@ -271,6 +353,7 @@ def _stage_drainage_output_paths(destinations: Dict[str, "Path"]) -> Dict[str, "
 
 
 def main():
+    """Build validated immediate-downstream parcel connections."""
     args = parse_args()
     setup_logging(args.log_level)
 

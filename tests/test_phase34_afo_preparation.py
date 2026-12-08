@@ -16,6 +16,20 @@ from basin_bmp_sim.science.afo.mass_balance import initialize_mass_balance
 from basin_bmp_sim.science.afo.feedlot_recovery import apply_afo_feedlot_manure_effect
 
 def _stochastic_package(root, mode):
+    """Write an AFO package with sampled allocation and management inputs.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Path used for the root fixture or test output.
+    mode : str
+        Scientific or execution mode selected for this test case.
+
+    Returns
+    -------
+    object
+        Constructed or selected ``path`` fixture value.
+    """
     if mode == "concentration_increment":
         path = _package(root / "afo.gpkg", allocation="sampled", selection="random")
     else:
@@ -75,6 +89,22 @@ def _stochastic_package(root, mode):
 
 
 def _run(root, mode, monkeypatch):
+    """Execute the configured synthetic model or evaluator test case.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Path used for the root fixture or test output.
+    mode : str
+        Scientific or execution mode selected for this test case.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+
+    Returns
+    -------
+    dict
+        Mapping of the configured fields returned to the caller.
+    """
     path = _stochastic_package(root, mode)
     ctx = Ctx(seed=543)
     ctx.pollutants = ["TN", "TP"]
@@ -109,11 +139,26 @@ def _run(root, mode, monkeypatch):
 
 
 def _forbid_reparsing(monkeypatch):
-    """A prepared realization must not consult raw input statistics again."""
+    """A prepared realization must not consult raw input statistics again.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     from basin_bmp_sim.config.annual import afo
     from basin_bmp_sim.science.afo import excretion, sampling
 
     def forbidden(*args, **kwargs):
+        """Inject the failure required by the surrounding regression case.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+        """
         pytest.fail("Raw AFO input statistics were parsed or validated during a realization")
 
     for module in (sampling, excretion, afo):
@@ -123,6 +168,17 @@ def _forbid_reparsing(monkeypatch):
 
 @pytest.mark.parametrize("mode", ["concentration_increment", "plet_rusle", "statistical"])
 def test_stochastic_afo_realization_matches_phase33(tmp_path, mode, monkeypatch):
+    """Verify stochastic AFO realization matches phase33.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    mode : str
+        Scientific or execution mode selected for this test case.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     expected = json.loads((Path(__file__).parent / "golden" / "phase34_afo_preparation.json").read_text())[mode]
     actual = _run(tmp_path, mode, monkeypatch)
     for key in ("assignments", "ledger", "recovery"):
@@ -134,6 +190,7 @@ def test_stochastic_afo_realization_matches_phase33(tmp_path, mode, monkeypatch)
 
 
 def test_prepared_named_parameters_preserve_fixed_and_distribution_forms():
+    """Verify prepared named parameters preserve fixed and distribution forms."""
     from basin_bmp_sim.config.annual.afo import _prepare_named
     raw = {"count": " ", "count_mean": 10, "count_std": 2, "other": "keep"}
     record = dict(raw)
@@ -150,6 +207,7 @@ def test_prepared_named_parameters_preserve_fixed_and_distribution_forms():
 
 
 def test_prepared_draw_keeps_runtime_physical_checks():
+    """Verify prepared draw keeps runtime physical checks."""
     from basin_bmp_sim.science.afo.sampling import _draw
     ctx = Ctx(seed=6)
     with pytest.raises(ValueError, match="n_fields"):

@@ -43,6 +43,19 @@ class StrategyComparisonConfig:
 
     @classmethod
     def read(cls, filename: str | Path) -> "StrategyComparisonConfig":
+        """Read and validate the ensemble comparison configuration.
+
+        Parameters
+        ----------
+        filename : str | Path
+            Named-strategy comparison configuration JSON to read.
+
+        Returns
+        -------
+        StrategyComparisonConfig
+            Validated configuration with normalized scientific and execution
+            settings.
+        """
         source = Path(filename).expanduser().resolve(strict=True)
         try:
             data = json.loads(source.read_text(encoding="utf-8"))
@@ -96,7 +109,20 @@ class StrategyComparisonConfig:
 
 
 def _pareto_flags(costs: list[float], benefits: list[float]) -> list[bool]:
-    """Minimize mean cost and maximize benefit; ties do not dominate."""
+    """Minimize mean cost and maximize benefit; ties do not dominate.
+
+    Parameters
+    ----------
+    costs : list[float]
+        Mean implementation costs in USD for the compared strategies.
+    benefits : list[float]
+        Mean environmental benefits in the declared response units.
+
+    Returns
+    -------
+    list of bool
+        Nondominance flags for minimized costs and maximized benefits.
+    """
     from basin_bmp_sim.analysis.pareto import pareto_flags
     if len(costs) != len(benefits):
         raise ValueError("Cost and benefit counts differ")
@@ -105,7 +131,23 @@ def _pareto_flags(costs: list[float], benefits: list[float]) -> list[bool]:
 
 def _load_and_compare(config: StrategyComparisonConfig,
                       target_config: DecisionSupportConfig) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Validate complete source files and calculate descriptive comparisons."""
+    """Validate complete source files and calculate descriptive comparisons.
+
+    Parameters
+    ----------
+    config : StrategyComparisonConfig
+        Named ensemble sources, primary target and declared scientific
+        comparability.
+    target_config : DecisionSupportConfig
+        Validated annual pollutant/outlet removal targets and optional
+        budget in USD.
+
+    Returns
+    -------
+    tuple of dict and list of dict
+        Comparison report and validated per-strategy records retaining
+        realization arrays for subsequent analyses.
+    """
     if config.primary_target is not None and config.primary_target not in {t.name for t in target_config.targets}:
         raise ValueError("primary_target must match a target name from decision-support config")
     primary = config.primary_target or target_config.targets[0].name
@@ -200,6 +242,16 @@ def _load_and_compare(config: StrategyComparisonConfig,
 
 
 def _atomic_text(path: Path, value: str) -> None:
+    """Atomically publish UTF-8 text beside its destination.
+
+    Parameters
+    ----------
+    path : Path
+        Final report or SVG destination; replacement is atomic for this
+        file.
+    value : str
+        Complete UTF-8 report or SVG contents to publish.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
@@ -221,6 +273,25 @@ def write_strategy_comparison(comparison_config: str | Path, target_config: str 
 
     This is post-processing: it NEVER modifies an ensemble, replay or checkpoint.
     Destinations are written atomically per file, not as a multi-file transaction.
+
+    Parameters
+    ----------
+    comparison_config : str | Path
+        JSON path for the named strategy sources and scientific-
+        comparability declarations.
+    target_config : str | Path
+        JSON path for annual pollutant/outlet removal targets and optional
+        budget.
+    destination : str | Path
+        Destination path at which the completed artifact is published.
+    charts_dir : str | Path | None
+        Optional directory in which deterministic comparison SVGs are
+        published.
+
+    Returns
+    -------
+    pathlib.Path
+        Published comparison report path.
     """
     config_path = Path(comparison_config).expanduser().resolve(strict=True)
     target_path = Path(target_config).expanduser().resolve(strict=True)
@@ -248,6 +319,7 @@ def write_strategy_comparison(comparison_config: str | Path, target_config: str 
 
 
 def main() -> None:
+    """Compare completed annual ensembles from command-line arguments."""
     import argparse
     parser = argparse.ArgumentParser(description="Compare completed annual strategy ensembles")
     parser.add_argument("comparison_config", type=Path)

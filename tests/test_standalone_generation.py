@@ -12,6 +12,15 @@ from basin_bmp_sim.execution.generate_inventory import generate_inventories
 
 
 def strategy():
+    """Construct a physical inventory strategy with known eligibility and costs.
+
+    Returns
+    -------
+    dict
+        Fixture mapping containing ``schema_version``, ``base_seed``,
+        ``n_realizations``, ``max_placements``, ``practices``, ``parcels``,
+        ``deterministic_design``.
+    """
     return {
         "schema_version": 1, "base_seed": 42, "n_realizations": 3, "max_placements": 10,
         "practices": [{"cps": 340, "weight": 1, "cost_components": [
@@ -27,6 +36,7 @@ def strategy():
 
 
 def test_reproducible_physical_inventory_and_costs():
+    """Verify reproducible physical inventory and costs."""
     prepared = BMPStrategy(strategy())
     seed = next(prepared.worker_seeds())
     result = prepared.generate(1, seed)
@@ -43,6 +53,7 @@ def test_reproducible_physical_inventory_and_costs():
 
 
 def test_cost_uncertainty_is_independent_of_physical_inventory_without_budget():
+    """Verify cost uncertainty is independent of physical inventory without budget."""
     cfg = strategy()
     cfg["deterministic_design"] = False
     original = BMPStrategy(cfg).generate(1, 7)
@@ -54,6 +65,7 @@ def test_cost_uncertainty_is_independent_of_physical_inventory_without_budget():
 
 
 def test_hard_budget_and_missing_costs():
+    """Verify hard budget and missing costs."""
     cfg = strategy()
     cfg["practices"] = cfg["practices"][:1]
     cfg["parcels"][0]["eligible_cps"] = [340]
@@ -72,6 +84,7 @@ def test_hard_budget_and_missing_costs():
 
 
 def test_wetland_treats_noneligible_upstream_domain():
+    """Verify wetland treats noneligible upstream domain."""
     cfg = strategy()
     cfg["deterministic_design"] = False
     cfg["practices"] = [{"cps": 656, "weight": 1}]
@@ -99,6 +112,15 @@ def test_wetland_treats_noneligible_upstream_domain():
     (lambda c: c["practices"][0]["cost_components"][0].update(unit="usd/m"), "realized design length"),
 ])
 def test_invalid_strategy_rejected(mutate, match):
+    """Verify invalid strategy rejected.
+
+    Parameters
+    ----------
+    mutate : object
+        Mutation applied to the otherwise valid test input.
+    match : str
+        Pattern expected in the reported error or diagnostic text.
+    """
     cfg = strategy()
     mutate(cfg)
     with pytest.raises(ValueError, match=match):
@@ -106,6 +128,13 @@ def test_invalid_strategy_rejected(mutate, match):
 
 
 def test_file_workflow_and_no_overwrite(tmp_path):
+    """Verify file workflow and no overwrite.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     source = tmp_path / "strategy.yaml"
     source.write_text(yaml.safe_dump(strategy()), encoding="utf-8")
     output = tmp_path / "run"
@@ -122,9 +151,25 @@ def test_file_workflow_and_no_overwrite(tmp_path):
 
 
 def test_failed_export_remains_incomplete(tmp_path, monkeypatch):
+    """Verify failed export remains incomplete.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     source = tmp_path / "strategy.yaml"
     source.write_text(yaml.safe_dump(strategy()), encoding="utf-8")
     def fail(*args):
+        """Inject the failure required by the surrounding regression case.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        """
         raise ValueError("test failure")
     monkeypatch.setattr(BMPStrategy, "generate", fail)
     with pytest.raises(ValueError, match="test failure"):
@@ -133,6 +178,7 @@ def test_failed_export_remains_incomplete(tmp_path, monkeypatch):
 
 
 def test_import_does_not_load_scientific_model():
+    """Verify import does not load scientific model."""
     code = ("import sys; from basin_bmp_sim.execution.generate_inventory import generate_inventories; "
             "assert not any(m.startswith(('basin_bmp_sim.science', 'basin_bmp_sim.interfaces')) for m in sys.modules)")
     from pathlib import Path
@@ -143,6 +189,7 @@ def test_import_does_not_load_scientific_model():
 
 
 def test_custom_practice_can_use_existing_physical_design_family():
+    """Verify custom practice can use existing physical design family."""
     cfg = strategy()
     cfg['practices'] = [{'cps': 8001, 'weight': 1, 'design_family': 'grassed',
                          'cost_components': [{'unit': 'usd/m', 'statistics': {'value': 2}}]}]
@@ -157,6 +204,7 @@ def test_custom_practice_can_use_existing_physical_design_family():
 
 
 def test_custom_wetland_design_requires_connectivity():
+    """Verify custom wetland design requires connectivity."""
     cfg = strategy()
     cfg['practices'][0]['design_family'] = 'wetland'
     with pytest.raises(ValueError, match='downstream_pid'):
@@ -171,6 +219,13 @@ def test_custom_wetland_design_requires_connectivity():
 
 @pytest.mark.parametrize('family', ['custom', None, [], True])
 def test_invalid_explicit_design_family(family):
+    """Verify invalid explicit design family.
+
+    Parameters
+    ----------
+    family : None or bool or list or str
+        Family selected by the parameterized test.
+    """
     cfg = strategy()
     cfg['practices'][0]['design_family'] = family
     with pytest.raises(ValueError, match='design_family'):
@@ -178,6 +233,7 @@ def test_invalid_explicit_design_family(family):
 
 
 def test_default_design_family_is_numerically_unchanged_when_explicit():
+    """Verify default design family is numerically unchanged when explicit."""
     cfg = strategy()
     cfg['deterministic_design'] = False
     original = BMPStrategy(cfg).generate(1, 7)

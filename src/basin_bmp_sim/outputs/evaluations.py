@@ -17,6 +17,24 @@ from basin_bmp_sim.outputs.inventories import inventory_filename
 
 
 def _evaluation_filename(inventory_id, parameter_set_id=None, replicate_id=None):
+    """Construct the canonical filename for one scientific evaluation.
+
+    Parameters
+    ----------
+    inventory_id : int
+        Positive one-based physical inventory identifier.
+    parameter_set_id : int or None, optional
+        Outer parameter-set ID, or None for the single-evaluation legacy layout.
+    replicate_id : int or None, optional
+        Replicate ID paired with the parameter-set ID, or None for the legacy
+        layout.
+
+    Returns
+    -------
+    str
+        Inventory filename optionally suffixed by outer parameter-set and
+        replicate IDs.
+    """
     if parameter_set_id is None:
         return f"evaluation_{inventory_id}.json"
     return f"evaluation_{inventory_id}_{parameter_set_id}_{replicate_id}.json"
@@ -27,6 +45,30 @@ class EvaluationWriter:
 
     def __init__(self, root, config_bytes, plan, inventory_ids, *, inventory_dir,
                  inventory_manifest_hash, parameter_draws, asset_snapshot, software):
+        """Reserve an incomplete evaluation output and snapshot its configuration.
+
+        Parameters
+        ----------
+        root : pathlib.Path
+            Resolved directory containing the run artifacts.
+        config_bytes : bytes
+            Exact submitted evaluation YAML bytes retained in the output.
+        plan : EvaluationPlan
+            Validated metrics, scientific experiment, seed and requested capability
+            declarations.
+        inventory_ids : sequence of int
+            Ordered physical inventory IDs defining the selected experiment grid.
+        inventory_dir : str or pathlib.Path
+            Directory containing a completed physical inventory ensemble.
+        inventory_manifest_hash : str
+            SHA-256 digest of the exact source inventory manifest.
+        parameter_draws : mapping of int to dict
+            Realized outer parameter values keyed by parameter-set ID.
+        asset_snapshot : dict
+            Recorded file paths and digests for all declared scientific assets.
+        software : dict
+            Recorded framework source hashes and runtime dependency versions.
+        """
         self.root = root
         self._hashes = {}
         experiment = plan.experiment
@@ -53,18 +95,53 @@ class EvaluationWriter:
             stream.write(config_bytes)
 
     def write_result(self, result):
+        """Write one immutable result and register its content hash.
+
+        Parameters
+        ----------
+        result : dict
+            Validated evaluation result with physical identity and declared metric
+            values.
+        """
         name = _evaluation_filename(result["realization_id"], result.get("parameter_set_id"), result.get("replicate_id"))
         path = self.root / name
         write_json(path, result)
         self._hashes[name] = _file_content_sha256(path)
 
     def write_summary(self, summary):
+        """Write the ensemble summary before publishing completion.
+
+        Parameters
+        ----------
+        summary : dict
+            Computed ensemble summary to serialize or validate.
+
+        Returns
+        -------
+        str
+            SHA-256 digest of the exact serialized summary bytes.
+        """
         path = self.root / "summary.json"
         write_json(path, {**summary, "metrics_schema": self._manifest["metrics"]})
         return _file_content_sha256(path)
 
     def complete(self, summary_hash, rng_policy) -> Path:
-        """Verify the published bytes before replacing the incomplete run manifest."""
+        """Validate result coverage and publish the completed evaluation manifest.
+
+        Parameters
+        ----------
+        summary_hash : str
+            SHA-256 digest of the serialized ensemble summary.
+        rng_policy : str or None
+            Evaluator-declared random-stream policy, or None when no policy is
+            declared.
+
+        Returns
+        -------
+        pathlib.Path
+            Completed evaluation manifest after verifying all recorded artifact
+            hashes.
+        """
         manifest = self._manifest
         requested = manifest["requested_realizations"]
         if (len(self._hashes) != manifest.get("requested_evaluations", requested)
@@ -85,12 +162,35 @@ class EvaluationWriter:
 
 
 def read_evaluation_summary(root: Path, manifest: dict) -> dict:
-    """Load the summary bound to a completed evaluation manifest."""
+    """Load an ensemble summary whose bytes match the completed manifest.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+    manifest : dict
+        Completed run manifest containing identities and artifact hashes.
+
+    Returns
+    -------
+    dict
+        Decoded summary after verifying its content digest.
+    """
     return decode_json(read_verified_bytes(root / "summary.json", manifest["summary_sha256"]))
 
 
 def recheck_evaluation_files(root, manifest, manifest_digest):
-    """Verify an already validated evaluation snapshot again before publication."""
+    """Reject source or result artifacts changed since initial verification.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+    manifest : dict
+        Completed run manifest containing identities and artifact hashes.
+    manifest_digest : str
+        SHA-256 digest of the exact manifest bytes originally verified.
+    """
     read_verified_bytes(root / "run_manifest.json", manifest_digest)
     read_verified_bytes(root / "evaluation.yaml", manifest["evaluation_config_sha256"])
     read_verified_bytes(root / "summary.json", manifest["summary_sha256"])
@@ -102,6 +202,25 @@ def recheck_evaluation_files(root, manifest, manifest_digest):
 
 
 def load_evaluations(root, inventories, hashes, inventory_digest):
+    """Validate and load the complete crossed grid of immutable evaluation records.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+    inventories : mapping of int to dict
+        Validated physical inventory records keyed by their realization IDs.
+    hashes : mapping of str to str
+        Expected artifact SHA-256 digests keyed by filename.
+    inventory_digest : str
+        SHA-256 digest of the source physical-inventory manifest.
+
+    Returns
+    -------
+    tuple
+        Evaluation records, declared metrics, manifest digest and validated
+        manifest covering the complete selected experiment grid.
+    """
     raw, digest = read_bytes_with_sha256(root / 'run_manifest.json')
     m = decode_json(raw)
     if (not isinstance(m, dict) or m.get('kind') != 'bmp_inventory_evaluation_ensemble' or m.get('status') != 'complete'

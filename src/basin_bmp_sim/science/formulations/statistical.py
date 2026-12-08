@@ -9,7 +9,37 @@ from basin_bmp_sim.science.random_streams import scientific_stream
 
 
 def initialize_statistical_baseline(ctx, n_pol, logger, *, response_state: AnnualResponseState):
-    """Sample baseline parcel and pathway pollutant loads."""
+    """Sample baseline parcel and pathway pollutant loads.
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext or object
+        Annual scientific context providing the full parcel/pollutant order,
+        prepared model inputs, named random streams, and scientific
+        configuration; realization loads are owned separately by the response
+        state.
+    n_pol : int
+        Number of pollutants in the configured array order.
+    logger : logging.Logger
+        Logger receiving validation, preparation, or realization diagnostics;
+        framework loggers also support the verbose level.
+    response_state : AnnualResponseState
+        Mutable response state for the current realization, including pathway
+        loads and AFO accounting.
+
+    Returns
+    -------
+    baseline_load_rates : numpy.ndarray
+        Areal loads in kg/ha/yr, shaped ``(n_parcels, n_pollutants)``.
+    load_state : PletRusleState or None
+        Sampled PLET parameter/concentration/pathway state, or ``None`` for
+        the statistical formulation.
+    afo_assignments : list of dict
+        Realized operation-to-manure-receiver assignments.
+    manure_mass_ledger : list of dict
+        Baseline manure production/allocation/export records in kg/yr; empty
+        when mass-based manure loading is not enabled.
+    """
     load_state = None
     afo_assignments = []
     manure_mass_ledger = []
@@ -20,6 +50,27 @@ def initialize_statistical_baseline(ctx, n_pol, logger, *, response_state: Annua
     load_rate_cache: Dict[Tuple[str, str], float] = {}
 
     def sample_load(row: Dict[str, Any], pid: str, pollutant: str, pathway: str) -> float:
+        """Sample a parcel pollutant load using its named scientific stream.
+
+        Parameters
+        ----------
+        row : mapping
+            Canonical distribution statistics and sampling-scope metadata for one
+            statistical areal load rate in kg/ha/yr.
+        pid : str
+            Parcel ID used to resolve independent or shared scientific sampling
+            identity.
+        pollutant : str
+            Canonical pollutant name, usually TN, TP, or TSS.
+        pathway : str
+            Transport-pathway identifier used for this load or random stream.
+
+        Returns
+        -------
+        float
+            Parcel pollutant load rate in kg/ha/yr, reused within the realization
+            when rows share the declared sample-group identity.
+        """
         key = sample_group_key(
             row, pid=pid, variable=f"load_rate:{pollutant}:{pathway}"
         )

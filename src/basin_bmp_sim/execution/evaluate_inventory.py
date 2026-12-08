@@ -32,6 +32,21 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
     The factory receives (parameters, input_files) and returns a callable
     (inventory, rng). The bundled formulation discovers its file dependencies; external plugins
     must explicitly declare their scientific dependencies.
+
+    Parameters
+    ----------
+    config_path : str or pathlib.Path
+        Path to the workflow YAML configuration.
+    inventory_dir : str or pathlib.Path
+        Directory containing a completed physical inventory ensemble.
+    output_dir : str or pathlib.Path
+        Destination directory for workflow outputs.
+
+    Returns
+    -------
+    pathlib.Path
+        Completed evaluation manifest after the full selected experiment grid,
+        evaluator cleanup and input provenance checks succeed.
     """
     source = Path(config_path).resolve(strict=True)
     raw = source.read_bytes()
@@ -112,6 +127,19 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
 
 
 def main(argv=None):
+    """Evaluate a completed physical inventory ensemble from CLI configuration.
+
+    Parameters
+    ----------
+    argv : sequence of str or None, optional
+        Command-line arguments; None uses the process command line.
+
+    Returns
+    -------
+    int
+        Zero on success; validation or execution failures terminate through
+        argparse.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("configuration", help="Evaluation YAML (trusted Python factory)")
     parser.add_argument("inventory_dir", help="Complete standalone inventory directory")

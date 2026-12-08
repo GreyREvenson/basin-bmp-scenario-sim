@@ -18,6 +18,16 @@ from basin_bmp_sim.analysis.evaluation_summaries import distribution
 
 
 def _add(moment, value):
+    """Update count, mean and squared-deviation sum with one finite observation.
+
+    Parameters
+    ----------
+    moment : list
+        Mutable online moment state: count, mean, squared-deviation sum,
+        minimum and maximum; empty before initialization.
+    value : float
+        Selected finite scientific response or online observation.
+    """
     value = finite(value, 'streaming observation')
     if not moment:
         moment[:] = [1, value, 0., value, value]
@@ -30,6 +40,20 @@ def _add(moment, value):
 
 
 def _stats(moment):
+    """Convert online moments into an inspectable descriptive summary.
+
+    Parameters
+    ----------
+    moment : list
+        Mutable online moment state: count, mean, squared-deviation sum,
+        minimum and maximum; empty before initialization.
+
+    Returns
+    -------
+    dict or None
+        Count, mean, sample SD and extrema, or None when no observations
+        exist.
+    """
     if not moment:
         return None
     n, mean, m2, lo, hi = moment
@@ -38,15 +62,56 @@ def _stats(moment):
 
 
 def _count(mapping, key, amount=1):
+    """Increment a named counter in place.
+
+    Parameters
+    ----------
+    mapping : dict
+        Mutable mapping in which a counter is incremented.
+    key : str
+        Stable mapping key used to retrieve or update the stored value.
+    amount : int
+        Increment added to the selected counter.
+    """
     mapping[key] = mapping.get(key, 0) + amount
 
 
 def _key(*items):
+    """Encode stable composite keys without ambiguity from delimiters.
+
+    Parameters
+    ----------
+    *items : tuple
+        Additional key components retained in their given order.
+
+    Returns
+    -------
+    str
+        Compact JSON representation of the composite key.
+    """
     return json.dumps(items, separators=(',', ':'), ensure_ascii=False)
 
 
 def _decision(state, row, targets, budget, effectiveness):
-    """Store counts, including unknown budget status, not individual decisions."""
+    """Store counts, including unknown budget status, not individual decisions.
+
+    Parameters
+    ----------
+    state : dict
+        Mutable accumulated analysis state; callers retain it across
+        successive evaluations.
+    row : dict
+        One verified scientific evaluation or strategy-summary record.
+    targets : sequence of dict
+        Validated named environmental thresholds with metric, location,
+        quantity and inclusive comparison operator.
+    budget : float or None
+        Whole-inventory affordability threshold in USD; None disables the
+        budget comparison.
+    effectiveness : dict or None
+        Paired-change selector and favorable direction for cost per
+        beneficial unit; None disables this calculation.
+    """
     _count(state, 'n')
     hits = {t['name']: target_attained(metric_value(row, t), t) for t in targets}
     for name, hit in hits.items():
@@ -78,8 +143,46 @@ def _decision(state, row, targets, budget, effectiveness):
 
 
 def _decision_report(state, targets, budget, effectiveness):
+    """Convert accumulated decision counters into empirical fractions.
+
+    Parameters
+    ----------
+    state : dict
+        Mutable accumulated analysis state; callers retain it across
+        successive evaluations.
+    targets : sequence of dict
+        Validated named environmental thresholds with metric, location,
+        quantity and inclusive comparison operator.
+    budget : float or None
+        Whole-inventory affordability threshold in USD; None disables the
+        budget comparison.
+    effectiveness : dict or None
+        Paired-change selector and favorable direction for cost per
+        beneficial unit; None disables this calculation.
+
+    Returns
+    -------
+    dict
+        Empirical attainment fractions and cost-effectiveness statistics
+        from online counters.
+    """
     n = state['n']
     def bounds(yes, unknown=0):
+        """Summarize confirmed and unknown attainment using the full denominator.
+
+        Parameters
+        ----------
+        yes : int
+            Number of evaluations with confirmed attainment.
+        unknown : int
+            Number of evaluations whose attainment cannot be decided from
+            recorded information.
+
+        Returns
+        -------
+        dict
+            Counts and empirical fractions for the recorded population.
+        """
         return {'n': n, 'attained': yes, 'unknown': unknown,
                 'fraction_lower': yes/n, 'fraction_upper': (yes+unknown)/n}
     result = {'n_evaluations': n, 'targets': {t['name']: bounds(state['targets'][t['name']]) for t in targets}}
@@ -99,12 +202,33 @@ def _decision_report(state, targets, budget, effectiveness):
 
 
 def new_state():
+    """Create an empty serializable streaming-analysis state.
+
+    Returns
+    -------
+    dict
+        Empty state suitable for repeated streaming updates and checkpoint
+        serialization.
+    """
     return {'n': 0, 'bmp_count': [], 'cost': [], 'stops': {}, 'spatial': {},
             'practices': {}, 'metrics': {}, 'decisions': {}, 'conditional': {}}
 
 
 def _reservoir(sample, value, n, capacity):
-    """Uniform reservoir, keyed by observation index, independent of model RNG."""
+    """Uniform reservoir, keyed by observation index, independent of model RNG.
+
+    Parameters
+    ----------
+    sample : list
+        Mutable bounded reservoir of previously observed scalar values.
+    value : float
+        Selected finite scientific response or online observation.
+    n : int
+        One-based count of observations seen, including the current
+        observation.
+    capacity : int
+        Maximum number of observations retained in the sample.
+    """
     if len(sample) < capacity:
         sample.append(value)
     else:
@@ -123,7 +247,40 @@ def _reservoir(sample, value, n, capacity):
 
 
 def update(state, inventory, rows, metrics, targets, budget, spatial, practice_codes, quantile_sample_size=0, effectiveness=None):
-    """Consume exactly one inventory and its complete balanced scientific grid."""
+    """Consume exactly one inventory and its complete balanced scientific grid.
+
+    Parameters
+    ----------
+    state : dict
+        Mutable accumulated analysis state; callers retain it across
+        successive evaluations.
+    inventory : dict
+        Validated physical inventory containing ordered placements, their
+        costs and treatment designs.
+    rows : sequence of dict
+        All parameter-set/replicate responses for exactly one inventory,
+        ordered by set then replicate.
+    metrics : sequence of MetricSpec
+        Declared scalar metrics, including units, spatial locations and
+        paired-baseline support.
+    targets : sequence of dict
+        Validated named environmental thresholds with metric, location,
+        quantity and inclusive comparison operator.
+    budget : float or None
+        Whole-inventory affordability threshold in USD; None disables the
+        budget comparison.
+    spatial : bool
+        Whether to maintain parcel and feature occurrence counters.
+    practice_codes : sequence of int
+        Configured practice codes, including practices with no observed
+        installations.
+    quantile_sample_size : int
+        Maximum retained scalar observations per metric/location/quantity;
+        zero disables pooled quantiles.
+    effectiveness : dict or None
+        Paired-change selector and favorable direction for cost per
+        beneficial unit; None disables this calculation.
+    """
     state['n'] += 1
     _add(state['bmp_count'], inventory['bmp_count'])
     if inventory['total_cost_usd'] is not None:
@@ -172,6 +329,40 @@ def update(state, inventory, rows, metrics, targets, budget, spatial, practice_c
 
 
 def report(state, resolved, metrics, targets, budget, spatial, experiment, effectiveness=None):
+    """Build scientific, physical and decision summaries from online state.
+
+    Parameters
+    ----------
+    state : dict
+        Mutable accumulated analysis state; callers retain it across
+        successive evaluations.
+    resolved : dict
+        Resolved physical strategy, including parcel and practice
+        definitions and optional features.
+    metrics : sequence of MetricSpec
+        Declared scalar metrics, including units, spatial locations and
+        paired-baseline support.
+    targets : sequence of dict
+        Validated named environmental thresholds with metric, location,
+        quantity and inclusive comparison operator.
+    budget : float or None
+        Whole-inventory affordability threshold in USD; None disables the
+        budget comparison.
+    spatial : bool
+        Whether to maintain parcel and feature occurrence counters.
+    experiment : ExperimentSpec or None
+        Validated crossed-experiment specification, or None for ordinary
+        evaluation.
+    effectiveness : dict or None
+        Paired-change selector and favorable direction for cost per
+        beneficial unit; None disables this calculation.
+
+    Returns
+    -------
+    dict
+        Completed streaming summary with optional spatial, quantile and
+        experiment statistics.
+    """
     n = state['n']
     result = {'n_inventories': n, 'n_evaluations': state['decisions']['n'],
               'bmp_count': _stats(state['bmp_count']),
@@ -213,6 +404,18 @@ def report(state, resolved, metrics, targets, budget, spatial, experiment, effec
     if spatial:
         counts = state['spatial']
         def occurrence(*key):
+            """Look up an implementation occurrence count and empirical frequency.
+
+            Parameters
+            ----------
+            *key : tuple
+                Additional key components retained in their given order.
+
+            Returns
+            -------
+            dict
+                Counts and empirical fractions for the recorded population.
+            """
             c = counts.get(_key(*key), 0)
             return {'count': c, 'fraction': c/n}
         parcels = resolved['parcels']

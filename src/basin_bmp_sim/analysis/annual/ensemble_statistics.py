@@ -7,13 +7,37 @@ from basin_bmp_sim.outputs.annual_ensemble import (
 )
 
 def population_statistics(data: np.ndarray) -> dict[str, Any]:
-    """Cross-scenario descriptive statistics, axis 0 is always realization."""
+    """Cross-scenario descriptive statistics, axis 0 is always realization.
+
+    Parameters
+    ----------
+    data : np.ndarray
+        Aligned numerical response values with realization along axis zero.
+
+    Returns
+    -------
+    dict
+        Population moments, extrema and empirical quantiles along the
+        realization axis.
+    """
     values = np.asarray(data, dtype=np.float64)
     if values.ndim < 1 or values.shape[0] == 0 or not np.isfinite(values).all():
         raise ValueError("Ensemble statistics require nonempty finite scenario values")
     quantiles = np.percentile(values, [5, 50, 95], axis=0)
 
     def as_json(value):
+        """Convert NumPy statistics into JSON-compatible scalar or list values.
+
+        Parameters
+        ----------
+        value : numpy.ndarray or numpy scalar
+            Computed statistic, retaining any pollutant and outlet dimensions.
+
+        Returns
+        -------
+        float or list
+            JSON-compatible representation preserving array nesting.
+        """
         return np.asarray(value).tolist()
 
     return {
@@ -36,6 +60,28 @@ def summarize_ensemble(records: Sequence[Mapping[str, Any]], *,
     independent annual stochastic realizations, *not* temporal variation.
     No negative load reduction is clipped. Percentiles use NumPy linear
     interpolation; standard deviations use the population denominator N.
+
+    Parameters
+    ----------
+    records : Sequence[Mapping[str, Any]]
+        Verified annual realization or strategy records with aligned
+        response arrays.
+    backend : str
+        Identifier of the scientific backend recorded in the historical
+        result schema.
+    base_seed : int
+        Unsigned base seed recorded for the annual ensemble.
+    first_scenario_id : int
+        First one-based annual realization identifier.
+    include_scenarios : bool
+        Whether to retain individual scenario records alongside aggregate
+        statistics.
+
+    Returns
+    -------
+    dict
+        Annual ensemble summaries with index provenance and optional
+        individual scenarios.
     """
     if not records:
         raise ValueError("Ensemble must contain at least one scenario")

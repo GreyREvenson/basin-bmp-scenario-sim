@@ -31,6 +31,31 @@ def validate_named_parameter_stats(
     Only the *supplied* center, value, endpoints and percentiles are checked
     against ``low``/``high``. A nonnegative ``sd`` is allowed for a normal
     distribution because bounded sampling truncates to the physical domain.
+
+    Parameters
+    ----------
+    row : mapping
+        One input row, including its statistics and optional unit metadata.
+    parameter : str
+        Wide-format parameter prefix, for example count or export_fraction.
+    label : str
+        Context included in validation errors and diagnostics.
+    required : bool, optional
+        Whether an absent fixed value and absent distribution is an error.
+    low : float or None, optional
+        Optional physical lower bound for supplied centers, endpoints and
+        percentiles.
+    high : float or None, optional
+        Optional inclusive physical upper bound for supplied statistics other
+        than sd.
+    exclusive_low : bool, optional
+        Whether values must be strictly greater than low.
+
+    Returns
+    -------
+    dict of str to float
+        Normalized canonical statistics, or an empty mapping when optional input
+        is absent.
     """
     name = str(parameter).strip().lower()
     columns = {str(k).strip().lower(): v for k, v in row.items()}
@@ -97,7 +122,15 @@ def validate_numeric_distribution_rows(df: pd.DataFrame, label: str) -> None:
 
 
 def validate_numeric_stats(stats: Mapping[str, float], label: str) -> None:
-    """Check canonical statistics without building an intermediate table."""
+    """Check canonical statistics without building an intermediate table.
+
+    Parameters
+    ----------
+    stats : mapping of str to float
+        Fixed value or canonical distribution statistics to validate or convert.
+    label : str
+        Context included in validation errors and diagnostics.
+    """
     if not stats:
         raise ValueError(f"{label} has no fixed value or distribution statistics")
     has_value = "value" in stats

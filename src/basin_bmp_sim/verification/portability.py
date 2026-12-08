@@ -31,11 +31,37 @@ from basin_bmp_sim.verification.study_inputs import prepare_verification_study
 
 
 def _tree_hashes(root):
+    """Fingerprint every file beneath a verification output directory.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+
+    Returns
+    -------
+    dict of str to str
+        Sorted relative POSIX filenames mapped to exact content SHA-256 digests.
+    """
     return {p.relative_to(root).as_posix(): sha256_file(p)
             for p in sorted(root.rglob('*')) if p.is_file()}
 
 
 def _record_digest(records):
+    """Hash an ordered stream of canonical scientific records.
+
+    Parameters
+    ----------
+    records : iterable of dict
+        Verified retained inventories or evaluations in deterministic identity
+        order.
+
+    Returns
+    -------
+    dict
+        Record count and SHA-256 digest of newline-separated canonical record
+        encodings.
+    """
     digest, count = sha256(), 0
     for record in records:
         digest.update(canonical_bytes(record))
@@ -45,7 +71,19 @@ def _record_digest(records):
 
 
 def _scientific_results(root):
-    """Read verified immutable outputs, excluding location-dependent run metadata."""
+    """Read verified immutable outputs, excluding location-dependent run metadata.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved directory containing the run artifacts.
+
+    Returns
+    -------
+    list of dict
+        Per-strategy scientific summary and retained-record identities without
+        absolute output locations.
+    """
     plan = decode_json((root / 'study_plan.json').read_bytes())
     results = []
     for row in plan['strategies']:
@@ -63,7 +101,20 @@ def _scientific_results(root):
 
 
 def _spawned_study(source, output, workers, connection):
-    """Importable real spawn target; the study itself creates its worker pool."""
+    """Importable real spawn target; the study itself creates its worker pool.
+
+    Parameters
+    ----------
+    source : str or pathlib.Path
+        Configured verification study to run unchanged.
+    output : str or pathlib.Path
+        New study output directory owned by the spawned verification run.
+    workers : int
+        Positive number of evaluator processes; one runs serially in the parent.
+    connection : multiprocessing.connection.Connection
+        Pipe endpoint used to exchange messages with one evaluator worker
+        session.
+    """
     try:
         manifest = run_study(source, output, workers=workers)
         connection.send({
@@ -80,6 +131,23 @@ def _spawned_study(source, output, workers, connection):
 
 
 def _run_spawned_study(source, output, workers):
+    """Run a study in a real spawned process and validate its completion message.
+
+    Parameters
+    ----------
+    source : str or pathlib.Path
+        Configured verification study to execute unchanged.
+    output : str or pathlib.Path
+        New study output directory owned by the spawned verification run.
+    workers : int
+        Positive number of evaluator processes; one runs serially in the parent.
+
+    Returns
+    -------
+    dict
+        Observed successful completion, manifest path, spawn start method and
+        child process/platform identity.
+    """
     context = multiprocessing.get_context('spawn')
     receiving, sending = context.Pipe(duplex=False)
     process = context.Process(target=_spawned_study, args=(str(source), str(output), workers, sending))
@@ -117,6 +185,20 @@ def verify_portability(study_path, *, workers=2) -> dict:
     Resume is tested on a completed checkpoint. Interrupted-run recovery and
     abrupt worker failure have separate regression tests; this report does not
     claim to exercise those faults for arbitrary user models.
+
+    Parameters
+    ----------
+    study_path : str or pathlib.Path
+        Path to the study YAML declaring strategies, evaluation and analysis
+        settings.
+    workers : int, optional
+        Spawned evaluator worker count between two and 64.
+
+    Returns
+    -------
+    dict
+        Current-host evidence for serial/parallel scientific agreement,
+        unchanged completed resume, reporting and source provenance.
     """
     workers = integer(workers, 'verification workers', 2, 64)
     system = platform.system()
@@ -182,6 +264,13 @@ def verify_portability(study_path, *, workers=2) -> dict:
 
 
 def main(argv=None):
+    """Execute current-host study portability probes and publish their evidence.
+
+    Parameters
+    ----------
+    argv : sequence of str or None, optional
+        Command-line arguments; None uses the process command line.
+    """
     parser = argparse.ArgumentParser(description='Run a configured streaming study serially and with spawned workers, then verify resume and reporting.')
     parser.add_argument('study_yaml')
     parser.add_argument('report_json')

@@ -32,6 +32,24 @@ class AnnualPlacementContext:
         self, cfg: Mapping[str, Any], scientific_inputs: PreparedAnnualInputs,
         placement_inputs: PreparedPlacementInputs, logger: logging.Logger, seed: int,
     ) -> None:
+        """Prepare isolated mutable placement inputs and a worker-local random stream.
+
+        Parameters
+        ----------
+        cfg : mapping
+            Resolved native annual model and placement configuration.
+        scientific_inputs : PreparedAnnualInputs
+            Validated scientific domain, ordered parcel geometry and BMP response
+            distributions.
+        placement_inputs : PreparedPlacementInputs
+            Physical selection weights, eligible practices, design quantities and
+            cost inputs.
+        logger : logging.Logger
+            Logger receiving diagnostic and progress messages.
+        seed : int
+            Unsigned worker seed reproducing the native realization random draw
+            sequence.
+        """
         self.cfg = deepcopy(cfg)
         self.logger = logger
         self.rng = np.random.default_rng(seed)

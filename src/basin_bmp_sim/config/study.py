@@ -22,12 +22,40 @@ from basin_bmp_sim.config.strategy import absolute_strategy_paths, strategy_sour
 
 
 def _boolean(value, label):
+    """Require an explicit Boolean configuration value.
+
+    Parameters
+    ----------
+    value : bool
+        Configuration flag requiring an actual Boolean rather than a truthy
+        scalar.
+    label : str
+        Input/table label included in validation errors and diagnostics.
+
+    Returns
+    -------
+    bool
+        The unchanged Boolean input.
+    """
     if type(value) is not bool:
         raise ValueError(f'{label} must be boolean')
     return value
 
 
 def _workflow_options(cfg):
+    """Validate workflow-specific execution and record-retention settings.
+
+    Parameters
+    ----------
+    cfg : dict
+        Study configuration containing execution workflow, optional streaming
+        controls, and publication/analysis settings.
+
+    Returns
+    -------
+    tuple
+        Workflow name, GIS-export flag, and validated streaming options.
+    """
     workflow = cfg.get('workflow', 'streaming')
     if workflow not in ('streaming', 'decoupled'):
         raise ValueError('workflow must be streaming or decoupled')
@@ -51,6 +79,17 @@ def _workflow_options(cfg):
 
 
 def _validate_analysis_options(analysis, metrics):
+    """Validate study analysis settings against the declared metric schema.
+
+    Parameters
+    ----------
+    analysis : dict
+        Study analysis options, including targets, budget, objectives, or cost-
+        effectiveness settings.
+    metrics : sequence of MetricSpec
+        Declared environmental metrics, including units, locations, and paired-
+        baseline flags.
+    """
     fields(analysis, set(), {'budget_usd', 'cost_effectiveness', 'objectives',
                             'scientific_comparability_confirmed', 'pareto_significant_digits'}, 'analysis options')
     if 'budget_usd' in analysis:
@@ -66,6 +105,16 @@ def _validate_analysis_options(analysis, metrics):
 
 
 def _validate_plot_options(plots, metrics):
+    """Validate requested plot families and metric/location filters.
+
+    Parameters
+    ----------
+    plots : dict
+        Requested plot families and optional metric/location filters.
+    metrics : sequence of MetricSpec
+        Declared environmental metrics, including units, locations, and paired-
+        baseline flags.
+    """
     fields(plots, set(), {'kinds', 'metric', 'location'}, 'plot options')
     if 'kinds' in plots and not set(list_value(plots['kinds'], 'plot kinds', nonempty=True)) <= set(PLOT_KINDS):
         raise ValueError('Unknown plot kind')
@@ -77,6 +126,25 @@ def _validate_plot_options(plots, metrics):
 def _expand_inline_strategy(row, defaults, base):
     # Explicit shallow replacement: no implicit recursive merging of
     # distributions, eligibility tables, or feature definitions.
+    """Expand inline physical strategy defaults and resolve input paths.
+
+    Parameters
+    ----------
+    row : dict
+        One inline study strategy, including its display name and physical
+        generation overrides.
+    defaults : dict
+        Study-level physical strategy defaults, shallowly overridden by each
+        inline strategy.
+    base : pathlib.Path
+        Base directory used to resolve relative input paths.
+
+    Returns
+    -------
+    dict
+        Standalone strategy configuration with expanded practice shorthand and
+        absolute paths.
+    """
     physical = deepcopy({**defaults, **{k: v for k, v in row.items() if k != 'name'}})
     practices = list_value(physical.get('practices'), 'practices', nonempty=True)
     physical['practices'] = [{'cps': integer(v, 'cps', 1), 'weight': 1}
@@ -92,7 +160,23 @@ def _expand_inline_strategy(row, defaults, base):
 
 
 def prepare_study(source, root):
-    """Validate and resolve a study plan without executing or writing it."""
+    """Validate and resolve a study plan without executing or writing it.
+
+    Parameters
+    ----------
+    source : pathlib.Path
+        Study YAML path; relative evaluator and strategy paths are resolved
+        from its parent directory.
+    root : pathlib.Path
+        Proposed study output directory, checked for overlap with protected
+        inputs.
+
+    Returns
+    -------
+    tuple
+        Source bytes, analysis YAML bytes, prepared plan, declared asset paths,
+        and evaluator factory identifier.
+    """
     raw = source.read_bytes()
     cfg = decode_yaml(raw)
     fields(cfg, {'schema_version', 'evaluation', 'strategies'},
@@ -165,7 +249,19 @@ def prepare_study(source, root):
 
 
 def check_study_inputs(plan, inputs, factory):
-    """Recheck live configurations, scientific assets and evaluator source identity."""
+    """Recheck live configurations, scientific assets and evaluator source identity.
+
+    Parameters
+    ----------
+    plan : dict
+        Prepared study plan containing input locations, configuration hashes,
+        and asset identities.
+    inputs : dict of str to pathlib.Path
+        Expected resolved scientific and landscape asset paths captured during
+        study preparation.
+    factory : str
+        Evaluator factory import path in ``module:callable`` form.
+    """
     evaluation = Path(plan['evaluation'])
     ev = decode_yaml(evaluation.read_bytes())
     current_assets = {f'evaluation:{label}': path for label, path in evaluation_input_paths(ev, evaluation.parent).items()}

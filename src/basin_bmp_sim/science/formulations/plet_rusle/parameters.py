@@ -239,7 +239,23 @@ def apply_plet_parameter_defaults(
 
 
 def _rows_for_pid(table: Optional[pd.DataFrame], pid: Union[int, str]) -> List[pd.Series]:
-    """Resolve NULL default rows plus parcel-specific overrides for one parcel."""
+    """Resolve NULL default rows plus parcel-specific overrides for one parcel.
+
+    Parameters
+    ----------
+    table : pandas.DataFrame or None
+        Long-form parameter table containing ``pid``; null-PID rows provide
+        defaults and exact PID rows provide overrides.
+    pid : int or str
+        Parcel identifier whose default and overriding parameter rows are
+        requested.
+
+    Returns
+    -------
+    List[pd.Series]
+        One effective row per canonical parameter, with parcel-specific rows
+        taking precedence over matching NULL-PID defaults.
+    """
     if table is None or table.empty:
         return []
 

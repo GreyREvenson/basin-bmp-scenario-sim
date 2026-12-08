@@ -21,7 +21,21 @@ from basin_bmp_sim.domain.annual_input_keys import (
 
 
 def feedlot_cost_inputs_from_loaded(afo: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """Retain the ordered host footprints and optional per-practice cost dimensions."""
+    """Retain the ordered host footprints and optional per-practice cost dimensions.
+
+    Parameters
+    ----------
+    afo : Mapping[str, Any] | None
+        Prepared animal-feeding-operation inputs, including operation, animal,
+        and receiving-field data when configured.
+
+    Returns
+    -------
+    dict or None
+        Independent operation footprints and optional per-practice costing
+        dimensions, excluding scientific animal/manure inputs; ``None`` when no
+        AFO data are supplied.
+    """
     if not afo:
         return None
     fields = ("afo_id", "pid", "feedlot_area_ha")
@@ -53,7 +67,29 @@ class PreparedPlacementInputs:
         cls, cfg: Mapping[str, Any], data: Mapping[str, Any],
         pid_to_index: Mapping[str, int], logger: logging.Logger,
     ) -> PreparedPlacementInputs:
-        """Resolve validated row order and full-domain indices before any draws."""
+        """Resolve validated row order and full-domain indices before any draws.
+
+        Parameters
+        ----------
+        cfg : mapping
+            Physical generation configuration supplying deterministic/stochastic
+            selection options and any cost-based practice weighting.
+        data : Mapping[str, Any]
+            Validated annual input bundle returned by the input loader.
+        pid_to_index : Mapping[str, int]
+            Map from canonical parcel ID to its position in the full hydrologic
+            domain.
+        logger : logging.Logger
+            Logger receiving validation, preparation, or realization diagnostics;
+            framework loggers also support the verbose level.
+
+        Returns
+        -------
+        PreparedPlacementInputs
+            Placement snapshot containing ordered parcel/practice choices,
+            normalized selection probabilities, full-domain indices, and copies of
+            cost inputs.
+        """
         selection = data[DATA_PARCEL_P]
         if selection is None:
             parcel_ids = ()

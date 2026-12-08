@@ -10,7 +10,22 @@ from basin_bmp_sim.common.io import list_geopackage_tables
 
 
 def format_input_validation_report(data: Mapping[str, Any], cfg: Mapping[str, Any]) -> str:
-    """Summarize a validated annual input bundle and its configured parcel package."""
+    """Summarize a validated annual input bundle and its configured parcel package.
+
+    Parameters
+    ----------
+    data : Mapping[str, Any]
+        Validated annual input bundle returned by the input loader.
+    cfg : mapping
+        Native annual model configuration with resolved input paths and the
+        scientific settings required by this loader or evaluator.
+
+    Returns
+    -------
+    str
+        Human-readable configuration and input coverage report with parcel,
+        practice, pollutant, and native scientific table summaries.
+    """
     parcels = data.get("parcels")
     outlets = data.get("outlet_loc")
     plet_inputs = data.get("plet_inputs")

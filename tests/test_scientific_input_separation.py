@@ -18,6 +18,17 @@ from test_input_scopes import inputs, write_tables, plet_domain_tables, Logger
 
 @pytest.mark.parametrize('mode', ['statistical', 'plet_rusle'])
 def test_fixed_inventory_ignores_invalid_strategy_inputs(inputs, tmp_path, mode):
+    """Verify fixed inventory ignores invalid strategy inputs.
+
+    Parameters
+    ----------
+    inputs : object
+        Prepared scientific or physical input fixture used by this regression.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    mode : str
+        Scientific or execution mode selected for this test case.
+    """
     cfg, paths, _, _ = inputs
     cfg.pop('huc_parameters')
     cfg['load_generation'] = {'mode': mode}
@@ -59,6 +70,7 @@ def test_fixed_inventory_ignores_invalid_strategy_inputs(inputs, tmp_path, mode)
 
 
 def test_sparse_input_concat_preserves_nullable_columns_and_rows():
+    """Verify sparse input concat preserves nullable columns and rows."""
     a = pd.DataFrame({'pid': pd.array([1], dtype='Int64'), 'value': [1.5],
                       'mean': [np.nan], 'parameter': ['x']})
     b = pd.DataFrame({'pid': [pd.NA], 'value': [pd.NA], 'mean': [2.], 'parameter': ['y']})

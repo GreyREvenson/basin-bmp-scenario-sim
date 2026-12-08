@@ -24,6 +24,31 @@ def initialize_concentration_increment_baseline(
 
     Called only for enabled AFO runs, once per worker before BMPs. The sampled
     manure assignment is shared by that worker's baseline and BMP trajectory.
+
+    Parameters
+    ----------
+    ctx : AnnualScientificContext or object
+        Annual scientific context providing the full parcel/pollutant order,
+        prepared model inputs, named random streams, and scientific
+        configuration; realization loads are owned separately by the response
+        state.
+    state : PletRusleState
+        Mutable sampled PLET parameter/concentration/pathway state to which
+        direct-feedlot and field manure-exposure loads are added.
+    response_state : AnnualResponseState
+        Mutable response state for the current realization, including pathway
+        loads and AFO accounting.
+
+    Returns
+    -------
+    list of dict
+        Realized operation-to-receiving-field assignments, including eligible
+        area in ha and manure exposure duration in months. The supplied pathway
+        state is updated in place.
+
+    Notes
+    -----
+    The supplied PLET pathway arrays, concentrations, baseline snapshots, and AFO response arrays are initialized in place. No physical inventory placement is generated.
     """
     inputs = getattr(ctx, "afo_inputs", None)
     if not inputs:

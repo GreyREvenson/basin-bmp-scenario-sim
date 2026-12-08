@@ -27,6 +27,15 @@ from test_serial_stacking_live import _minimal_cfg, _minimal_data
 
 @pytest.mark.parametrize("field", ["cfg", "rng", "logger", "_sample_from_stats", "response_state", "current_pathway_load_rates"])
 def test_prepared_record_cannot_install_worker_fields(tmp_path, field):
+    """Verify prepared record cannot install worker fields.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    field : str
+        Input field whose value or validation is being exercised.
+    """
     payload, cfg, seed = _case("mixed_budget", tmp_path)
     prepared = science_inputs(payload)
     with pytest.raises(TypeError, match=field):
@@ -36,6 +45,13 @@ def test_prepared_record_cannot_install_worker_fields(tmp_path, field):
 
 
 def test_worker_contexts_own_their_state(tmp_path):
+    """Verify worker contexts own their state.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     payload, cfg, seed = _case("mixed_budget", tmp_path)
     prepared = native_inputs(payload)
     logger = logging.getLogger(__name__)
@@ -52,6 +68,13 @@ def test_worker_contexts_own_their_state(tmp_path):
 
 
 def test_preparation_does_not_own_rng_or_read_explicit_csv(tmp_path):
+    """Verify preparation does not own RNG or read explicit CSV.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     path = tmp_path / "selection.csv"
     # Reversed CPS ordering is significant to reproducibility.
     pd.DataFrame({"cps": [329, 340], "probability": [3., 1.]}).to_csv(path, index=False)
@@ -79,6 +102,7 @@ def test_preparation_does_not_own_rng_or_read_explicit_csv(tmp_path):
 
 
 def test_feedlot_cost_dimensions_are_owned_by_placement():
+    """Verify feedlot cost dimensions are owned by placement."""
     logger = logging.getLogger(__name__)
     cfg = _minimal_cfg()
     data = _minimal_data()
@@ -107,6 +131,15 @@ def test_feedlot_cost_dimensions_are_owned_by_placement():
     ({"value": 1., "mean": 1., "sd": 0.}, "mixes fixed value"),
 ])
 def test_named_and_table_validation_agree(stats, pattern):
+    """Verify named and table validation agree.
+
+    Parameters
+    ----------
+    stats : dict
+        Fixed or stochastic specification used by the sampling fixture.
+    pattern : None or str
+        Pattern used to match the expected diagnostic.
+    """
     wide = {f"count_{key}": val for key, val in stats.items()}
     if pattern:
         with pytest.raises(ValueError, match=pattern):
@@ -119,12 +152,14 @@ def test_named_and_table_validation_agree(stats, pattern):
 
 
 def test_driver_is_not_a_science_reexport_surface():
+    """Verify driver is not a science reexport surface."""
     for name in ("_ScenarioContext", "_simulate_wetland", "_get_bmp_cost",
                  "_sample_from_stats", "_removed_mass_by_parcel_kg"):
         assert not hasattr(annual_runner, name)
 
 
 def test_practice_eligibility_uses_prepared_inputs_without_configuration_imports():
+    """Verify practice eligibility uses prepared inputs without configuration imports."""
     package = Path(__file__).resolve().parents[1] / "src" / "basin_bmp_sim"
     tree = ast.parse((package / "bmp_generation/eligibility.py").read_text(encoding="utf-8"))
     assert not any(isinstance(node, ast.ImportFrom) and

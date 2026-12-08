@@ -17,6 +17,17 @@ from basin_bmp_sim.outputs.annual_trajectories import (
 
 @pytest.mark.parametrize("subtree", ["science", "config", "outputs"])
 def test_inventory_plot_output_protects_entire_package_after_renderer_move(tmp_path, monkeypatch, subtree):
+    """Verify inventory plot output protects entire package after renderer move.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    subtree : str
+        Subtree selected by the parameterized test.
+    """
     from basin_bmp_sim.analysis.reporting import inventory_figures
 
     package = tmp_path / "basin_bmp_sim"
@@ -35,6 +46,13 @@ def test_inventory_plot_output_protects_entire_package_after_renderer_move(tmp_p
 
 
 def test_reporting_packages_and_result_io_do_not_load_renderers_or_execution(tmp_path):
+    """Verify reporting packages and result I/O do not load renderers or execution.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     root = Path(__file__).resolve().parents[1]
     env = dict(os.environ, PYTHONPATH=str(root / "src"))
     code = """
@@ -54,6 +72,13 @@ assert not unexpected, unexpected
 
 
 def test_annual_trajectory_round_trip_preserves_schema_series_and_step_order(tmp_path):
+    """Verify annual trajectory round trip preserves schema series and step order.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     pytest.importorskip("pyarrow")
     tn = ("TN", "outlet", "bmp_count", "load_kg_per_year")
     tp = ("TP", "outlet", "bmp_count", "load_kg_per_year")
@@ -87,6 +112,19 @@ def test_annual_trajectory_round_trip_preserves_schema_series_and_step_order(tmp
     ("oid", " ", "blank"),
 ])
 def test_annual_output_reader_rejects_invalid_stored_values(tmp_path, column, value, match):
+    """Verify annual output reader rejects invalid stored values.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    column : str
+        Column selected for the input transformation or validation.
+    value : float or str
+        Candidate value supplied to the behavior under test.
+    match : str
+        Pattern expected in the reported error or diagnostic text.
+    """
     pytest.importorskip("pyarrow")
     row = {"scenario": 1, "pollutant": "TN", "oid": "outlet",
            "x_axis": "bmp_count", "y_axis": "load_kg_per_year",

@@ -20,10 +20,21 @@ METRICS = [
 
 
 class ExecutableEvaluator:
+    """Test double implementing Executable Evaluator."""
     metric_specs = METRICS
     rng_policy = "external-program-fixture-seed-v1"
 
     def __init__(self, parameters, input_files):
+        """Initialize the test double and its stored inputs.
+
+        Parameters
+        ----------
+        parameters : dict
+            Scientific parameter values and fault-injection options for the evaluator
+            fixture.
+        input_files : dict
+            Named scientific asset paths supplied through the evaluator contract.
+        """
         if set(input_files) != {"program"}:
             raise ValueError("Expected one declared external program asset")
         if set(parameters) - {"audit_dir", "fail_inventory"}:
@@ -43,6 +54,20 @@ class ExecutableEvaluator:
         self.calls = 0
 
     def __call__(self, inventory, rng):
+        """Execute the configured test-double behavior.
+
+        Parameters
+        ----------
+        inventory : dict
+            Physical BMP inventory supplied to the evaluator under test.
+        rng : numpy.random.Generator
+            Seeded random generator used for reproducible fixture calculations.
+
+        Returns
+        -------
+        object
+            Result of the fixture call to ``json.loads``.
+        """
         self.calls += 1
         work = Path(self.directory.name) / str(self.calls)
         work.mkdir()
@@ -69,13 +94,38 @@ class ExecutableEvaluator:
         return json.loads(response.read_text(encoding="utf-8"))
 
     def _audit(self, name, value):
+        """Write a JSON record of the external evaluator operation.
+
+        Parameters
+        ----------
+        name : str
+            Name used to identify the fixture, table or output in this test.
+        value : object
+            Candidate value supplied to the behavior under test.
+        """
         (self.audit_dir / name).write_text(json.dumps(value), encoding="utf-8")
 
     def close(self):
+        """Release the resources owned by this evaluator fixture."""
         root = self.directory.name
         self.directory.cleanup()
         self._audit("closed.json", {"working_directory": root, "calls": self.calls})
 
 
 def create_evaluator(parameters, input_files):
+    """Prepare the evaluator fixture with its scientific or failure options.
+
+    Parameters
+    ----------
+    parameters : dict
+        Scientific parameter values and fault-injection options for the evaluator
+        fixture.
+    input_files : dict
+        Named scientific asset paths supplied through the evaluator contract.
+
+    Returns
+    -------
+    ExecutableEvaluator
+        Result of the fixture call to ``ExecutableEvaluator``.
+    """
     return ExecutableEvaluator(parameters, input_files)

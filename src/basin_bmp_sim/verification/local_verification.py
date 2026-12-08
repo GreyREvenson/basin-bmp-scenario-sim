@@ -23,6 +23,19 @@ from basin_bmp_sim.verification.study_inputs import prepare_verification_study
 
 
 def _identity(report):
+    """Extract comparable source and configuration hashes from an evidence record.
+
+    Parameters
+    ----------
+    report : dict
+        Completed study analysis report to publish or validate.
+
+    Returns
+    -------
+    tuple
+        Identity field values in the shared contract order, including None for
+        absent fields.
+    """
     return tuple(report.get(field) for field in IDENTITY_FIELDS)
 
 
@@ -32,6 +45,22 @@ def run_local_verification(study_path, evidence_dir, *, workers=2):
     All checks and cross-platform identity comparisons finish before replacing
     existing reports. Each report is published atomically. Missing Windows or
     Linux evidence remains missing; this function cannot select a different OS.
+
+    Parameters
+    ----------
+    study_path : str or pathlib.Path
+        Path to the study YAML declaring strategies, evaluation and analysis
+        settings.
+    evidence_dir : str or pathlib.Path
+        Directory receiving current-host acceptance and portability reports.
+    workers : int, optional
+        Spawned evaluator worker count between two and 64.
+
+    Returns
+    -------
+    dict
+        Published current-host report paths and release-review readiness after
+        matching any retained other-platform evidence.
     """
     workers = integer(workers, 'verification workers', 2, 64)
     system = platform.system()
@@ -75,6 +104,13 @@ def run_local_verification(study_path, evidence_dir, *, workers=2):
 
 
 def main(argv=None):
+    """Collect acceptance and portability evidence for the actual host platform.
+
+    Parameters
+    ----------
+    argv : sequence of str or None, optional
+        Command-line arguments; None uses the process command line.
+    """
     parser = argparse.ArgumentParser(description='Collect evaluator and serial/spawn/resume/report evidence for a configured streaming study.')
     parser.add_argument('study_yaml')
     parser.add_argument('evidence_dir')

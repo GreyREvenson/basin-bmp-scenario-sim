@@ -9,7 +9,20 @@ from html import escape as xml_escape
 from typing import Any, Mapping
 
 def render_sensitivity_svg(report: Mapping[str, Any]) -> str:
-    """Deterministic, XML-escaped, signed-rho dot plot for the primary target."""
+    """Deterministic, XML-escaped, signed-rho dot plot for the primary target.
+
+    Parameters
+    ----------
+    report : Mapping[str, Any]
+        Completed analysis report whose validated values are rendered or
+        summarized.
+
+    Returns
+    -------
+    str
+        Standalone SVG of signed Spearman correlations and available
+        bootstrap intervals for the primary target.
+    """
     wanted = f'signed_annual_removed_mass_kg::{report["primary_target"]}'
     outcome = next(x for x in report["outcomes"] if x["outcome"] == wanted)
     values = [(r["feature"], r["spearman_rho"]) for r in outcome["associations"]]
@@ -41,7 +54,20 @@ def render_sensitivity_svg(report: Mapping[str, Any]) -> str:
 
 
 def render_primary_target_intervals_svg(report: dict[str, Any]) -> str:
-    """Deterministic interval plot for signed annual removal mean differences."""
+    """Deterministic interval plot for signed annual removal mean differences.
+
+    Parameters
+    ----------
+    report : dict[str, Any]
+        Completed analysis report whose validated values are rendered or
+        summarized.
+
+    Returns
+    -------
+    str
+        Standalone SVG of B-minus-A annual-removal means and bootstrap
+        percentile intervals.
+    """
     primary = report["primary_target"]
     rows = report["pairwise_differences"]
     if len(rows) > 60:

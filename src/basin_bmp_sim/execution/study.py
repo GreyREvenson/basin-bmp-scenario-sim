@@ -23,7 +23,27 @@ from basin_bmp_sim.outputs.studies import (
 
 
 def run_study(study_path, output_dir, *, resume=False, workers=None):
-    """Run all configured strategies sequentially, with within-run parallelism."""
+    """Run all configured strategies sequentially, with within-run parallelism.
+
+    Parameters
+    ----------
+    study_path : str or pathlib.Path
+        Path to the study YAML declaring strategies, evaluation and analysis
+        settings.
+    output_dir : str or pathlib.Path
+        Destination directory for workflow outputs.
+    resume : bool, optional
+        Whether to reopen and verify an existing checkpoint instead of reserving
+        a fresh run.
+    workers : int or None, optional
+        Override for streaming evaluator process count; None uses the study
+        configuration.
+
+    Returns
+    -------
+    pathlib.Path
+        Completed study manifest referencing verified completed strategy runs.
+    """
     source = Path(study_path).resolve(strict=True)
     root = Path(output_dir).resolve()
     raw, analysis_raw, plan, inputs, factory = prepare_study(source, root)
@@ -62,7 +82,21 @@ def run_study(study_path, output_dir, *, resume=False, workers=None):
 
 
 def report_study(study_dir, output_dir=None):
-    """Analyze and plot an already completed study, without scientific execution."""
+    """Analyze and plot an already completed study, without scientific execution.
+
+    Parameters
+    ----------
+    study_dir : str or pathlib.Path
+        Directory containing the completed study checkpoint and child runs.
+    output_dir : str or pathlib.Path or None, optional
+        New report directory; None uses the study's default report subdirectory.
+
+    Returns
+    -------
+    pathlib.Path
+        Completed report manifest binding decision JSON and figures to the
+        verified source study.
+    """
     root = Path(study_dir).resolve(strict=True)
     plan, manifest = load_completed_study(root)
     out = confined_child(root, 'report') if output_dir is None else Path(output_dir).resolve()
@@ -81,6 +115,19 @@ def report_study(study_dir, output_dir=None):
 
 
 def run_main(argv=None):
+    """Execute or resume a configured study from command-line arguments.
+
+    Parameters
+    ----------
+    argv : sequence of str or None, optional
+        Command-line arguments; None uses the process command line.
+
+    Returns
+    -------
+    int
+        Zero on success; invalid inputs or execution failures terminate through
+        argparse.
+    """
     parser = argparse.ArgumentParser(description='Execute all strategies in a study.')
     parser.add_argument('study')
     parser.add_argument('output_dir')
@@ -95,6 +142,19 @@ def run_main(argv=None):
 
 
 def report_main(argv=None):
+    """Analyze and plot a completed study from command-line arguments.
+
+    Parameters
+    ----------
+    argv : sequence of str or None, optional
+        Command-line arguments; None uses the process command line.
+
+    Returns
+    -------
+    int
+        Zero on success; invalid inputs or execution failures terminate through
+        argparse.
+    """
     parser = argparse.ArgumentParser(description='Analyze a completed study and generate its plots.')
     parser.add_argument('study_dir')
     parser.add_argument('--output-dir', help='New report directory (default: STUDY_DIR/report)')
@@ -107,6 +167,19 @@ def report_main(argv=None):
 
 
 def main(argv=None):
+    """Dispatch the study run or report command-line operation.
+
+    Parameters
+    ----------
+    argv : sequence of str or None, optional
+        Command-line arguments; None uses the process command line.
+
+    Returns
+    -------
+    int
+        Zero on success; invalid inputs or execution failures terminate through
+        argparse.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=('run', 'report'))
     args = list(sys.argv[1:] if argv is None else argv)

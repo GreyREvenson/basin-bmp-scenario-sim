@@ -21,6 +21,15 @@ LOGGER = logging.getLogger(__name__)
 
 
 def _strategy():
+    """Build a strategy containing both parcel and feature practices.
+
+    Returns
+    -------
+    dict
+        Fixture mapping containing ``schema_version``, ``base_seed``,
+        ``n_realizations``, ``max_placements``, ``practices``, ``parcels``,
+        ``features``.
+    """
     return {
         'schema_version': 1, 'base_seed': 4, 'n_realizations': 2, 'max_placements': 5,
         'practices': [
@@ -43,6 +52,7 @@ def _strategy():
 
 
 def test_independent_features_cost_and_summary():
+    """Verify independent features cost and summary."""
     cfg = _strategy()
     strategy = BMPStrategy(cfg)
     inv = strategy.generate(1, 4)
@@ -65,6 +75,13 @@ def test_independent_features_cost_and_summary():
 
 @pytest.mark.parametrize('problem', ['duplicate', 'host', 'area', 'length', 'eligibility', 'parcel_feature'])
 def test_feature_strategy_rejects_invalid_dimensions_and_eligibility(problem):
+    """Verify feature strategy rejects invalid dimensions and eligibility.
+
+    Parameters
+    ----------
+    problem : str
+        Invalid-input variant exercised by the regression.
+    """
     cfg = _strategy()
     if problem == 'duplicate':
         cfg['features'][1]['feature_id'] = cfg['features'][0]['feature_id']
@@ -83,6 +100,7 @@ def test_feature_strategy_rejects_invalid_dimensions_and_eligibility(problem):
 
 
 def test_feature_inventory_does_not_claim_field_treatment():
+    """Verify feature inventory does not claim field treatment."""
     inv = BMPStrategy(_strategy()).generate(1, 4)
     p = next(p for p in inv['placements'] if 'feature_id' in p)
     p['design']['treated'] = [{'pid': 'P1', 'fraction': 1.}]
@@ -92,6 +110,15 @@ def test_feature_inventory_does_not_claim_field_treatment():
 
 @pytest.mark.parametrize('mode', ['statistical', 'plet_rusle', 'concentration'])
 def test_native_feature_targets_configured_feedlot(mode, tmp_path):
+    """Verify native feature targets configured feedlot.
+
+    Parameters
+    ----------
+    mode : str
+        Scientific or execution mode selected for this test case.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     shared = _payload(mode)
     cfg = _config(tmp_path)
     strategy = _strategy()
@@ -127,6 +154,15 @@ def test_native_feature_targets_configured_feedlot(mode, tmp_path):
 
 
 def test_per_bmp_draws_stable_when_inventory_order_changes(tmp_path, monkeypatch):
+    """Verify per BMP draws stable when inventory order changes.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     shared, cfg, _ = _case('statistical_multi', tmp_path)
     # Use stochastic efficiency and failure, rather than a fixed fixture.
     for code in [340, 412]:
@@ -146,6 +182,22 @@ def test_per_bmp_draws_stable_when_inventory_order_changes(tmp_path, monkeypatch
     seen = []
     original = adapter.sample_bmp_response
     def capture(ctx, cps, **kwargs):
+        """Record produced scientific values for subsequent assertions.
+
+        Parameters
+        ----------
+        ctx : object
+            Ctx supplied by the fixture or patched caller.
+        cps : int
+            Conservation practice code selected for the test.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+
+        Returns
+        -------
+        object
+            Constructed or selected ``result`` fixture value.
+        """
         result = original(ctx, cps, **kwargs)
         seen.append((cps, result))
         return result
@@ -161,6 +213,7 @@ def test_per_bmp_draws_stable_when_inventory_order_changes(tmp_path, monkeypatch
 
 
 def test_scoped_stream_restores_rng_and_distinct_cohorts():
+    """Verify scoped stream restores RNG and distinct cohorts."""
     from types import SimpleNamespace
     rng = np.random.default_rng(1)
     ctx = SimpleNamespace(rng=rng, scientific_seed=20)
@@ -179,6 +232,13 @@ def test_scoped_stream_restores_rng_and_distinct_cohorts():
 
 
 def test_feature_file_workflow(tmp_path):
+    """Verify feature file workflow.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     import csv
     import json
     import yaml

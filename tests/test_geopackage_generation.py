@@ -16,6 +16,18 @@ from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 
 @pytest.fixture
 def source(tmp_path):
+    """Write a GeoPackage landscape with explicit eligibility and weights.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+
+    Returns
+    -------
+    tuple
+        Fixture values in the order ``package``, ``config``, ``cfg``.
+    """
     package = tmp_path / 'landscape.gpkg'
     with closing(sqlite3.connect(package)) as c:
         c.executescript('''
@@ -40,6 +52,15 @@ def source(tmp_path):
 
 
 def test_resolved_domain_and_export(source, tmp_path):
+    """Verify resolved domain and export.
+
+    Parameters
+    ----------
+    source : object
+        Input source read, copied or compared by the helper.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     package, config, cfg = source
     original = package.read_bytes()
     resolved = resolve_parcel_source(cfg, config.parent)
@@ -91,6 +112,17 @@ def test_resolved_domain_and_export(source, tmp_path):
     ("ALTER TABLE parcels RENAME COLUMN perim_m TO other", 'missing columns'),
 ])
 def test_invalid_database_rows(source, sql, match):
+    """Verify invalid database rows.
+
+    Parameters
+    ----------
+    source : object
+        Input source read, copied or compared by the helper.
+    sql : str
+        Sql selected by the parameterized test.
+    match : str
+        Pattern expected in the reported error or diagnostic text.
+    """
     package, config, cfg = source
     with closing(sqlite3.connect(package)) as c:
         c.execute(sql)
@@ -100,6 +132,13 @@ def test_invalid_database_rows(source, sql, match):
 
 
 def test_explicit_default_eligibility_and_no_weights(source):
+    """Verify explicit default eligibility and no weights.
+
+    Parameters
+    ----------
+    source : object
+        Input source read, copied or compared by the helper.
+    """
     _, config, cfg = source
     cfg['parcel_source'].pop('eligibility_table')
     cfg['parcel_source'].pop('weight_table')
@@ -115,6 +154,15 @@ def test_explicit_default_eligibility_and_no_weights(source):
 
 
 def test_source_overlap_and_active_journal(source, tmp_path):
+    """Verify source overlap and active journal.
+
+    Parameters
+    ----------
+    source : object
+        Input source read, copied or compared by the helper.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     package, config, _ = source
     with pytest.raises(ValueError, match='overlap'):
         generate_inventories(config, package)
@@ -130,9 +178,34 @@ def test_source_overlap_and_active_journal(source, tmp_path):
 
 
 def test_mutation_invalidates_completion(source, tmp_path, monkeypatch):
+    """Verify mutation invalidates completion.
+
+    Parameters
+    ----------
+    source : object
+        Input source read, copied or compared by the helper.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    """
     package, config, _ = source
     generate = BMPStrategy.generate
     def changed(self, *args):
+        """Change a source asset during execution to exercise integrity checks.
+
+        Parameters
+        ----------
+        self : BMPStrategy
+            Strategy instance whose generation method is temporarily patched.
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+
+        Returns
+        -------
+        object
+            Constructed or selected ``result`` fixture value.
+        """
         result = generate(self, *args)
         with closing(sqlite3.connect(package)) as c:
             c.execute("UPDATE weights SET value=value+1 WHERE pid='001'")
@@ -149,6 +222,21 @@ def test_mutation_invalidates_completion(source, tmp_path, monkeypatch):
     ('resolved_strategy.yaml', 'Resolved strategy changed'),
 ])
 def test_changed_staged_files_prevent_publication(source, tmp_path, monkeypatch, filename, message):
+    """Verify changed staged files prevent publication.
+
+    Parameters
+    ----------
+    source : object
+        Input source read, copied or compared by the helper.
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    monkeypatch : pytest.MonkeyPatch
+        Fixture for temporarily replacing attributes, paths or environment values.
+    filename : str
+        Path used for the filename fixture or test output.
+    message : str
+        Diagnostic message or expected error text for the test case.
+    """
     from basin_bmp_sim.execution import generate_inventory
 
     _, config, _ = source
@@ -156,6 +244,20 @@ def test_changed_staged_files_prevent_publication(source, tmp_path, monkeypatch,
     stage = generate_inventory.stage_inventory_ensemble
 
     def alter_staged_file(*args, **kwargs):
+        """Change a staged output before its final integrity verification.
+
+        Parameters
+        ----------
+        *args : tuple
+            Positional arguments accepted by the fixture or patched callable.
+        **kwargs : dict
+            Keyword options used to configure the synthetic input or patched call.
+
+        Returns
+        -------
+        object
+            Constructed or selected ``staged`` fixture value.
+        """
         staged = stage(*args, **kwargs)
         with (output / filename).open('ab') as file:
             file.write(b'changed\n')
@@ -172,6 +274,17 @@ def test_changed_staged_files_prevent_publication(source, tmp_path, monkeypatch,
     ("EPSG:26917", None), ("EPSG:4326", None), ("EPSG:26917", "0002"),
 ])
 def test_geometry_dimensions_and_pid(tmp_path, source_crs, text_pid):
+    """Verify geometry dimensions and PID.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    source_crs : str
+        Source crs selected by the parameterized test.
+    text_pid : None or str
+        Text pid selected by the parameterized test.
+    """
     fiona = pytest.importorskip('fiona')
     pyproj = pytest.importorskip('pyproj')
     pytest.importorskip('shapely')
@@ -204,6 +317,13 @@ def test_geometry_dimensions_and_pid(tmp_path, source_crs, text_pid):
 
 
 def test_domain_clipping_matches_native_dimensions_and_filters_edges(tmp_path):
+    """Verify domain clipping matches native dimensions and filters edges.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Isolated temporary directory provided by pytest.
+    """
     import geopandas as gpd
     from shapely.geometry import box
     import logging
