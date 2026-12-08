@@ -1,8 +1,8 @@
 # Tutorial: generate, evaluate and investigate uncertainty
 
-[Project overview](../../readme.md) | [Documentation](../../docs/index.md)
+[Project overview](../../readme.md) | [Documentation](../../readme.md#framework-guides)
 
-This tutorial illustrates generalizability beyond the original water-quality application; see [water-quality inventory evaluation](../../docs/bundled_models/independent_inventory.md) for the bundled annual models. This small synthetic landscape has two parcels with different eligibility, selection weights and areas. It demonstrates a custom practice code (`8001`) using a grassed physical design, stochastic placement/design and optional implementation costs. All inputs are illustrative. The recharge evaluator is a toy, not a validated hydrologic model.
+This tutorial illustrates generalizability beyond the original water-quality application; see [water-quality inventory evaluation](../../docs/bundled_models/annual_execution.md) for the bundled annual models. This small synthetic landscape has two parcels with different eligibility, selection weights and areas. It demonstrates a custom practice code (`8001`) using a grassed physical design, stochastic placement/design and optional implementation costs. All inputs are illustrative. The recharge evaluator is a toy, not a validated hydrologic model.
 
 From the repository root, install with `python -m pip install -e ".[reporting]"` and run:
 
@@ -11,7 +11,7 @@ basin-bmp-run examples/independent/study.yaml outputs/independent_study
 basin-bmp-report outputs/independent_study
 ```
 
-The study uses the crossed 144-evaluation experiment and summary-only retention. Inspect `outputs/independent_study/report/decision_report.json` and its `figures/`. Use `workflow: decoupled` and remove `streaming` for full inventory and scientific record retention. The [advanced commands guide](../../docs/advanced_commands.md#reuse-identical-inventories) demonstrates separate deterministic and stochastic evaluations of the same inventories.
+The study uses the crossed 144-evaluation experiment and summary-only retention. Inspect `outputs/independent_study/report/decision_report.json` and its `figures/`. Use `workflow: decoupled` and remove `streaming` for full inventory and scientific record retention. The [advanced commands guide](../../docs/study_execution.md#reuse-identical-inventories) demonstrates separate deterministic and stochastic evaluations of the same inventories.
 
 ## 1. Implementation variability
 
@@ -27,7 +27,7 @@ When separately evaluating the deterministic configuration (see the advanced gui
 
 [experiment.yaml](experiment.yaml) uses the exact same physical inventories. Three independently sampled epistemic mean-increment parameter sets each evaluate all 12 inventories, with four repetitions within each combination. The 144 evaluations include conditional variation represented by a nonnegative clamped normal response increment. `run_manifest.json` records sampled parameters; `summary.json` reports the descriptive finite-grid variance partition and target fractions conditional on parameter sets. Costs and BMP counts are counted once per inventory.
 
-Classifying the mean increment as epistemic and conditional repetitions as aleatory is an illustrative scientific interpretation. In a real study justify those assumptions, distributions and scopes with evidence. Read [uncertainty experiments](../../docs/uncertainty_experiments.md) for limitations of the decomposition.
+Classifying the mean increment as epistemic and conditional repetitions as aleatory is an illustrative scientific interpretation. In a real study justify those assumptions, distributions and scopes with evidence. Read [uncertainty experiments](../../docs/uncertainty_analysis.md) for limitations of the decomposition.
 
 ## 4. Analyze implementation and outcomes
 
@@ -35,6 +35,6 @@ The run command writes `analysis.yaml`. The report command reads the completed r
 
 ## 5. Adapt to your own study
 
-Replace the synthetic parcel attributes with your own landscape identifiers, dimensions and eligibility. Preserve the source GIS layer and identifier mapping. Select suitable practice design families and document weights and constraints. Replace the demonstration factory with an importable evaluator of your choice and declare the environmental metrics and model assets. Keep inventories fixed for structural comparisons, and use separate evaluation output directories. See [generation](../../docs/standalone_generation.md), [evaluation](../../docs/inventory_evaluation.md), and [ensemble interpretation](../../docs/ensemble_analysis.md).
+Replace the synthetic parcel attributes with your own landscape identifiers, dimensions and eligibility. Preserve the source GIS layer and identifier mapping. Select suitable practice design families and document weights and constraints. Replace the demonstration factory with an importable evaluator of your choice and declare the environmental metrics and model assets. Keep inventories fixed for structural comparisons, and use separate evaluation output directories. See [generation](../../docs/standalone_generation.md), [evaluation](../../docs/model_integration.md), and [ensemble interpretation](../../docs/ensemble_analysis.md).
 
 See [study execution](../../docs/study_execution.md) for the study schema, streaming settings and decoupled alternative.

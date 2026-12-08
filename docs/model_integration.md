@@ -1,57 +1,67 @@
-# Integrating a model formulation
+# Evaluate inventories and integrate models
 
-[Documentation index](index.md) | [Evaluation configuration and results](inventory_evaluation.md) | [Terminology](terminology.md)
+[README](../readme.md) · [Inventory generation](standalone_generation.md) · [Study execution](study_execution.md)
 
-The framework evaluates physical BMP inventories through a small Python
-callable contract. The selected evaluator can use Python calculations, an
-external executable and files, or another model-specific execution mechanism.
-The primary study workflow does not require BMI, a model clock, grids, mutable
-variable accessors, or an incremental operation for each BMP.
+An evaluator maps a complete physical BMP inventory to declared scalar environmental responses. It can use Python calculations, external executables or another model-specific mechanism. Responses may describe pollutant loads, recharge, flood extent, habitat, carbon or other quantities at specified spatial and temporal supports. The model determines how practice designs, overlapping treatments, stochastic performance and environmental conditions affect them.
 
-Run configured studies and report their completed results with:
+The primary study interface uses a Python callable. It requires no framework base class, BMI interface, model clock or incremental BMP operation. Generate physical inventories once and evaluate them under different formulations and their parameter sets. Each study uses one evaluation definition. See [study execution](study_execution.md#reuse-identical-inventories) for retaining and reusing identical inventories, and [uncertainty analysis](uncertainty_analysis.md) for the relationship between parameter sets and replicates.
 
-```bash
-basin-bmp-run path/to/study.yaml outputs/study
-basin-bmp-report outputs/study
+## Evaluation configuration
+
+The [independent tutorial](../examples/independent/readme.md) uses an illustrative recharge proxy. The following configuration matches the two parcels in the inventory-generation example.
+
+```yaml
+schema_version: 1
+evaluation_base_seed: 901
+factory: reference_backend.inventory_demo:create_evaluator
+parameters:
+  parcel_area_ha: {field-A: 8.2, field-B: 4.1}
+  baseline_recharge_mm: 100
+  increment_mm: 10
+  increment_sd_mm: 2
+metrics:
+  - name: recharge_volume
+    unit: m3
+    spatial_support: study_area
+    location_ids: [basin]
+    temporal_support: illustrative year
+    paired_baseline: true
+  - name: treated_area_proxy
+    unit: ha
+    spatial_support: parcel
+    location_ids: [field-A, field-B]
+    temporal_support: implementation snapshot
 ```
 
-The [advanced commands](advanced_commands.md) expose individual stages.
-One study uses one evaluation definition; use separate evaluations of retained
-inventories or separate studies to compare model formulations.
+The demonstration converts area and depth to volume (1 mm over 1 ha = 10 m³). Its treated-area proxy uses each parcel's maximum treatment fraction. A nonnegative, clamped normal increment is sampled once per realization when `increment_sd_mm` is positive. Setting it to zero makes the calculation deterministic. These assumptions demonstrate the interface and do not constitute a calibrated hydrologic model or a geometric union of treatment footprints.
 
-## Public contract
+Required fields are `schema_version: 1`, uint64 `evaluation_base_seed`, importable `factory` in `module:callable` form, and nonempty `metrics`. Optional fields are `parameters`, `input_files`, `experiment`, `targets` and `trajectory`. Parameters pass unchanged as a mapping. Input labels resolve to file/directory `Path` objects relative to the evaluation YAML. Unknown keys and duplicate YAML keys are rejected. Generic keys, IDs and parameter names are case-sensitive. Use trusted factories because importing them executes Python in the current process.
 
-An importable factory receives resolved scientific input files and a parameter
-mapping:
+Configure [scientific experiments and targets](uncertainty_analysis.md#configure-a-crossed-and-nested-experiment) under `experiment` and `targets`, and optional [BMP attribution](ensemble_analysis.md#attributed-trajectories-and-budget-curves) under `trajectory`. Include the evaluation YAML in a [study](study_execution.md), or run `basin-bmp-evaluate EVALUATION_YAML INVENTORY_DIR OUTPUT_DIR` on a completed inventory ensemble.
+
+### Metric declarations
+
+| Field | Contract |
+|---|---|
+| `name` | Unique response identifier. |
+| `unit` | Explicit string, including quoted `'1'` for dimensionless quantities. |
+| `spatial_support` | Description such as `study_area`, `parcel` or `outlet`. |
+| `location_ids` | Nonempty distinct string IDs shared across evaluations. |
+| `temporal_support` | Description such as `annual total`, `event peak` or `30-year mean`. |
+| `paired_baseline` | Boolean, default false. Requests matched baseline and scenario values. |
+
+The prepared evaluator must expose a nonempty list/tuple `metric_specs` of matching metric dictionaries or `basin_bmp_sim.contracts.evaluation.MetricSpec` objects. Names, units, supports, locations and paired-baseline flags must agree exactly with configuration. Metric and location ordering may differ. The framework performs no implicit unit conversion, spatial aggregation or inference about favorable direction.
+
+Each declared metric/location returns exactly one finite real scenario value, potentially negative, and a baseline when requested. Missing or undeclared values are errors. Use distinct metrics/locations for different scalar time summaries. The underlying model may produce time series or fields, but the generic result contract retains declared scalar summaries. The evaluator owns dimensional meaning, geometry and scientific compatibility.
+
+## Implement an evaluator
 
 ```text
 factory(parameters, input_files) -> evaluator
 evaluator(inventory, rng) -> metric_values
 ```
 
-The factory returns a function or callable object. No framework base class is
-required. The public requirements are:
-
-| Member or behavior | Requirement |
-|---|---|
-| Callable `evaluator(inventory, rng)` | Return the selected scalar metrics for one complete inventory. |
-| `metric_specs` | Required nonempty list/tuple declaring exactly the selected outputs, using metric dictionaries with the `evaluation.yaml` fields or `contracts.evaluation.MetricSpec` objects. |
-| Scientific compatibility checks | Validate parameters, assets, spatial coverage, practice interpretation and design dimensions before expensive model execution where possible. |
-| Independent mutable scientific state | Create or reset state for every evaluation. Immutable input data may be cached. |
-| `rng_policy` | Optional nonempty string identifying the evaluator's documented sampling policy. It must agree across parameter sets in a run. |
-| `evaluate_with_impacts(inventory, rng)` | Optional method returning aggregate metrics and the existing ordered BMP-impact records. Required when the evaluation requests attribution. |
-| `close()` | Optional callable used to release resources owned by a prepared evaluator. Resource-owning integrations should provide it; plain functions need no artificial method. |
-
-The framework checks metric names, units, spatial and temporal support,
-locations, paired-baseline flags, finite results and impact reconciliation.
-These checks do not establish the scientific suitability of a process
-representation or a spatial mapping. The evaluator author owns that reasoning
-and its verification against appropriate scientific evidence.
-
-### Minimal example
-
-This example counts physical implementations. It is a contract demonstration,
-not an environmental prediction:
+A minimal implementation counts physical installations.
 
 ```python
 def create_evaluator(parameters, input_files):
@@ -59,151 +69,77 @@ def create_evaluator(parameters, input_files):
         raise ValueError("This evaluator takes no parameters or input files")
 
     def evaluate(inventory, rng):
-        return {
-            "project_count": {
-                "basin": {"scenario": len(inventory["placements"])}
-            }
-        }
+        return {"project_count": {
+            "basin": {"scenario": len(inventory["placements"])}
+        }}
 
-    evaluate.metric_specs = [
-        {
-            "name": "project_count",
-            "unit": "projects",
-            "spatial_support": "study_area",
-            "location_ids": ["basin"],
-            "temporal_support": "implementation snapshot",
-        }
-    ]
+    evaluate.metric_specs = [{
+        "name": "project_count",
+        "unit": "projects",
+        "spatial_support": "study_area",
+        "location_ids": ["basin"],
+        "temporal_support": "implementation snapshot",
+    }]
     return evaluate
 ```
 
-Use the import path of this factory in `evaluation.yaml` and declare the same
-metric there. See the [evaluation schema](inventory_evaluation.md#evaluation-configuration-and-result-contract)
-for the other required configuration fields. Unknown or missing metric names
-and locations are errors; the runner does not perform implicit unit conversions.
+Declare the same metric in the evaluation YAML. A deterministic evaluator may ignore the supplied NumPy `Generator`. A stochastic evaluator uses it for the random processes specified by its formulation. Optional `rng_policy` is a nonempty string identifying the sampling policy and must agree across parameter sets within a run.
 
-The existing `reference_backend.inventory_demo` is a larger independent
-example with paired non-pollutant metrics and optional attribution. It does not
-import framework scientific code.
+The evaluator must validate its parameters, assets, domain coverage, supported practices and design meanings. It must reject unsupported BMP interpretations. Physical designs and costs remain inventory-owned. The runner validates the inventory schema, IDs, fractions, cost consistency and JSON data, then passes a fresh copy to the evaluator. These checks do not establish engineering feasibility or model suitability.
 
-## Ownership of setup and cleanup
+### Paired baseline and scenario
 
-The framework's `execution.evaluation.open_evaluator` helper prepares and
-validates an evaluator, then closes its resources when its owned lifetime ends.
-Both disk and streaming workflows use this execution boundary.
-
-The disk runner prepares once per parameter set and closes that evaluator after
-its inventories and repetitions. Streaming prepares once per parameter set per
-worker session and reuses those evaluators across bounded batches. Normally
-exiting sessions close their evaluators before the parent publishes completion.
-
-If the factory returns an object and its metric declaration or another
-preparation check fails, the framework still calls its valid `close()` method.
-If the factory raises before returning an evaluator, the factory must clean up
-any resources it partially allocated. Close methods should tolerate cleanup
-after a failed evaluation.
-
-If evaluation and cleanup both fail, the framework preserves the evaluation
-error and reports the cleanup error separately. A cleanup error after otherwise
-successful execution fails the run. The lower-level `evaluate_inventory`
-function does not close a caller-owned evaluator; use `open_evaluator` around
-the lifetime of a resource-owning evaluator.
-
-An evaluator may cache immutable scientific inputs between calls. It must
-start each call with the correct independent mutable state; the framework
-cannot reset a third-party model's private state for it. A fresh copy of the
-physical inventory is passed to each evaluation.
-
-Resource-owning objects can use a pattern such as:
+A paired return value has the following form.
 
 ```python
-class FileEvaluator:
-    metric_specs = [...]  # Exact metrics returned by this integration.
-
-    def __call__(self, inventory, rng):
-        # Create a private working directory for this evaluation.
-        # Translate the inventory and supplied scientific inputs.
-        # Execute the program, check its status, and read its outputs.
-        # Return only the declared metric/location/baseline/scenario mapping.
-        ...
-
-    def close(self):
-        # Release owned processes, datasets, sessions and temporary resources.
-        ...
+{"recharge_volume": {"basin": {"baseline": 100.0, "scenario": 125.0}}}
 ```
 
-For an executable, pass arguments as an argument list, use isolated working
-directories, and treat a failed process or malformed output as an evaluation
-failure. The integration can implement a process timeout where needed.
-The ordinary callable interface does not promise that an arbitrary in-process
-model can be interrupted safely midway through its calculation.
+The framework computes `change = scenario - baseline`. It infers neither percentage change nor a beneficial direction. Specify assessment period, aggregation and baseline meaning. Unless the experiment defines another comparison, use matched forcing, uncertain parameters and appropriate initial conditions for baseline and scenario. Equal seeds alone cannot guarantee matched draws when branches consume random numbers differently. External programs may use seeds derived from the supplied RNG, with the translation documented in the sampling policy.
 
-The framework publishes completion only after successful work and integrity
-checks. Streaming resume operates at committed batch boundaries: an
-uncommitted batch may be recomputed even when some of its evaluations finished
-before the failure. A resource-owning evaluator should clean up on normal
-success and exception paths; abrupt process or machine termination can still
-require external resource recovery.
+### Resource ownership and state
 
-## Scientific interpretation and paired results
+The shared `execution.evaluation.open_evaluator` context manager prepares, validates and closes evaluator resources. The decoupled runner prepares once per parameter set and processes inventories and replicates. Streaming prepares once per parameter set per worker session and reuses evaluators across batches. Each call must reset mutable scientific state. Immutable inputs may be cached. Importable factories and isolated working directories are required for safe parallel use.
 
-The physical inventory describes what is implemented. The evaluator interprets
-those practices, designs and affected locations for its scientific formulation.
-It must reject unsupported input meanings rather than ignore a BMP or invent
-a zero effect. Costs and physical design values remain inventory-owned.
+Resource-owning evaluators should provide `close()`. The framework calls it after success or failure, including failed validation after a factory returns. A factory that raises before returning must release its own partial allocations. Cleanup should tolerate a failed evaluation. If evaluation and cleanup both fail, the evaluation error is preserved and the cleanup error reported separately. Cleanup failure after successful evaluation fails the run. Normally exiting worker sessions close before completion is published.
 
-For a paired metric, return both `baseline` and `scenario`:
+For external executables, use argument lists, private working directories and explicit status/output checks. Integrations may implement process timeouts. Arbitrary in-process calculations cannot be assumed safely interruptible. Abrupt termination may require external resource recovery, and an uncommitted streaming batch may be recomputed after interruption.
+
+### Python API and planner-defined inventories
+
+```python
+from basin_bmp_sim.contracts.evaluation import parse_metrics
+from basin_bmp_sim.execution.evaluation import evaluate_inventory, open_evaluator
+
+metrics = parse_metrics(declarations)
+with open_evaluator(create_evaluator, parameters, input_files, metrics) as evaluator:
+    result = evaluate_inventory(
+        inventory, evaluator, metrics, evaluation_base_seed=901
+    )
+```
+
+Here `declarations` contains metric dictionaries and `inventory` is a version-1 physical inventory. The lower-level `evaluate_inventory` function does not close a caller-owned evaluator. Use the context manager for its full lifetime.
+
+For a plan selected with producers, GIS planning tools or an optimizer, translate placements into the [inventory schema](standalone_generation.md#inventory-format-and-provenance). Preserve host/feature identities, practice codes, designs, treated fractions, order and known costs. The [validator](../src/basin_bmp_sim/domain/inventory.py) defines consistency checks. Prepare each formulation/parameter set and evaluate distinct reproducible replicates while keeping the inventory fixed. The Python API accepts `seed_override` for an explicit uint64 evaluation seed. Repeating an ordinary call with unchanged base seed and inventory ID reproduces the same evaluation. The file-based CLI requires a completed ensemble directory with manifest and hashes.
+
+### Optional individual BMP impacts
+
+An evaluator can expose `evaluate_with_impacts(inventory, rng)`, returning `(metric_values, impacts)`. The ordered `impacts` list contains one record per placement, including every paired metric and declared location:
 
 ```python
 {
-    "recharge_volume": {
-        "basin": {"baseline": 100.0, "scenario": 125.0}
-    }
+    "placement_id": 1,
+    "changes": {"TN_export": {"1": -12.5}, "TP_export": {"1": -0.8}}
 }
 ```
 
-The framework adds `change = scenario - baseline`. It does not decide whether
-a positive or negative change is beneficial. Document the assessment period,
-units, spatial aggregation and the meaning of the baseline.
+Contributions are finite scenario-minus-baseline changes in canonical metric units and must sum to overall change within the cancellation-aware numerical tolerance. Ordinary and attributed calls should use the same scientific assumptions and RNG policy. The framework validates reconciliation and rejects unsupported requests; the evaluator author establishes the attribution's scientific meaning. Aggregate responses alone cannot identify individual effects.
 
-Use matched forcing, scientific parameter realization and appropriate initial
-conditions for baseline and treatment comparisons. Equal random seeds alone
-do not establish matched environmental draws when code branches consume random
-numbers differently. A deterministic evaluator may ignore the supplied RNG.
-An external program may use a seed derived from it, with the translation
-documented as part of the integration's sampling policy.
+An attribution method may use valid incremental calculations or evaluate a baseline and every cumulative BMP prefix, requiring up to `N + 1` model simulations for `N` placements. Document the method and ordering because interacting BMPs may change their marginal contributions with order. Order does not imply an installation schedule. Attributed cumulative changes need not equal independently simulated partial-inventory responses. See [ensemble analysis and figures](ensemble_analysis.md).
 
-The current result contract contains scalar metrics at declared locations.
-The underlying model may resolve time series, rasters or complex internal
-fields; its evaluator extracts the requested summaries. Full scientific fields
-are not automatically part of the generic output schema.
+## Inputs and reproducibility
 
-## Optional individual BMP impacts
-
-Attribution is optional. An evaluator can use scientifically valid incremental
-calculations or execute a whole model for a baseline and each cumulative BMP
-prefix. For `N` BMPs, the latter can require `N + 1` complete simulations per
-scientific realization.
-
-State the order and the attribution method. An arbitrary fixed order may be an
-explicit analytical assumption; interacting BMPs can have different ordered
-marginal contributions under another ordering. Attribution order is not a
-physical installation schedule.
-
-Return one signed contribution for each placement in the inventory's order.
-For each paired metric/location, contributions must reconcile with the total
-change within the existing numerical tolerance. Aggregate results alone do not
-justify fabricating individual effects. See [graphical reporting](graphical_reporting.md).
-
-## Inputs, provenance and the bundled annual evaluator
-
-Declare external scientific files, directories, executable assets and relevant
-additional source files in `input_files`. The runner fingerprints declared
-assets and the discoverable factory source. It does not discover arbitrary
-third-party dependencies or inspect an external program to infer its inputs.
-Keep inputs and software stable for the whole run.
-
-The canonical bundled factory is:
+Declare scientific files, directories, external executable assets and relevant additional source files in `input_files`. The runner hashes declared assets and discoverable factory source. Custom integrations must enumerate their own dependencies. The bundled factory also discovers scientific assets referenced by its formulation YAML.
 
 ```yaml
 factory: basin_bmp_sim.science.annual.evaluator:create_evaluator
@@ -211,8 +147,21 @@ input_files:
   model_config: formulation.yaml
 ```
 
-The file runners discover scientific assets referenced by the bundled formulation. For a custom integration, declare the required files in `input_files`. Use `basin_bmp_sim.contracts.evaluation` for metric declarations and `basin_bmp_sim.execution.evaluation` for preparing, invoking and closing an evaluator.
+See [bundled model compatibility](bundled_models/model_overview.md) and [AFO restrictions](bundled_models/animal_feeding_operations.md). Archive source layout, software versions and required transitive dependencies. Copied configuration files preserve their original relative paths.
 
-## Migration scope
+For ordinary evaluations, RNG seeds derive from `evaluation_base_seed` and inventory realization ID, independently of inventory seed and evaluation order. The physical/design, cost and evaluation streams are separate. [Experiments](uncertainty_analysis.md#configure-a-crossed-and-nested-experiment) add parameter-set and replicate dimensions. Document the meaning, scope and dependence of each draw. RNG separation supports reproducibility but does not establish physical independence or identify variance sources. Equal seeds across formulations do not guarantee shared forcing.
 
-When adapting earlier integrations, supply the evaluator's own metric declarations and check that units, locations and paired baselines agree with the study. The [migration guide](source_migration.md#update-evaluator-configuration-and-custom-imports) covers replaced factories and imports, compatibility of completed results, and checkpoint formats. The [release evidence guide](release_evidence.md) describes the repeatability and lifecycle checks for an integration.
+## Output contract
+
+Outputs must be new or empty and must not overlap known inputs. The ordinary decoupled evaluator writes the following files.
+
+| File | Contents |
+|---|---|
+| `evaluation.yaml` | Exact submitted configuration. |
+| `run_manifest.json` | Completion status, input-manifest digest, configuration/assets/software hashes, factory, metrics, seed policy and result hashes. |
+| `evaluation_<id>.json` | Inventory ID/hash/seed, evaluation seed, BMP count, total cost and metric/location values, including paired baseline/change where requested. |
+| `summary.json` | Counts, means, sample SDs and empirical 5th/50th/95th percentiles, plus implementation and known/unknown-cost summaries. SD is null for one observation. |
+
+Cost summaries condition on known costs. Ordinary summaries are descriptive, without formal uncertainty decomposition. Experiment outputs add the crossed design described in [uncertainty analysis](uncertainty_analysis.md#summaries-and-finite-grid-variance-partition). This disk workflow runs serially, retains scalar results for exact percentiles, and supports no resume or overwrite. [Streaming](study_execution.md#streaming-storage-and-recovery) supports parallel workers, configurable retention and checkpoint resume.
+
+Only completed, verified ensembles enter evaluation and analysis. Inventory strategies, manifests, records, assets and discoverable software are checked for persistent changes. Failures leave incomplete manifests. Undeclared dependencies and changes reversed between checks are outside this protection. See [run integrity](study_execution.md#run-integrity-and-provenance) and [development and migration](development.md). Historical pollutant-specific annual result-v2 analysis uses its own [bundled analysis tools](bundled_models/ensemble_analysis.md).

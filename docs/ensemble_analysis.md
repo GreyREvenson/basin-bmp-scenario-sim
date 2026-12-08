@@ -1,50 +1,24 @@
-# Ensemble analysis and interpretation
+# Ensemble analysis and graphical reporting
 
-[Documentation index](index.md) | [Uncertainty experiments](uncertainty_experiments.md)
+[Repository overview](../readme.md) · [Uncertainty methods and figures](uncertainty_analysis.md) · [Execution](study_execution.md)
 
-Use the results of a completed experiment to summarize scalar responses, paired changes and target attainment within each formulation. Decoupled evaluations retain individual response records. Streaming runs publish summaries and retain individual records according to the configured retention policy.
-
-## Reading the ensemble analysis figure
-
-The [experimental design](concepts.md#design-an-experiment-before-sampling) produces 96 evaluations of six physical inventories in a hypothetical watershed. The following worked example uses invented costs and nitrogen responses to illustrate four distinct summaries.
-
-![Four panels show the six inventory costs, nitrogen reductions in four strategy–formulation groups, response replicates for one fixed inventory and parameter set at a time, and target attainment as a function of whole-inventory budget.](figures/ensemble-analysis.svg)
-
-*Figure 2. Ensemble analysis of BMP strategies in a hypothetical watershed.*
-
-- **A. Inventory cost.** A placement carries its cost into every subsequent evaluation. The figure shows one total cost for each of the six physical inventories. Mixed-practice inventory I2 costs $60,000 regardless of which model evaluates it.
-- **B. Outlet response.** Each mark represents one evaluation. Annual nitrogen reduction is `100 × (baseline − scenario) / baseline` for a positive paired baseline under the same modeled forcing. Within each strategy and formulation there are 24 responses, eight per physical inventory. The reference line marks a reduction of at least 10%.
-- **C. Conditional variability.** For mixed-practice inventory I2, four of four replicates under statistical parameter set A1 reach the threshold. Under A2, two of four do. The spread within a row comes from response draws at fixed inputs. With four replicates per set, the difference in observed fractions is itself subject to sampling variability.
-- **D. Joint target and budget attainment.** At each budget, the numerator counts evaluations that meet the nitrogen target and whose entire inventory is affordable. The denominator includes all 24 evaluations in the strategy–formulation group. At $60,000 the statistical model gives 11/24 for mixed practices and 7/24 for cover crops. PLET/RUSLE gives 7/24 for mixed practices and 10/24 for cover crops. The ordering changes when the same physical inventories are evaluated under different assumptions.
-
-The example weights inventories and parameter sets equally within each formulation. Report the formulation-specific results separately unless the study supplies model weights. To examine how inventory, parameter choice, their interaction and within-combination variability contribute to the observed spread, use the [finite-grid variance partition](uncertainty_experiments.md#interpret-the-outputs).
-
-An [explicitly specified inventory](concepts.md#voluntary-implementation-and-fixed-plans) can supply a benchmark. Its replicates describe target attainment conditional on implementing those placements. Keep it separate when counting draws from a voluntary-adoption strategy. For the distinct calculation that credits the first placements affordable in implementation order, see [attributed trajectories](graphical_reporting.md#attributed-cumulative-implementation-response-trajectories).
-
-## Interpret outcomes
-
-For each metric/location and quantity (scenario, baseline and signed change when paired), ordinary summaries report count, mean, sample standard deviation and empirical 5th, 50th and 95th percentiles. Change is scenario minus baseline. Do not compare values with incompatible units or spatial/temporal supports, or sum spatial responses without a scientifically appropriate aggregation rule.
-
-For implementation and costs, use BMP count and total cost summaries; missing costs are unknown rather than zero, and cost statistics apply only to known values. In repeated experiments, inventory counts and costs are counted once per physical inventory, not once per scientific evaluation. To study adoption or location patterns, aggregate the ordered placement records by host ID and practice ID and join to the source landscape. These analyses describe simulated implementation, not observed adoption rates.
-
-## Targets and comparisons
-
-An evaluation configuration may specify named targets with `metric`, `location`, `quantity`, inclusive `operator` and `threshold`. The summary reports empirical attainment fractions. In crossed experiments it additionally reports fractions conditional on each epistemic parameter set. Select thresholds in the metric's declared units; explicitly choose the favorable direction. A pooled fraction may obscure substantial variation among plausible parameterizations.
-
-For example, suppose annual nitrogen export falls from 120 to 100 kg/yr at an outlet. The signed `change` is −20 kg/yr, so a target of `change <= -20` is attained exactly. With `direction: decrease`, cost effectiveness uses 20 kg/yr as the beneficial change. If the implementation cost is unknown, the evaluation still counts toward the nitrogen target. It contributes only to the upper bound for meeting the target within budget, and it contributes no cost-per-unit ratio. Streaming and retained-record analyses use these same rules.
-
-For matched structural comparisons, the Python function `analysis.experiment_analysis.compare_matched_evaluations` checks compatible metric definitions, IDs, inventory hashes and seeds and summarizes right-minus-left differences. The analyst must also verify run manifests and ensure actual paired scientific conditions. Different strategies generally produce different inventories, so compare distributions rather than pretending inventory IDs imply matching implementations.
+Analyze a completed study with `basin-bmp-report OUTPUT_DIR`. The default report contains `report/decision_report.json` and `report/figures/plot_index.json`. This guide defines those summaries and the optional trajectory calculations. The [conceptual figures](uncertainty_analysis.md#ensemble-analysis-figure) explain their scientific interpretation using a hypothetical experiment.
 
 ## Analyze completed runs
 
-Use `basin-bmp-report outputs/study` for a completed study, or the [lower-level analyzer](advanced_commands.md#analysis-and-figures) for explicitly selected existing runs. The analyzer reads completed, hash-verified decoupled inventories/evaluations or streaming summaries (including summary-only runs). It does not rerun a scientific model or import native scientific dependencies. Paths in the YAML are relative to the YAML file; the report must be a new file outside the input directories. It works with inline and GeoPackage-backed strategies, using their saved resolved physical inputs rather than reopening the original landscape.
+For manual runs or another report configuration, use a new report path outside the input directories:
 
-For a physical-only analysis, specify `schema_version: 1` and `strategies` containing one or more `{name, inventory_dir}` mappings. An optional `budget_usd` can also be used without scientific evaluation. For environmental outcomes, add `evaluation_dir` to each strategy:
+```bash
+basin-bmp-analyze analysis.yaml outputs/comparison/decision_report.json
+basin-bmp-plot outputs/comparison/decision_report.json outputs/comparison/figures
+```
+
+The analyzer reads completed, hash-verified inventories/evaluations or streaming summaries without rerunning the model. YAML paths are relative to the YAML file. Physical-only analysis needs `schema_version: 1` and `strategies` entries with `name` and `inventory_dir`; add `evaluation_dir` for environmental outcomes. For example:
 
 ```yaml
 schema_version: 1
 strategies:
-  - name: cover_crop_strategy
+  - name: cover_crops
     inventory_dir: outputs/cover_crop_inventories
     evaluation_dir: outputs/cover_crop_evaluation
   - name: mixed_practices
@@ -75,27 +49,34 @@ objectives:
 scientific_comparability_confirmed: true
 ```
 
-The metric names and locations above are illustrative; use the exact declarations in your completed evaluation runs. All evaluated strategies must have matching metric declarations, including units and supports. For decoupled runs, targets, cost effectiveness and objectives are optional report settings and need not have been declared during evaluation. Streaming runs have the additional restrictions below. Costs must use comparable dollar bases and accounting periods. The budget is an analysis threshold, not a new implementation constraint; it does not modify an inventory.
+Use the exact metric/location declarations from the completed runs. The values above are illustrative. Metrics must have matching units and spatial/temporal supports, and costs must have comparable accounting periods and dollar bases. Decoupled records support new analysis targets, cost-effectiveness settings and objectives after execution. A report budget tests affordability; it does not regenerate or alter inventories.
 
-### Compare completed streaming runs
+A streaming entry uses `{name, stream_dir}`. Its targets, budget and cost-effectiveness settings must match those used during execution, including in compact or detailed retention mode. The analyzer consumes the published summary, not a potentially incomplete subset of retained records. New mean-based environmental objectives may use any declared metric/quantity. Streaming and decoupled entries may be combined when their evaluated populations and scientific assumptions are comparable.
 
-A strategy entry can instead specify `{name, stream_dir}`. Use a new report path and the same target definitions, budget and cost-effectiveness setting as the completed streaming run. This requirement applies even in compact or detailed retention mode: the command reads the published summary rather than recalculating decisions from a possibly incomplete set of retained records. New environmental objectives for mean-based Pareto analysis may use any declared metric/quantity. Streaming and decoupled runs can be listed together; ensure their evaluated populations and scientific assumptions are comparable. The command verifies the database, summary, configuration snapshots and checkpoint identity without loading individual streaming records. It does not require the original model or GeoPackage files to be present.
+The analyzer verifies manifests, result/inventory linkage, configuration identities, metric schemas, paired changes, costs/counts and complete experiment grids as applicable. Streaming comparisons also verify the database, summary and checkpoint identity. Original scientific models and landscapes need not be reopened. Verification establishes artifact consistency; scientific validity requires evidence appropriate to the application. Decoupled analysis holds records in memory, while streamed comparison uses published summaries and metadata. See [study execution](study_execution.md) for retention and provenance.
 
-Streaming rows expose `evaluated_implementation`, not `implementation` (unselected inventories may never have been generated). They preserve the streaming summary's spatial field names (`host` and `treated` with count/fraction), online moments, optional pooled quantiles, conditional summaries and finite-grid variance decomposition. Decoupled rows have their original schema and exact empirical quantiles. Spatial counters may have been disabled in streaming; missing spatial tables do not imply zero implementation. Cost-effectiveness summaries also differ in their available distribution statistics. Compare counts and compatible quantities, not the presence of particular summary fields.
+## Response distributions and target attainment
 
-For a runnable example, see the [East Fork water-quality tutorial](../examples/east_fork/readme.md#streaming-and-comparing-management-strategies).
+For each metric/location, ordinary decoupled summaries report count, mean, sample standard deviation and empirical 5th, 50th and 95th percentiles for `scenario` and, where paired, `baseline` and `change`. Change is **scenario minus baseline**. Aggregating spatial values requires a meaningful scientific rule; matching numeric units alone is insufficient.
+
+Targets declare metric, location, quantity, inclusive `<=` or `>=`, and a threshold in the metric's units. Reports include individual targets, their intersection and conditional fractions by parameter set. Fractions describe the configured sample and assumptions. The [finite-grid variance partition](uncertainty_analysis.md#summaries-and-finite-grid-variance-partition) describes variation among inventories, parameter sets, their interaction and within-combination replicates. Shared inputs make evaluations dependent; pooled sample size is not a basis for independent-draw confidence intervals.
+
+For example, a paired decline from 120 to 100 kg/yr gives `change = -20`; `change <= -20` is attained exactly. With `direction: decrease`, the beneficial change is 20 kg/yr. An unknown implementation cost still permits environmental attainment, but contributes only to the upper affordability bound and produces no cost-per-benefit ratio.
 
 ### Physical implementation and GIS
 
-`implementation` uses all generated inventories, including empty inventories. `evaluated_implementation` uses only the distinct physical inventories actually evaluated. Each includes cost and BMP-count statistics, stop reasons, and three spatial/practice tables:
+Decoupled rows expose `implementation` for all generated inventories, including empty ones. Evaluated decoupled rows and streaming rows also expose `evaluated_implementation` for the distinct inventories actually evaluated. Streaming omits `implementation` because unselected inventories may never be generated. Each physical inventory contributes once to BMP counts and costs regardless of scientific repetitions. Costs are summarized over known values; unknown is not zero.
 
-- `parcels`: every declared parcel, including those with zero placements; `host_fraction` is the fraction of inventories containing any BMP hosted there. `treated_fraction_of_inventories` is the fraction containing any strictly positive treatment fraction on that parcel, regardless of host.
-- `eligible_pairs`: every declared eligible parcel/practice pair, including zero observed occurrences. `fraction` is the fraction of inventories containing that pair; a zero selection weight can still make an eligible pair unselectable.
-- `practices`: the distribution of counts of individual placements per inventory and the fraction of inventories with at least one placement of that practice.
+| Table | Interpretation |
+|---|---|
+| `parcels` | All declared parcels, including zero occurrences. `host_fraction` records any BMP hosted there; `treated_fraction_of_inventories` records any strictly positive treatment fraction there, regardless of host. |
+| `eligible_pairs` | All eligible parcel/practice pairs, including zero occurrences. `fraction` records the occurrence in an inventory. A zero selection weight can prevent an eligible pair from being selected. |
+| `practices` | Placement counts per inventory and the fraction of inventories containing the practice. |
+| `features`, `feature_pairs` | Occurrence by feature and feature/practice for feature-backed strategies, including eligible features with zero installations. |
 
-For feature-backed strategies, `features` and `feature_pairs` summarize occurrence by feature and feature/practice respectively, including eligible features with zero installations. Multiple installations at the same parcel/CPS count once in its occurrence frequency, but every physical installation contributes to the practice placement-count distribution and costs. Feature installations alone do not imply parcel treatment.
+Repeated installations at a parcel/practice count once in its occurrence frequency but separately in placement counts and costs. A feature installation alone does not imply parcel treatment. Treatment occurrence is neither the fraction of parcel area treated nor a union of overlapping footprints. Frequencies describe simulated implementation under the strategy assumptions.
 
-The treatment occurrence probability is not the fraction of a parcel's area treated, a union of overlapping BMP footprints, or a modeled pollutant reduction. These are empirical frequencies conditional on the specified strategy, not independently calibrated adoption probabilities. The rows can be exported for a GIS join, for example:
+Export decoupled-run tables for a GIS join as follows, preserving parcel IDs as text when needed:
 
 ```python
 import json
@@ -108,28 +89,89 @@ pd.DataFrame(physical['parcels']).to_csv('parcel_frequencies.csv', index=False)
 pd.DataFrame(physical['eligible_pairs']).to_csv('practice_frequencies.csv', index=False)
 ```
 
-Join by the preserved parcel ID, reading it as text when necessary. See [GIS workflow](gis_workflow.md) for the underlying physical data.
+Streaming schemas retain `host` and `treated` count/fraction fields, online moments and optional sampled quantiles. Spatial tables may be disabled; absence does not mean zero implementation. Decoupled quantiles use all retained observations. Compare counts and compatible quantities across workflows rather than assuming identical field layouts. See [physical and GIS inputs](standalone_generation.md).
 
-### Budget, environmental targets and cost effectiveness
+### Budgets and cost effectiveness
 
-`decisions` describes the scientific evaluation records, with equal weight for each complete balanced experimental cell/repetition. Individual targets and the intersection of all targets are reported. If a budget is supplied, `joint_budget_targets` and `joint_budget_all_targets` count evaluations that satisfy both the economic and environmental criteria. Unknown cost is not zero: the lower bound counts only confirmed successes, and the upper bound also counts otherwise successful outcomes with unknown budget status. These are bounds due to missing information, not confidence intervals. `implementation_budget` uses all distinct physical inventories; scientific decisions use the evaluated subset and may have a different denominator.
+`decisions` counts scientific evaluation records with equal weight across the complete balanced experiment. `joint_budget_targets` and `joint_budget_all_targets` count evaluations satisfying both the environmental and economic conditions. Unknown costs produce lower bounds from confirmed successes and upper bounds that additionally include otherwise successful outcomes with unknown affordability. These are missing-information bounds, not confidence intervals. Decoupled `implementation_budget` instead counts distinct physical inventories and can have a different denominator if only a subset was evaluated. Streaming rows do not expose that field.
 
-Cost effectiveness is cost divided by favorable paired change, in USD per unit of environmental benefit. Choose `increase` or `decrease` explicitly. Only evaluations with known cost and strictly positive benefit have a defined ratio; counts of nonpositive benefits and unknown costs are reported, so a favorable ratio distribution cannot hide failures. A zero cost with positive benefit gives a zero ratio. The arithmetic mean of these ratios is not the ratio of mean cost to mean benefit. Compare economic time horizons and cost categories before interpreting the result.
+Cost effectiveness divides cost by favorable paired change. Set `direction` to `increase` or `decrease`. Ratios require known cost and strictly positive benefit; counts of nonpositive benefits and unknown costs remain visible. Zero cost with positive benefit gives zero. The mean of individual ratios differs from the ratio of mean cost to mean benefit.
 
-### Strategy trade-offs and robustness
+### Strategy trade-offs and formulation comparisons
 
-`objectives` optionally defines several environmental quantities to minimize or maximize, with cost always minimized. Each objective declares `metric`, `location`, `quantity`, and `direction`. The report compares the mean cost across distinct evaluated inventories and the mean environmental response across the balanced evaluation grid. A strategy is nondominated if no other listed strategy is at least as good on every objective and strictly better on at least one. Equal vectors do not dominate. Online and array-based means can differ in their last floating-point bits; when any streaming run is included, objective vectors are rounded to 12 significant digits for the Pareto calculation only, unless `pareto_significant_digits` (1–17) is explicitly supplied. Pure decoupled comparisons retain exact comparison by default. The report records the precision and preserves unrounded means. This is a numerical comparison convention, not a scientific equivalence threshold. The Pareto report requires at least two strategies, complete known costs and explicit `scientific_comparability_confirmed: true`. This assertion is the analyst's responsibility: matching names, units and supports alone do not establish comparable model assumptions, forcing, costs or sampled inventory populations.
+`objectives` specifies environmental quantities to minimize or maximize, with cost always minimized. Comparisons use mean cost across distinct evaluated inventories and mean environmental response across the balanced grid. A strategy is nondominated when no other listed strategy is at least as good on all objectives and strictly better on one. Equal vectors do not dominate. This comparison requires at least two strategies, complete costs and explicit `scientific_comparability_confirmed: true`. The analyst must establish compatible forcing, model assumptions, economic definitions and sampled populations.
 
-Conditional decision summaries for each epistemic parameter set appear in `decisions_by_parameter_set`, accompanied by the sampled parameters. Compare the conditional target and cost-effectiveness distributions to assess robustness rather than relying on one pooled value. To explore structural uncertainty, evaluate the same inventories with alternative models, then analyze the resulting directories side by side. Comparisons are descriptive, never implicitly paired by IDs. The existing matched structural-comparison function remains available when the analyst establishes meaningful pairing. No ranking across incomparable models, optimization, population sensitivity attribution or dependence-aware confidence intervals are implied.
+If any streaming run is included, objective vectors are rounded to 12 significant digits for dominance comparisons to avoid insignificant differences between online and array-based means. Optional `pareto_significant_digits` accepts 1–17; purely decoupled comparisons otherwise use exact comparisons. The report records this convention and retains unrounded means. It is not a scientific equivalence tolerance.
 
-The analysis command verifies the recorded inventory hashes, evaluation configuration and result hashes, complete experimental grid, inventory linkage, physical counts/costs, metric schema and paired changes. It records the consumed manifest hashes. These checks establish consistency of completed run artifacts; scientific validity and protection against deliberate tampering require separate evidence and controls. Decoupled analysis retains inventory and scalar response records in memory; streamed comparison uses only the bounded published summaries and metadata. For specialized coupled annual analysis, see [coupled annual analysis tools](bundled_models/ensemble_analysis.md).
+`decisions_by_parameter_set` contains conditional decision summaries. Sampled parameter values accompany them in `experiment.sampled_parameters` for decoupled rows and `sampled_parameters` for streaming rows. Inspect these alongside pooled summaries to assess whether conclusions persist across parameter assumptions. Formulation comparisons use separate evaluations of identical physical inventories with compatible responses.
 
-## Uncertainty versus statistical precision
+For matched contrasts, `basin_bmp_sim.analysis.experiment_analysis.compare_matched_evaluations` accepts two lists of verified records and metric declarations parsed with `parse_metrics`. It checks matching metric definitions, experiment IDs, inventory hashes and seeds, then summarizes right-minus-left responses. The caller verifies manifests and result hashes and establishes meaningful scientific pairing. Different strategies generally produce different inventories; matching numeric IDs alone does not pair their implementations. Historical native annual artifacts use the [annual analysis tools](bundled_models/ensemble_analysis.md).
 
-Crossed and repeated evaluation experiments report a descriptive finite-grid variance partition: between parameter sets, between inventories, their interaction and within-combination variation. See the [equations and limitations](uncertainty_experiments.md#interpret-the-outputs). These terms are not automatically aleatory or epistemic population variance components. Repeated observations with shared parameters or inventories are dependent. Do not calculate an independent-draw confidence interval from their pooled count. Quantiles and empirical attainment fractions are conditional on the chosen model and experiment; increasing ensemble size improves sampling precision, not necessarily scientific knowledge.
+## Plot families and the plot index
 
-The [streaming workflow](streaming_execution.md) computes predefined decisions and online statistics without retaining all records. Compare compatible streaming summaries directly or use retained-record iterators for custom post hoc analysis.
+Install `.[reporting]`, or `.[native]` for the bundled models and graphics. The plot index records SVG paths, families, titles, relevant metric/location/strategy information and the decision-report hash. Its `skipped` entries explain omitted plots, including constant retained distributions. A family also requires its configured inputs.
 
-## Graphical reporting
+By default the report generates every applicable family. Select `plots.kinds`, `plots.metric` and `plots.location` in a study, or render a subset into a new directory:
 
-See [graphical reporting and optional BMP-level attribution](graphical_reporting.md) for the reporting CLI, cumulative implementation-response trajectories, and their assumptions. Attributed prefix changes are not necessarily independently simulated partial-inventory responses.
+```bash
+basin-bmp-plot outputs/comparison/decision_report.json outputs/comparison/selected --metric TN_export --location outlet-A --kind distribution --kind variance
+```
+
+| Family | Information |
+|---|---|
+| `trajectory` | Requested attributed paths: signed cumulative change versus BMP count and known cumulative cost. |
+| `budget` | Target attainment at the last affordable prefix for each predefined budget. Matching targets are compared across strategies. |
+| `distribution` | Scenario, baseline and paired-change distributions with target thresholds. Small samples show observations/frequencies. |
+| `envelope` | Median, 25–75% and 5–95% response bands at fixed count or cost grid points, in absolute or explicitly normalized units. |
+| `threshold` | Attainment versus required percentage change from the paired baseline at selected budgets. |
+| `heatmap` | Attainment across the full budget × percentage-threshold grid. |
+| `variance` | Descriptive shares for inventory, parameter set, interaction and within-combination variation. |
+| `conditional` | Target attainment by sampled parameter set. |
+| `tradeoff` | Mean cost versus target attainment or objectives; objective plots mark strategies nondominated in the full objective space. |
+| `effectiveness` | Mean cost per beneficial unit, conditional on known costs and positive benefit, with contributing counts. |
+
+Streaming distributions require a positive `streaming.quantile_sample_size` before execution. Histograms record the sample count and whether it includes the full ensemble; target counts always use all evaluations. Decoupled distributions use retained evaluations. Percentile bands describe outcome variation, not confidence in an estimated mean.
+
+## Attributed trajectories and budget curves
+
+An evaluator may provide signed per-BMP impacts that sum to its overall paired change. The framework can accumulate these impacts and costs along the inventory's implementation order without rerunning the model. A prefix is the sum of contributions assigned to the first placements. Interactions, such as upstream treatment changing the load available to a wetland, mean a completed-inventory attribution can differ from an independent simulation of that partial inventory. The final point reconciles to the actual modeled result.
+
+Generation order is a presentation order unless the study gives it an implementation meaning. Contributions can be adverse, so cumulative responses and prefix-attainment curves need not be monotonic. To simulate partial inventories independently, prepare valid subsets with consistent physical fields and landscape identity, then evaluate them under matched scientific conditions. This requires additional model runs.
+
+Request attribution in the evaluation YAML:
+
+```yaml
+trajectory:
+  budgets_usd: [0, 5000, 10000, 20000]
+  sample_size: 20
+```
+
+Optional `budgets_usd` must be strictly increasing and nonnegative. Budgets require paired `change`/`scenario` targets or a response grid. Any configured targets must use paired `change` or `scenario` quantities. `sample_size` defaults to 20 and accepts 0–1000. Paths are selected by earliest evaluation IDs in lexicographic order; they are examples, not a random sample. Zero disables individual paths while retaining budget counters. Streaming keeps bounded samples; detailed retention or `streaming.detail_ids` retains individual impacts. Decoupled attributed records retain them with paired metrics.
+
+At a budget, the affordable prefix stops immediately before the first unaffordable placement. The zero-BMP baseline is available before installation; zero-cost placements may be affordable at zero budget. If every placement fits, the endpoint uses the actual paired modeled outcome. Unknown costs yield conservative attainment bounds. These prefix curves differ from [joint affordability of complete inventories](uncertainty_analysis.md#ensemble-analysis-figure) and from separately generated budget-constrained strategies.
+
+Models enable these calculations through the [optional attribution contract](model_integration.md#optional-individual-bmp-impacts). Models without attribution still support other applicable plot families.
+
+## Normalized grids and ensemble envelopes
+
+Predeclare `response_grids` within `trajectory` for count/budget comparisons and optional normalization. If a target is named, define it in the evaluation as a favorable, nonzero paired change:
+
+```yaml
+trajectory:
+  budgets_usd: [0, 50000, 100000, 200000]
+  sample_size: 20
+  envelope_sample_size: 1000
+  response_grids:
+    - metric: TN_export
+      location: '1'
+      direction: decrease
+      bmp_counts: [0, 25, 50, 100]
+      thresholds_percent: [0, 0.5, 1, 2, 3]
+      target: nitrogen_reduction
+```
+
+Declare `direction` explicitly. Favorable change is positive, adverse change negative. Absolute response uses the declared unit. Percentage of baseline divides favorable change by each evaluation's **positive paired baseline**; percentage of target divides by the magnitude of the named fixed change target. Multiply either ratio by 100. Normalize before aggregation. Nonpositive baselines make percentage-of-baseline undefined while absolute and target-normalized values remain available.
+
+Counts and thresholds must increase strictly. Thresholds require budgets and may be negative when deterioration is meaningful. A count point uses the first requested placements, or the full inventory if shorter; a budget point uses its affordable prefix. Any unknown implementation cost makes the affordable prefix unknown. Every evaluation contributes to each threshold's attained/unknown counts and lower/upper fractions. Undefined baselines and unknown costs enter those bounds. The calculation uses attributed responses without additional model runs.
+
+`envelope_sample_size` defaults to 1,000 and accepts 1–10,000 complete grid vectors per metric/location. A deterministic hash-priority sample based on evaluation identity is independent of processing order and scientific RNG. Quantiles are exact when all evaluations fit and sample-based otherwise; valid and sampled denominators are recorded at each point. Threshold and heatmap counts use every evaluation independently of path/envelope sampling. Heatmaps show all configured budget–threshold cells; threshold curves show up to six budgets for legibility.

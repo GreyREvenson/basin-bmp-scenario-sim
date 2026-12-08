@@ -1,284 +1,476 @@
-# Animal feeding operations (AFOs) and parcel-specific manure exposure
+# Animal feeding operations
 
-## Scope and model interpretation
+The optional AFO module adds direct feedlot runoff and manure-associated field
+loads to the bundled annual formulations. It supports explicit or sampled
+receiving fields, uncertain animal and management inputs, source-specific BMP
+response, and annual nutrient accounting.
 
-This document describes the `concentration_increment` method, the default
-for PLET/RUSLE AFO simulations. For the optional mass-based method supporting
-PLET **and statistical mode**, see [Mass-based AFO loading](afo_mass_based.md).
+| Manure method | Formulations | Field-load calculation |
+|---|---|---|
+| `concentration_increment` | PLET/RUSLE | Additional surface concentration over manure-exposed agricultural area |
+| `mass_based` | PLET/RUSLE and statistical | Annual allocated nutrient mass multiplied by a surface export fraction |
 
-The optional `animal_operations` GeoPackage activates **PLET-style** direct
-feedlot runoff and explicit/probabilistic field manure exposure in
-`load_generation.mode: plet_rusle`. The model does **not** simulate a manure
-nutrient mass balance, tonnage moved, fertilizer displacement, application-rate
-response, manure decomposition, or increased groundwater concentrations.
-
-The inputs are **additional to** the base PLET/RUSLE parcel/HUC12 inputs. The
-original `input_surface_concentration` is interpreted as the *non-manured*
-(background) concentration (mg/L) for a receiving parcel; a new AFO table
-provides a **nonnegative additional concentration** associated with manure
-application (mg/L), rather than an independently sampled absolute manured
-concentration. The field-level concentration for fully eligible agricultural
-acreage is:
-
-`C_effective = C_nonmanured + (months/12) * delta_C_manure`.
-
-For host parcels partly occupied by a feedlot, the model applies the increment
-only to the eligible agricultural area. The effective whole-parcel concentration
-reported in outputs is:
-
-`C_parcel = C_nonmanured + (months/12) * delta_C_manure * (eligible_area_ha / parcel_area_ha)`.
-
-`delta_C_manure` is sampled independently of `C_nonmanured`, using a
-nonnegative distribution or fixed value. It may legitimately be numerically
-smaller than the background concentration because it is an **increment**,
-not an absolute manured concentration. A value of zero gives no manure-related
-increase. Both background and increment are in **mg/L**. The fraction
-`months/12` is the same annual exposure approximation used in the preceding
-implementation; it assumes a proportional share of annual runoff occurs during
-manure-influenced conditions, rather than explicitly simulating application or
-storm dates.
-
-The change is applied only to eligible agricultural area (cropland/pastureland)
-and only to **surface** runoff. The model uses the parcel's existing PLET
-annual CN runoff depth, pollutant concentration and load multiplier to obtain
-kg/ha/year, then adds feedlot-specific runoff. Existing subsurface
-concentrations are not increased by manure application.
-
-An AFO occupying a footprint within a host parcel replaces the ordinary PLET
-background surface **and subsurface** load over that footprint. Direct feedlot
-runoff TN/TP is calculated for the footprint from PLET's CN, pollutant-specific
-animal-equivalent density and manure-pack equations. Feedlot TSS is *not*
-calculated by those equations; no TSS source is invented. This uses the same
-representative-event precipitation inputs as the host parcel. Feedlot CN values
-are 91/92/93/94 for paved percentages 0–<25/25–<50/50–<75/75–100.
-
-For each pollutant TN and TP in the current model (the PLET formula also supports BOD,
-but this repository currently configures TN, TP, and TSS only), feedlot-equivalent animal units
-are `sum(count * factor_{pollutant})`. In PLET, equivalent animal density is
-animal units per **feedlot acre**; manure-pack fraction is
-`min(equivalent_units / acres, 100) / 100`. At 100% manure-pack coverage, PLET
-uses concentrations TN=1500, TP=300, BOD=2000 mg/L. Annual feedlot mass is
-
-`annual_runoff_depth_in * 254000 L/(ha in) * feedlot_area_ha * C_mg_L / 1e6`.
-In mass-based mode, `animal_days` changes annual nutrient excretion and manure-field
-loading but does **not** change the animal-density-based direct feedlot concentration
-or annual direct feedlot load. This PLET-style approach implicitly treats the
-reported animal inventory as representative throughout the precipitation year;
-seasonal occupancy/rainfall timing is not modeled.
-
-`factor_tn`, `factor_tp` (and, for future BOD support, `factor_bod`) are **pollutant-specific PLET animal
-nutrient equivalence factors**, **not** animal live-weight animal units or
-manure excretion factors. Supply these from the PLET reference table (or an
-explicit, documented local assumption). The example uses an illustrative
-slaughter-steer equivalence of 1 for each nutrient; it is not an animal
-inventory for East Fork.
-
-## Configuration
+Configure the module in the formulation YAML. Paths resolve relative to that
+file, and omitting `animal_operations` disables AFO calculations.
 
 ```yaml
-load_generation:
-  mode: plet_rusle
-animal_operations: ../reference/afo_concentration.gpkg
-cps: [313, 590]
+animal_operations: animal_operations.gpkg
+manure_loading:
+  method: mass_based
+  surface_pathway: surface
+  runoff_adjusted_export: false
+  excretion_factors: excretion_factors.csv  # optional replacement reference
 feedlot_bmp_cps: [313]
 ```
 
-Relative paths resolve from the YAML file's parent directory. Omitting
-`animal_operations` disables the feature and leaves preexisting model
-calculations unchanged. `feedlot_bmp_cps` identifies CPS codes that **only**
-treat direct feedlot source. All other selected CPS codes act on the regular
-agricultural/background load (including the manure concentration adjustment)
-and not the direct feedlot source. Provide the relevant pollutant/pathway
-removal efficiencies in the usual BMP efficiency CSV. Only place feedlot-only
-CPS on operation host parcels. It is the user's responsibility to select
-appropriate feedlot efficiencies and CPS definitions; the model does not
-infer an animal-manure management pathway from the CPS code alone. In mass-based
-mode, matching rows in `afo_feedlot_manure_effects` optionally increase manure
-collection and field loading in addition to source-specific runoff reductions.
-The amount recovered must be supplied explicitly rather than inferred from a CPS.
+Without `manure_loading`, the default is `concentration_increment`, which
+requires `load_generation.mode: plet_rusle`. Mass-based loading requires both
+TN and TP. Its `surface_pathway` must name an active statistical pathway.
+The background load inputs must exclude the manure and direct feedlot sources
+added here. A statistical background estimated from manured fields is not
+automatically adjusted to remove those sources.
 
-Wetland/buffer CPS 412, 656, 657 cannot be flagged as feedlot-only. Other
-standard BMP designs and selection probabilities remain in force. Feedlot-only
-BMPs use actual feedlot footprint area for area-based costing unless explicitly
-overridden by `afo_feedlot_bmp_cost_dimensions`; length-based costing requires
-a supplied practice length. Ordinary non-feedlot BMP costing is unchanged.
-BMP failure and signed efficiency conventions are unchanged.
+## Input tables
 
-## Annotated AFO example GeoPackages
+Put the following tables in the configured AFO GeoPackage. Parcel IDs must
+be integers in the modeled parcel universe. AFO IDs are unique nonblank text.
+The model associates operations with parcels through `pid`. Optional geometry
+and `notes` columns support inspection and are not used in load calculations.
 
-The three repository AFO example packages provide one `notes` column **in
-each input table** explaining units, row values, method citations and synthetic
-provenance. `afo_operations` itself is a POINT layer, with one example point
-per operation at the centroid of its host parcel `pid`; these are **not known
-AFO locations**. No separate documentation tables are included. See
-[afo_example_metadata.md](afo_example_metadata.md).
+### Shared tables
 
-## Required GeoPackage attribute tables
-
-For `concentration_increment` mode, the AFO file is a standalone
-GeoPackage with **one spatial** `afo_operations` POINT feature layer and three
-nonspatial attribute tables. QGIS can edit them; host and receiving PIDs refer
-to the configured parcel GeoPackage. The point geometry is illustrative, and
-the model calculates using PID, not the point. Each table also has an optional
-`notes` column that the loader ignores. IDs must be integers.
-
-**`afo_operations`** (one row per AFO):
-
-| Column | Meaning |
+| Table | Fields and constraints |
 |---|---|
-| `afo_id` | Unique nonblank text identifier |
-| `pid` | Host parcel ID |
-| `feedlot_area_ha` | Strictly positive contributing feedlot hectares, <= host area |
-| `paved_pct` | 0–100 impervious percentage used to select feedlot CN |
-| `allocation` | `explicit` or `sampled` |
-| `selection` | For `sampled`, choose `nearest` or `random`. An omitted column or SQL NULL in an individual row uses `nearest`. |
-| `manure_months` | **`concentration_increment` only**, number of application months, 0–12. Ignored in `mass_based`. |
-| `n_fields_value` | Fixed number of receiving fields for `sampled`; includes eligible host |
-| `n_fields_mean`, `n_fields_sd`, `n_fields_min`, `n_fields_max`, `n_fields_p50`, etc. | Alternative inline field-count distribution (same statistics as existing input tables) |
+| `afo_operations` | One row per `afo_id`, with host `pid`, positive fixed `feedlot_area_ha`, fixed `paved_pct` in 0–100, and `allocation` set to `explicit` or `sampled` |
+| `afo_operations`, sampled allocation | Required `n_fields` value or distribution. Optional `selection` is `nearest` or `random`, with `nearest` used when omitted or SQL NULL |
+| `afo_operations`, concentration increment | Required fixed `manure_months` in 0–12. This field is unused in mass-based mode |
+| `afo_animals` | At least one row per AFO, with `afo_id`, `species`, nonnegative `count` value or distribution, and fixed nonnegative `factor_tn`/`factor_tp` for active feedlot pollutants. `factor_bod` applies when BOD is enabled |
+| `afo_manure_fields` | Required for explicit allocation, with `afo_id` and receiving `pid`. Duplicate pairs and rows for sampled operations are rejected |
 
-Sampled field count is rounded to the nearest integer (`floor(x + .5)`), and
-must lie within `[1, number_of_eligible_parcels]`. Counts exceeding the parcel
-universe raise an error instead of silently being clipped. Multiple AFOs may
-share a host parcel, but their combined feedlot area cannot exceed it. Feedlot-only
-BMPs use the physical feedlot footprint (or optional practice-specific area)
-for USD/ha costs, not the entire host parcel. Per-meter components require an
-explicit length: see [AFO feedlot costing](afo_mass_based.md#feedlot-specific-bmp-costing-all-afo-methods).
+Combined feedlot footprints on a host must not exceed its area. The
+`factor_*` fields are PLET pollutant-specific equivalent-animal factors.
+They serve a different calculation from animal mass and nutrient excretion
+rates. TSS requires no equivalent-animal factor.
 
-**`afo_animals`** (one or more rows per AFO):
+### Method-specific tables
 
-| Column | Meaning |
+| Table | Fields and constraints |
 |---|---|
-| `afo_id` | Operation reference |
-| `species` | Descriptive species or animal class |
-| `count` | Nonnegative animal count |
-| `factor_tn`, `factor_tp`, `factor_bod` | PLET's pollutant-specific animal equivalence factors; only factors for selected supported pollutants are required |
+| `afo_manure_concentration_increments` | Concentration-increment mode requires `land_cover`, `pollutant`, and a nonnegative fixed value or distribution in mg/L. Supply both `cropland` and `pastureland` for every active TN/TP/BOD pollutant |
+| `afo_manure_management` | Mass-based mode requires exactly one row per AFO with `tn_surface_export_fraction` and `tp_surface_export_fraction`, each in [0, 1] |
+| `afo_manure_management`, handling | Optional `collection_fraction`, `export_fraction`, `n_retention_fraction`, `p_retention_fraction`, all in [0, 1], default to 1, 0, 1, 1 |
+| `afo_animals`, mass-based inputs | Optional `animal_days` defaults to 365 and is bounded to 0–366. Optional `representative_mass_kg`, `tn_kg_1000kg_day` and `tp_kg_1000kg_day` override the excretion reference |
+| `afo_manure_fields.weight` | Optional positive fixed allocation weight in mass-based mode. Supply it for every explicit receiver of an operation or for none |
+| `afo_field_eligibility` | Statistical mass-based mode requires `pid` and `eligible` (0/1). Parcels absent from the table are ineligible |
+| `afo_hydrology` | Statistical mass-based mode requires host precipitation. Receiving-field runoff is additionally required for runoff-adjusted export, as described below |
 
-**`afo_manure_fields`** (only for explicit AFOs):
+The old `afo_manured_concentrations` table is no longer read. Replace its
+absolute concentrations with additional concentrations in
+`afo_manure_concentration_increments`. Mass-based mode ignores that increment
+table. Obsolete APLE-style fields such as `f_n`, `alpha_n`, `wep_fraction`,
+`solids_pct`, `season` and `incorporated_fraction` are rejected when populated
+in `afo_manure_management`. They cannot be mechanically converted into annual
+export fractions.
 
-| Column | Meaning |
-|---|---|
-| `afo_id` | Operation reference |
-| `pid` | User-selected agricultural receiving parcel ID |
+### Receiving-field assignment
 
-One row per AFO/receiving-parcel relation, no duplicate pairs. The host may
-be included if it has eligible cropland/pastureland **outside** the feedlot
-footprint, but is not automatically required for explicit allocation.
+PLET eligibility follows the realized cropland/pastureland class. Statistical
+eligibility follows `afo_field_eligibility`. In either formulation, available
+area is parcel area minus all feedlot footprints on that parcel and must be
+positive. Mixed land covers within a polygon are not separately allocated.
 
-**`afo_manure_concentration_increments`** (one row per land cover and pollutant):
+Explicit allocation uses every listed relation and does not require the host
+to receive manure. Sampled allocation includes the host first when eligible.
+It then selects the remaining fields by boundary-to-boundary distance in the
+model's projected CRS, with numeric PID breaking ties, or uniformly without
+replacement when `selection: random`. Selection spans the eligible domain
+without a HUC12 restriction.
 
-| Column | Meaning |
-|---|---|
-| `land_cover` | `cropland` or `pastureland` |
-| `pollutant` | `TN`, `TP`, optionally `BOD` |
-| `value` or `mean`/`sd`/`min`/`max`/percentiles | **Additional** manure-associated runoff concentration, **mg/L**, not an absolute manured concentration |
+The sampled field count includes an eligible host and is rounded using
+`floor(x + 0.5)`. Statistical eligibility is fixed, so counts and supplied
+bounds are checked against capacity before execution and unbounded
+distributions are truncated to that capacity. PLET eligibility can vary
+between realizations, so an excessive realized count raises a runtime error.
+Receiver IDs are selected once per scientific realization and remain fixed
+through its BMP sequence. Feedlot manure recovery can change the allocated
+mass while retaining those IDs and weights.
 
-Provide values for every land-cover/pollutant combination that might receive
-manure. Every fixed value and distribution statistic must be finite and
-nonnegative, and the sampled increment is constrained to be nonnegative by the
-existing distribution sampler. No constraint links the sampled increment to
-the sampled background concentration; they are independent and additive.
-A value of 0 mg/L is valid and represents no manure-associated increase.
-The model no longer reads the former `afo_manured_concentrations` table:
-**rename the table and replace its absolute values with increments**, not with
-the old absolute concentrations. This is intentionally a breaking input change.
-Sources/defaults should be documented separately; example values are NOT
-vetted/calibrated literature inputs. The formulation retains PLET's water
-volume × concentration load calculation but changes how the manure-associated
-concentration is specified.
+### Statistical hydrology
 
-## Assignment semantics
+`afo_hydrology` provides nonnegative `annual_precip_mm` for every feedlot host.
+It may also provide `rain_days` in 1–366, with 120 used when absent. Both
+accept fixed values or distributions. `annual_runoff_mm` is a separate
+receiving-field input, required only for mass-based runoff adjustment.
+Default constant-export runs need no receiving-field hydrology.
 
-* **Explicit**: every `afo_manure_fields` relation is used in every
-  realization. These eliminate uncertainty in both source and receiving IDs.
-* **Sampled, nearest**: use host parcel first *when eligible*, then select
-  remaining parcels in ascending geometry-to-geometry distance (ties broken by
-  numeric PID). Distance is boundary-to-boundary in the model's projected CRS.
-* **Sampled, random**: use eligible host first (if present), then select
-  remaining recipients without replacement, uniformly over all eligible
-  cropland/pastureland parcels in the domain, independent of HUC12 boundaries.
-* Eligibility: whole agricultural parcel area minus any AFO footprint on the
-  same parcel. Mixed land-use areas inside a polygon are not explicitly
-  modeled; an input parcel's PLET land-cover class determines eligibility.
-* Multiple operations applying to the **same parcel** do not add repeated
-  manure concentration increments. For a simple PLET-style approximation,
-  the largest `manure_months` is used once per receiving parcel. This is a
-  modeling assumption, not a nutrient mass balance.
-* Assignment is sampled **once per realization** before BMP application. It
-  is unchanged throughout that realization's BMP trajectory. Receiving-parcel IDs do not
-  change within the realization; mass-based feedlot BMPs can optionally alter
-  the *amount* of manure allocated to those parcels through the documented
-  `afo_feedlot_manure_effects` table. See [mass-based AFO](afo_mass_based.md).
-* Selecting more recipient fields can increase total manure-related
-  pollutant loads, because the original PLET concentration model **does not
-  dilute a conserved manure nutrient mass over receiving acres**. This is
-  intentional and should be reported as an uncertainty in application extent,
-  rather than as a simulation of redistribution of a fixed tonnage.
+Rows can identify an exact integer `pid`, a `huc12` with NULL `pid`, or a
+domain default with both identifiers NULL. Resolution uses the whole row at
+the most specific available level, in parcel, HUC12, domain order. HUC12
+membership comes from `parcels.gpkg/parcel_huc12` when present. A row cannot
+specify both identifiers. Parcels inheriting the same row share its realized
+hydrology, and multiple operations reuse each field's draw.
 
-## Outputs and validation
+The loader rejects `feedlot_runoff_mm` and its distribution columns even
+when NULL. Feedlot runoff is derived internally from host precipitation,
+while `annual_runoff_mm` controls field export only.
 
-Alongside the existing parcel, BMP, scenario and load-parameter Parquet files,
-AFO runs write:
+### Input preparation and sampling
 
-`afo_manure_assignments/s1.parquet`, `s2.parquet`, ...
+Wide input tables accept either a scalar such as `count` or its inline
+statistics such as `count_value`, `count_mean`, `count_sd`, bounds and
+percentiles. Supplying both is invalid. The same rule applies to field
+counts, animal days, excretion overrides, management fractions, recovery and
+hydrology. See the [input reference](input_output_reference.md) for the common
+distribution schema and unit rules.
 
-`afo_load_components/s1.parquet`, `s2.parquet`, ...
+Loading validates inputs and creates canonical sampling records once.
+Preparation does not freeze sampled quantities. Each realization draws from
+those records using scientific random streams, while runtime checks enforce
+realized physical bounds and receiving capacity. Animal counts are drawn
+once and reused for both direct feedlot density and nutrient production.
+Export fractions are drawn once per operation and shared across its receivers.
+The following sections identify other shared draws. Separate variables are
+independent unless the documented grouping mechanism shares them.
 
-The source component table reports baseline and final direct feedlot and
-manure-associated **surface/subsurface** kg/year by parcel and pollutant;
-manure-associated subsurface contributions remain zero in this version.
+## Concentration-increment loading
 
-Each record in concentration-increment mode includes `scenario`, `afo_id`,
-`host_pid`, `receiving_pid`, `manure_months`, `eligible_area_ha`, and
-`allocation`. Mass-based assignments omit `manure_months` and include their
-own nutrient mass ledger; see [mass-based AFO](afo_mass_based.md). Paired baseline/final
-loads appear in existing parcel and load-parameter outputs. Surface
-`initial_concentration` includes the nonnegative manure increment; `initial_subsurface`
-loads do not include any manure-specific addition. Source-specific feedlot
-loads are kept separately during BMP calculations to prevent a feedlot-only
-BMP from treating neighboring fields and vice versa.
+For eligible agricultural area, the annual surface concentration is
 
-Input failures are explicit for unknown PIDs, nonagricultural receiving
-parcels, duplicate relations, exceeding feedlot footprints, missing animal
-factors, inappropriate concentration coverage, and impossible field counts.
-
-## Repeatable demonstration
-
-The primary East Fork configurations use mass-based AFO loading. To use the alternative concentration-increment method, copy the deterministic PLET/RUSLE parameterization directory to a sibling directory within `plet_rusle/` and make these changes in its `formulation.yaml`:
-
-```yaml
-animal_operations: ../reference/afo_concentration.gpkg
-manure_loading:
-  method: concentration_increment
+```text
+C_effective = C_background + (manure_months / 12) * delta_C_manure
+C_parcel = C_background + (manure_months / 12) * delta_C_manure
+                         * eligible_area_ha / parcel_area_ha
 ```
 
-Replace the entire existing `manure_loading` mapping (remove `excretion_factors`); keep `feedlot_bmp_cps: [313]` and the combined efficiency table. No changes to `evaluation.yaml` are necessary: its scientific dependencies are discovered from the formulation YAML. Execute the copied study with `basin-bmp-run` and `basin-bmp-report` as shown in the [East Fork guide](../../examples/east_fork/readme.md). This alternative input package contains two synthetic host points and concentration increments, not calibrated inputs or surveyed facilities. Its original sampled receiving-field count is retained; this alternative is not a strictly deterministic mass-based parameterization. See the [GeoPackage reference](afo_example_geopackage_reference.md).
+Both concentrations and `delta_C_manure` use mg/L. The nonnegative increment
+is sampled independently of background concentration and shared by receivers
+with the same land-cover/pollutant combination within a realization. Zero is
+valid. The annual exposure factor assumes that a proportional share of
+runoff occurs under manure-influenced conditions. It does not simulate storm
+or application dates.
 
-## Source-method references
+The model applies the increment through PLET surface runoff and the parcel's
+pollutant load multiplier. Existing subsurface concentrations receive no
+manure addition. If several operations use the same field, the largest
+`manure_months` is applied once. Increasing receiving acreage can therefore
+increase total manure-associated load. This method represents application
+extent without conserving a fixed nutrient quantity across fields. It does
+not simulate tonnage, fertilizer displacement, decomposition or
+application-rate response.
 
-- EPA. *Pollutant Load Estimation Tool User's Guide*, v2.0 (2024), Appendix C,
-  cropland/pasture and feedlot runoff sections:
-  https://www.epa.gov/system/files/documents/2024-10/user-guide-oct-24-update_final_508-full.pdf
-- EPA. *BMP Efficiency References for PLET* (2023), Table 3:
-  https://ordspub.epa.gov/ords/grts/r/grtsadm/files/static/v287/BMP%20Efficiency%20References%20Doc%20082023.pdf
+## Mass-based nutrient loading
 
-## Feedlot sediment modeling limitation
+For an operation containing animal classes `s`, annual nutrient production
+and availability are
 
-AFO feedlot footprints replace the preexisting background parcel land cover.
-The model scales down all background pathway loads accordingly, but its
-direct-feedlot calculation currently supplies TN, TP and (when enabled) BOD,
-**not TSS/sediment**. As a result, adding feedlot area can artificially lower
-modeled TSS by removing background TSS without replacing it with a feedlot
-sediment source. This does not demonstrate a sediment reduction and should not
-be used to interpret complete feedlot TSS loading. Modeling feedlot sediment
-is outside this implementation's scope.
+```text
+excreted_N_kg = sum(count_s * animal_days_s * representative_mass_kg_s / 1000
+                   * tn_kg_1000kg_day_s)
+excreted_P_kg = sum(count_s * animal_days_s * representative_mass_kg_s / 1000
+                   * tp_kg_1000kg_day_s)
+field_N_kg = excreted_N_kg * collection_fraction * (1 - export_fraction)
+                         * n_retention_fraction
+field_P_kg = excreted_P_kg * collection_fraction * (1 - export_fraction)
+                         * p_retention_fraction
+```
 
-## Input preparation and stochastic realizations
+`export_fraction` removes collected manure from the modeled receiving-field
+system. Nutrient masses are distributed in proportion to eligible hectares,
+or normalized explicit weights when supplied. Allocation conserves available
+N and P across receivers. Contributions from multiple operations add on
+overlapping fields.
 
-During loading, the framework validates
-AFO inputs and converts the named stochastic parameters to canonical sampling
-records. Workers draw from those prepared records without reinterpreting the
-input columns. Fixed values and defaults are applied as documented; sampled counts,
-field allocations, excretion and hydrology are
-not fixed by preparation. Physical checks on realized values and receiving
-field capacity remain in the simulation. See the
-[framework architecture](framework_architecture.md) for the input/state boundary.
+The mass quantities are nutrients in kg/year. Wet manure, solids, crop demand,
+fertilizer substitution, legacy pools and manure-driven groundwater loading
+are outside the calculation. Direct feedlot runoff is estimated separately
+and is not deducted from field-available manure. The allocation ledger is
+therefore not a closed operation-wide nutrient balance. Handling losses are
+applied before field export fractions and should not be included a second
+time in those fractions.
+
+### Excretion reference and overrides
+
+The bundled [excretion CSV](../../src/basin_bmp_sim/data/afo/manure_excretion_reference.csv)
+contains one row per species and parameter. Every included species requires
+`representative_mass_kg`, `tn_kg_1000kg_day` and `tp_kg_1000kg_day` rows.
+
+```csv
+species,parameter,value,mean,sd,units
+Beef,representative_mass_kg,360,,,kg
+Beef,tn_kg_1000kg_day,,0.34,0.073,kg/1000kg/day
+Beef,tp_kg_1000kg_day,,0.092,0.027,kg/1000kg/day
+```
+
+Rates are nonnegative kg nutrient per 1,000 kg live animal mass per day.
+The reference also accepts `g/1000kg/day`. Representative mass must be
+positive and accepts `kg`, `g` or `lb`. Omitted units mean canonical units,
+and conversions apply to every supplied statistic. `source` is provenance
+metadata. A custom `manure_loading.excretion_factors` CSV replaces the
+entire bundled reference and is read once before workers start. Invalid or
+missing files fail validation. This CSV is unused in concentration mode.
+
+The default means and standard deviations retain the native values in
+[ASAE D384.1 FEB03, Table 1](../../src/basin_bmp_sim/data/afo/ASAE_D384.1.pdf),
+pages 683–684. The model treats fresh-manure TKN as TN, with ammonia already
+included, and uses elemental P without a P2O5 conversion. These are
+as-excreted nutrient rates, before storage losses. Urine and feces are
+combined. Default representative masses from the table footnote are
+
+| Species | kg per animal | Species | kg per animal |
+|---|---:|---|---:|
+| Dairy | 640 | Beef | 360 |
+| Veal | 91 | Swine | 61 |
+| Sheep | 27 | Goat | 64 |
+| Horse | 450 | Layer | 1.8 |
+| Broiler | 0.9 | Turkey | 6.8 |
+| Duck | 1.4 | | |
+
+Names are case-insensitive. Accepted aliases include
+`beef_steer`/`beef_finishing`, `dairy_cow`/`dairy_lactating`,
+`swine_grow_finish`, `poultry_broiler` and `sheep_feeder`. Other species
+names fail validation. The categories are broad reference classes rather
+than production-stage estimates.
+
+Default N and P rates use independent normal draws truncated at zero.
+The source SD describes variability and is not divided by the square root
+of animal count. Truncation can shift realized moments. Mass is fixed by
+default but may also have a distribution. One mass draw scales both N and P,
+introducing shared variation in nutrient totals when mass is uncertain.
+
+Reference draws are shared within an operation/species combination during a
+realization and independent across combinations. A reference `sample_group`
+can share the same parameter draw across grouped rows or operations.
+Complete animal-row values or distributions override individual reference
+parameters without merging statistics and are drawn separately per animal
+row. Each operation's nutrient totals are computed once, then allocated.
+Use fixed `value` rows or `sd=0` for deterministic rates. The supported inputs
+are animal mass and the two native nutrient rates. Wet-manure and per-head
+excretion-rate fields are rejected.
+
+### Field export and optional runoff adjustment
+
+Default **Option A** calculates annual surface export from allocated mass
+`M` and the operation's export fraction `f` independently for TN and TP.
+
+```text
+surface_export_kg = allocated_nutrient_kg * surface_export_fraction
+```
+
+The fractions represent same-year manure-attributable surface export,
+including total surface P. They require documented parameter choices.
+They do not encode separate dissolved P, APLE availability, season or
+incorporation equations. Because this empirical option is independent of
+runoff, it can give positive export at zero field runoff.
+
+**Option B** enables a runoff-dependent approximation.
+
+```yaml
+manure_loading:
+  method: mass_based
+  runoff_adjusted_export: true
+  reference_runoff_mm: 200.0  # illustrative, supply a justified reference
+```
+
+```text
+effective_fraction = min(1, surface_export_fraction * runoff_mm / reference_runoff_mm)
+surface_export_kg = allocated_nutrient_kg * effective_fraction
+```
+
+Here `f` is the export fraction at the reference annual runoff. The reference
+must be positive, and supplying it while adjustment is disabled is an error.
+PLET supplies modeled field runoff. Statistical runs require
+`afo_hydrology.annual_runoff_mm` for eligible receivers. Zero runoff gives
+zero export, and the cap limits export to applied mass. This option is
+unavailable for concentration-increment loading.
+
+Both options divide exported mass by total parcel hectares to obtain the
+added kg/ha/year surface rate. In PLET, positive runoff also permits an
+equivalent concentration increment of `100 * rate_kg_ha_yr / runoff_mm`
+mg/L. That concentration cannot represent Option A's positive export when
+water volume is zero. Statistical mode adds the rate directly. Neither
+option adds a manure-specific subsurface load.
+
+## Direct feedlot runoff
+
+Both methods replace background surface and subsurface loads over the
+feedlot footprint and add PLET direct-feedlot surface loads. Paved shares
+0–<25, 25–<50, 50–<75 and 75–100% select CN values 91, 92, 93 and 94.
+For each pollutant, PLET equivalent-animal units determine manure-pack
+concentration and annual mass.
+
+```text
+equivalent_units = sum(count * factor_pollutant)
+manure_pack_fraction = min(equivalent_units / feedlot_area_acres, 100) / 100
+concentration_mg_L = manure_pack_fraction * maximum_concentration_mg_L
+load_kg_yr = annual_runoff_in * 254000 * feedlot_area_ha * concentration_mg_L / 1e6
+```
+
+The conversion is 254,000 L per hectare-inch. Maximum concentrations are
+TN 1,500, TP 300 and BOD 2,000 mg/L. The bundled examples use TN, TP and TSS.
+PLET mode uses the host's representative-event precipitation inputs.
+Statistical mode derives runoff from annual host precipitation with zero
+initial abstraction, default 120 rainy days, rain correction 0.90 and runoff
+day fraction 0.50. `rain_days` can be replaced with local fixed or uncertain
+values. These statistical defaults are screening assumptions. Derived
+feedlot runoff is bounded by annual precipitation.
+
+`animal_days` scales excretion and field manure only. Direct feedlot loading
+treats the reported animal count as representative throughout the
+precipitation year. It does not simulate seasonal occupancy/rainfall
+correlation.
+
+The routine supplies no direct feedlot TSS. Because the footprint removes
+background load for all pollutants, adding feedlots can lower modeled TSS
+without supplying a replacement sediment source. That decrease cannot be
+interpreted as a sediment benefit or a complete estimate of feedlot sediment
+export.
+
+## BMP targeting, recovery and costs
+
+`feedlot_bmp_cps` must list distinct codes in the formulation's `cps` list.
+These practices treat direct feedlot sources on operation hosts. Other
+practices treat agricultural/background sources, including manure-associated
+field loads. Codes 412, 656 and 657 cannot be designated feedlot-only.
+Supply pollutant/pathway response in the usual efficiency table. Failure
+and signed-efficiency conventions follow [BMP simulation](bmp_simulation.md).
+
+For fixed-inventory evaluation, declare `feedlot_practice_codes` matching
+the formulation's `feedlot_bmp_cps`. The evaluator validates host and design
+compatibility and retains inventory costs. See [annual execution](annual_execution.md)
+for facility features, source targeting and attributed impacts.
+
+### Manure recovery
+
+The optional mass-based table `afo_feedlot_manure_effects` has one row per
+`(afo_id, cps)` with `additional_collection_fraction`, fixed or distributed
+in [0, 1]. The CPS must be feedlot-only. When that practice is installed on
+the host, it collects fraction `r` of the remaining uncollected manure.
+
+```text
+collection_after = collection_before + (1 - collection_before) * r
+```
+
+Successive practices apply the equation to the remaining fraction. BMP
+failure scales `r` by the same factor used for runoff efficiency. The model
+recalculates N/P availability and field export over the existing receivers
+and weights. Earlier field BMP reductions continue to affect newly collected
+manure. Increased field export can offset the direct feedlot reduction.
+
+The recovery fraction must be specified independently of pollutant removal
+efficiency. A CPS code alone does not imply recovered manure. Practices
+without matching rows leave collection unchanged, and concentration mode
+rejects this table. Recovery represents an explicit collection scenario
+without closing the independently estimated feedlot-plus-field nutrient
+balance.
+
+### Feedlot costing
+
+Native annual placement uses the following physical bases. Fixed-inventory
+evaluation instead preserves the costs already recorded in the inventory.
+
+| Component | Native feedlot cost basis |
+|---|---|
+| USD/ha | Sum of hosted feedlot footprints, or operation-specific `cost_area_ha` overrides |
+| USD/m | Supplied `cost_length_m` for every hosted operation eligible for the CPS |
+| USD/project | One charge per parcel/CPS placement, including hosts with multiple operations |
+
+The optional `afo_feedlot_bmp_cost_dimensions` table works with either AFO
+method. Each `(afo_id, cps)` row supplies at least one positive fixed scalar
+`cost_area_ha` or `cost_length_m`. Dimensions cannot be distributed. The CPS
+must be in `feedlot_bmp_cps`. Missing length for an applicable USD/m component
+fails validation before execution. Areas and lengths sum over operations on
+the host. Cost components are sampled independently per placement and added,
+using the same bases for representative inverse-cost selection. See
+[BMP simulation](bmp_simulation.md) for the general cost model and
+[inventory generation](../standalone_generation.md) for explicit physical
+inventory costs.
+
+## Outputs and accounting
+
+Native annual runs write per-realization files such as `s1.parquet` in the
+following directories. See the [output reference](input_output_reference.md)
+for the surrounding annual output contract.
+
+| Directory | Contents |
+|---|---|
+| `afo_manure_assignments` | AFO, host, receiver, eligible hectares and allocation method before BMPs. Concentration mode also reports `manure_months` |
+| `afo_load_components` | Baseline/final feedlot and manure-field loads by pollutant and transport pathway. Manure-associated subsurface components remain zero |
+| `afo_mass_ledger` | Baseline mass-based per-receiver production, application, export, fractions, hectare rates and optional runoff/reference depth |
+| `afo_operation_budgets` | One row per AFO with baseline generated, available, allocated and exported N/P, allocation diagnostics and final available/applied/exported values |
+| `afo_manure_bmp_effects` | Applied recovery effects, collection before/after, extra nutrient availability and induced field exports |
+
+Operation-wide quantities repeat on each receiver row of the mass ledger.
+Do not sum those repeated columns across fields. Use operation budgets for
+operation totals and final values after recovery and agricultural BMPs.
+`tn_exported_kg` and `tp_exported_kg` are surface nutrient exports, with TP
+representing total surface P. In concentration mode, parcel
+`initial_concentration` includes the manure increment while
+`initial_subsurface` has no manure-specific addition.
+
+BMP records separate `direct_bmp_removed_{pollutant}_kg_yr`,
+`induced_manure_tn/tp_kg_yr` and net `removed_mass_{pollutant}_kg`.
+For recovery BMPs, `baseline_mass_{pollutant}_kg` includes the current host
+and receiving parcels with nonzero induced export, each once, identified by
+`mass_accounting_pids`. This gives `overall_reduction_fraction_{pollutant}`
+a spatially consistent denominator. `treated_baseline_mass_{pollutant}_kg`
+still describes the directly treated source. Consequently,
+`realized_efficiency_{pollutant}` can be negative or outside usual practice
+ranges when off-site manure effects are included. These are placement-level
+ratios. Overlapping placements can repeat a parcel baseline and must not be
+summed into a watershed-wide percentage.
+
+## Bundled examples and inspection
+
+The [East Fork examples](../../examples/east_fork/readme.md) contain four
+mass-based packages and one alternative concentration-increment package.
+Paths below are relative to `examples/east_fork/`.
+
+| Package | Method and additional tables |
+|---|---|
+| `plet_rusle/{deterministic,stochastic}/animal_operations.gpkg` | Mass-based Option A, with `afo_manure_management` |
+| `statistical/{deterministic,stochastic}/animal_operations.gpkg` | Mass-based Option A, with management, `afo_field_eligibility` and `afo_hydrology` |
+| `plet_rusle/reference/afo_concentration.gpkg` | Concentration increment, with `manure_months` and `afo_manure_concentration_increments` |
+
+All contain operations, animals and explicit receiving-field tables. Each
+primary directory selects its own `excretion_factors.csv`. Fixed sets use
+reference mean rates and the median field count. Stochastic sets retain
+their supplied distributions. Statistical eligibility lists parcels 1–4
+within the 2,563-parcel landscape, and one NULL-pid precipitation row covers
+the hosts. Option A needs no receiving-field runoff. To enable Option B,
+provide statistical receiving-field runoff and a positive reference depth,
+or use PLET's calculated runoff with a positive reference depth.
+
+The operation layer contains two synthetic EPSG:4326 points at host-parcel
+centroids, `AFO_DEMO_01` at pid 1 and `AFO_DEMO_02` at pid 3. The first has
+explicit receivers and the second uses sampled allocation with default
+`nearest` selection. All input tables carry row-specific `notes`, and the
+remaining AFO tables are nonspatial. No separate custom documentation tables
+are needed. These are illustrative inputs, including the 5% TN and 2% TP
+export fractions and the statistical 30/40/30% background pathway split.
+The source-method references do not calibrate those example values.
+
+The examples omit manure-recovery rows. Feedlot CPS 313 efficiencies are
+fixed illustrative values. Native field selection excludes CPS 313 because
+the example supplies no feedlot costs, while fixed-inventory evaluation can
+use explicit facility interventions.
+
+To try concentration loading, copy a PLET parameterization directory to a
+sibling under `plet_rusle/`, select
+`animal_operations: ../reference/afo_concentration.gpkg`, and replace its
+entire `manure_loading` mapping with `method: concentration_increment`.
+Keep the combined efficiency table and `feedlot_bmp_cps: [313]`.
+`evaluation.yaml` discovers the changed scientific dependencies. The
+alternative package retains a sampled receiver count, so it does not become
+fully deterministic by copying the fixed parameterization.
+
+Inspect tables in QGIS or SQLite. When editing inputs, update row notes and
+host-point geometry, check SQLite integrity and `gpkg_contents` registration,
+then run the associated example and inspect allocations, operation budgets
+and source components. A centroid may lie outside an irregular polygon.
+Scientific association continues to use its host PID.
+
+## Method sources
+
+- [EPA PLET User's Guide, v2.0 (2024), Appendix C](https://www.epa.gov/system/files/documents/2024-10/user-guide-oct-24-update_final_508-full.pdf) documents runoff and feedlot equations.
+- [EPA BMP Efficiency References for PLET (2023), Table 3](https://ordspub.epa.gov/ords/grts/r/grtsadm/files/static/v287/BMP%20Efficiency%20References%20Doc%20082023.pdf) provides source-method context for BMP efficiencies.
+- [ASAE D384.1 FEB03](../../src/basin_bmp_sim/data/afo/ASAE_D384.1.pdf) supplies the default animal nutrient excretion reference. The bundled CSV records parameter-level provenance.

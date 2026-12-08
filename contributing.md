@@ -10,16 +10,16 @@ If you have any questions or want to read more, check out [EPA's Open Source Sof
 
 ## Framework and scientific model development
 
-Read the [architecture guide](docs/framework_architecture.md) before changing
+Read the [architecture guide](docs/development.md) before changing
 internal responsibilities. Install with `python -m pip install -e ".[dev]"`
 for core development, or `python -m pip install -e ".[native,dev]"`
 for bundled water-quality models and their tests. Keep the independent workflow free of
 native scientific dependencies. Prefer explicit state ownership and ordinary
 functions over unnecessary wrappers. Implement scientific evaluators against
-the documented [evaluation contract](docs/inventory_evaluation.md).
+the documented [evaluation contract](docs/model_integration.md).
 
-Run the [verification checks](docs/release_verification.md) and update the
-relevant [guides](docs/index.md) with the same change. Document changes to units,
+Run the [verification checks](docs/development.md) and update the
+relevant [guides](readme.md#framework-guides) with the same change. Document changes to units,
 scientific assumptions, schemas, RNG policies and public contracts. Preserve
 numerical goldens unless a scientific change explicitly justifies new values.
 Keep development history in version control rather than in user documentation.

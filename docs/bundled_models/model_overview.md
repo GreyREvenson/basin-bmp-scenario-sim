@@ -1,119 +1,290 @@
-# Bundled annual pollutant models: scientific concepts
+# Bundled annual pollutant formulations
 
-[Bundled model reference](index.md) | [Documentation index](../index.md)
+[Repository overview](../../readme.md) | [Input and output reference](input_output_reference.md)
 
-## Purpose
+The bundled models estimate annual parcel and outlet pollutant loads. They are
+two scientific evaluators available within the model-agnostic framework. They
+share BMP response and delivery accounting, with different assumptions for
+baseline load generation.
 
-The bundled annual pollutant models evaluate uncertainty in parcel-scale pollutant generation and BMP implementation at basin outlets. They operate on annualized pollutant loads and parcel/pathway `load_rates` rather than simulating a continuous hydrograph or water-quality time series.
+| Load-generation mode | Approved formulation | Baseline calculation | Pathways |
+|---|---|---|---|
+| `statistical` | `statistical_annual_v1` | Supplied parcel load-rate values or distributions | User-defined categories |
+| `plet_rusle` | `plet_rusle_annual_v1` | Runoff, infiltration, concentrations and optional RUSLE sediment | `surface` and `subsurface` |
 
-For the software structure, native and external execution paths, and the
-separation of input preparation, stochastic generation and scientific state,
-see the [current framework architecture](framework_architecture.md).
+Use [fixed-inventory evaluation](annual_execution.md) to evaluate the same
+physical inventory under alternative formulations, parameter sets and scientific
+replicates. The native annual workflow instead constructs a sequential BMP
+trajectory within each scenario. Its placement, design and scientific draws
+are part of that scenario, so native scenario variation need not represent
+replicates of one fixed inventory.
 
-## Core quantities
+## Quantities and interpretation
 
-The model distinguishes several related quantities.
+Concentrations are mass per water volume, usually mg/L. `load_rates` are annual
+areal rates in kg/ha/year for each parcel, pollutant and pathway. Multiplying by
+parcel area and the one-year timestep gives mass in kg. A pathway separates
+components that may respond differently to BMPs. Statistical labels may describe
+surface, tile, groundwater or other user-defined categories. PLET `surface`
+combines runoff and applicable sediment-bound loads, while `subsurface` contains
+infiltration-derived non-TSS loads.
 
-### Concentration
+Input distributions can represent uncertain baseline rates, physical inputs,
+BMP efficiencies, failure and costs. Their draws produce outcomes conditional
+on the chosen formulation, distributions and dependencies. A parameter set
+defines those assumptions, including any distributions and failure probabilities.
+A replicate resamples the evaluator's stochastic quantities while retaining
+the same inventory, formulation and parameter set. The chosen experimental
+design determines which uncertainties vary between sets and which vary within
+replicates. See [uncertainty analysis](../uncertainty_analysis.md).
 
-Concentration is pollutant mass per unit water volume, for example `mg/L`. Concentrations are used explicitly by `plet_rusle` to calculate runoff-derived and infiltration-derived nutrient loads.
+These annual models do not explicitly resolve daily hydrology, channel
+hydraulics, in-stream transformation, groundwater travel times, or changing BMP
+biogeochemistry. Specified input distributions and delivery coefficients can
+represent effects attributed to those processes, but the resulting ensemble
+does not automatically cover unknown or omitted mechanisms.
 
-### Load
+## Statistical mode
 
-Load is pollutant mass over a modeled period. Parcel and outlet outcomes are tracked and interpreted as loads.
+Select `load_generation.mode: statistical`. Supply
+`input_pollutant_load_rate` in kg/ha/year, keyed by parcel and pollutant, with an
+optional pathway. Values can resolve from parcel, HUC or domain tables using
+the [input hierarchy](input_output_reference.md#huc-and-domain-parameter-geopackages).
+Every modeled parcel and pollutant needs effective coverage. Aggregate and
+pathway-specific rows cannot be mixed across scopes in one run.
 
-### `load_rates`
+Pathway-specific rates directly define the baseline components. For aggregate
+rates with multiple active efficiency pathways, provide fractions matching
+those pathways and summing to one.
 
-The code uses `load_rates` for the current annualized parcel/pathway pollutant quantities being updated as BMPs are applied. These are the evolving parcel/pathway quantities that later determine parcel and outlet loads.
+```yaml
+load_generation:
+  mode: statistical
+pollutant_load_rate_pathway_fractions:
+  surface: 0.70
+  shallow_subsurface: 0.20
+  tile: 0.10
+```
 
-### Pathway
+Statistical mode uses the supplied load rates directly. It does not derive
+background runoff, infiltration or erosion. Inherited HUC/domain distributions
+share a draw across parcels inheriting a source row. NULL-pid parcel defaults
+are sampled independently unless explicitly grouped. Distribution and grouping
+rules are documented in the [input reference](input_output_reference.md#numeric-input-distributions).
 
-A pathway partitions a parcel's pollutant quantity into components that may respond differently to BMPs.
+## PLET/RUSLE mode
 
-In **statistical mode**, pathway labels are user-defined bookkeeping categories and may represent concepts such as surface runoff, shallow subsurface flow, tile drainage, groundwater, or another user-defined transport category.
+Select `load_generation.mode: plet_rusle`. Classification, rainfall, curve
+number, infiltration fraction, RUSLE factors and concentrations use dedicated
+`input_*` tables. Each modeled land-cover/HSG pair requires user-supplied curve
+number and infiltration-fraction definitions. There is no built-in lookup
+fallback or separate `hydrology_lookup` file.
 
-In **`plet_rusle` mode**, pathway meanings are fixed:
+The supported land covers are `urban`, `cropland`, `pastureland`, `forest` and
+`user_defined`, with HSG `A`, `B`, `C` or `D`. Required concentrations are surface
+values for non-TSS pollutants, surface TSS where RUSLE is absent,
+and subsurface values for non-TSS pollutants. Correctly labeled surface BMP
+efficiencies are required. Missing or unusable correctly labeled subsurface
+efficiencies become zero and are logged. See the
+[variable schemas](input_output_reference.md#scientific-variable-tables).
 
-- `surface` — runoff-derived load plus sediment-associated pollutant load where applicable
-- `subsurface` — infiltration/groundwater-derived non-TSS load
+### Annual equations and units
 
-## Monte Carlo representation
+Let `d = rain_days × runoff_day_fraction`, the corrected number of runoff days.
+Event rainfall `P`, in inches, has two supported input forms.
 
-Uncertain quantities may be represented using fixed values or statistical information supported by the input tables. Across scenarios, the model samples uncertain values and thereby produces a distribution of implementation outcomes rather than one deterministic answer.
+| Forcing | Required inputs | Event rainfall |
+|---|---|---|
+| Direct PLET | `avg_rain_in`, `rain_days`, `runoff_day_fraction` | `P = avg_rain_in` |
+| Derived | `annual_precip_in`, `rain_correction_fraction`, `rain_days`, `runoff_day_fraction` | `P = annual_precip_in × rain_correction_fraction / d`, for `d > 0` |
 
-Uncertainty may include:
+Direct `avg_rain_in` takes precedence when supplied. It represents the PLET
+`AVG_RAIN` event-rainfall quantity. Curve-number runoff uses
 
-- parcel selection
-- BMP type
-- parcel pollutant load-rate inputs or physical load-generation inputs
-- BMP pollutant-removal efficiencies
-- BMP-specific treatment characteristics
-- cost
-- BMP failure
+```text
+S = 1000 / CN - 10
+Ia = ia_ratio × S
+Q = 0                                  when P <= Ia
+Q = (P - Ia)^2 / (P - Ia + S)           otherwise
+annual_runoff_in = Q × d × runoff_multiplier
+```
 
-The resulting distribution of outlet loads or target attainment can be interpreted as conditional on those user-defined uncertainty distributions and the model's structural assumptions.
+The implementation returns zero for a zero denominator and zero annual runoff
+when corrected runoff days are zero. Corrected annual precipitation is `P × d`
+for direct forcing or `annual_precip_in × rain_correction_fraction` for derived
+forcing. Annual infiltration equals this precipitation multiplied by
+`infiltration_fraction × groundwater_multiplier`. Infiltration is an empirical
+estimate computed separately from runoff, so these equations do not close a
+water balance.
 
-## Scenario sequence
+One inch over a hectare is 254,000 L. Concentration in mg/L multiplied by annual
+volume in L/ha and divided by 1,000,000 gives kg/ha/year. With all five RUSLE
+factors, gross soil loss is `R × K × LS × C × P` in US tons/acre/year. After
+conversion to kg/ha/year, multiply by sediment delivery ratio (default 1),
+`sediment_multiplier` and `sediment_delivery_multiplier` to obtain sediment load.
 
-For each scenario, the model first establishes baseline parcel/pathway pollutant quantities for all modeled parcels and pollutants. It then repeatedly selects BMP placements and updates the current pathway `load_rates`. Later BMPs operate on quantities remaining after earlier BMPs.
+| Pollutant component | Annual load rate |
+|---|---|
+| Surface TSS with complete RUSLE factors | Sediment load |
+| Surface TSS without RUSLE | Runoff volume × surface concentration |
+| Surface TN or TP | Runoff-derived load + sediment load × nutrient percentage / 100 × enrichment ratio |
+| Other surface pollutants | Runoff volume × surface concentration |
+| Non-TSS subsurface pollutants | Infiltration volume × subsurface concentration |
+| Subsurface TSS | Zero |
 
-Conceptually, for current pathway quantity `L`, treated fraction `f`, and sampled BMP efficiency `e`:
+The pollutant-specific load multiplier scales both pathways. Optional defaults
+are `ia_ratio=0`, unit runoff/groundwater/sediment/delivery/load multipliers,
+enrichment ratio 2, and sediment TN/TP percentages 0. Required hydrology and
+concentration inputs are never synthesized. The sediment-generation delivery
+ratio is separate from the later parcel-to-outlet delivery coefficients.
 
-    L_new = L_old × (1 - f × e)
+Configured RUSLE inputs must resolve all five factors for each parcel using
+them. Partial factor sets fail input preparation. The concentration-based TSS
+route therefore applies where RUSLE is absent, rather than silently filling
+missing factors in a configured sediment calculation.
 
-If `e` is negative, the same equation represents an increase in load rather than removal.
+The source kernels are `science/hydrology/plet_runoff.py`,
+`science/hydrology/plet_infiltration.py`, `science/sediment/rusle_delivery.py`
+and `science/formulations/plet_rusle/pathway_loads.py`. Diagnostics use the same
+resolved methods. These equations describe the implementation and require
+scientific parameterization for each application.
 
-## Parcel-to-outlet evaluation
+## AFO loading
 
-`parcel_outlets` inside the consolidated parcel GeoPackage associates parcels with modeled outlets. Optional delivery-ratio variables are stored in dedicated parcel/outlet-keyed `input_*` tables. The optional `outlet_stats` table inside the outlet GeoPackage stores target and mean-load reference values used for decision-relevant trajectory metrics.
+Both formulations support optional mass-based manure nutrient loading. Animal
+inventories and nutrient production rates define available mass, which is
+allocated to receiving fields and multiplied by separate N/P surface-export
+fractions. The statistical baseline must exclude these explicitly modeled
+manure and feedlot contributions. Its configured `surface_pathway` must match
+an active pathway.
 
-Outlet trajectory accounting uses the **actual signed before/after
-mass change for every parcel modified by each BMP**. The model applies that
-parcel's own `sdr_f_to_s × sdr_s_to_o` factors for TSS or
-`ndr_f_to_s × ndr_s_to_o` for other pollutants, and sums only across
-`parcel_outlets` memberships. This is particularly important for wetlands:
-a wetland may modify its host and multiple upstream parcels, which can have
-different delivery factors and different modeled outlet memberships. Using
-the host parcel's delivery factors for the combined removed mass would not
-reconcile with parcel-level output. A BMP's **removed mass** is therefore not
-necessarily the same as its **delivered outlet reduction**. Both may be signed,
-and the latter is used for cumulative count/cost trajectories and target/mean
-percentages.
+Default mass export needs no receiving-field hydrology. With
+`runoff_adjusted_export: true`, the export fraction is multiplied by annual
+surface runoff divided by positive `reference_runoff_mm`, capped at one.
+Statistical mode then requires receiving-field `afo_hydrology.annual_runoff_mm`.
+PLET mode uses its computed receiving-field runoff. Direct feedlot loads use
+PLET curve-number runoff based on paved fraction in either mode. Statistical
+feedlot hosts therefore require `annual_precip_mm`, and a supplied
+`feedlot_runoff_mm` is invalid. The alternative `concentration_increment` AFO
+method is available only with PLET. See [AFO loading and inputs](animal_feeding_operations.md)
+for equations, schemas and bundled examples.
 
-This evaluation is a parcel-associated delivery approximation, not an
-explicit mass routing calculation through a wetland structure. The network
-identifies eligible upstream parcels, while delivery factors remain specified
-by each parcel/outlet relationship.
+For positive receiving-field runoff, the PLET AFO calculation can express
+exported or recovered mass as an equivalent concentration. This conversion
+does not change the default export rule, which depends on available manure
+mass and the specified export fractions. Feedlot runoff remains a separate
+direct surface-loading contribution.
 
-The load-generation mode determines how baseline parcel loads are established. The approved statistical and PLET/RUSLE formulations share placement and delivery accounting, but differ in baseline generation and available AFO methods. See [statistical mode](statistical_mode.md), [PLET/RUSLE](plet_rusle_mode.md), and [AFO methods](afo_mass_based.md).
+## Shared BMP and outlet accounting
 
-## What the model does not represent directly
+Both formulations update current pathway rates serially using
+`L_new = L_old × (1 - treated_fraction × efficiency)`. Signed efficiencies
+allow load increases. Outlet reductions sum the actual changes on each affected
+parcel using that parcel's delivery coefficients and outlet memberships.
+A wetland can treat several upstream parcels with different delivery factors,
+so total BMP removal and delivered outlet reduction can differ.
 
-Unless supplied through direct input distributions or delivery factors, the model does not explicitly simulate:
+This is a parcel-associated delivery approximation. The connectivity graph
+selects contributing parcels, while user-supplied delivery factors account for
+delivery to outlets. The model does not explicitly transport mass into and out
+of a wetland structure. [BMP simulation](bmp_simulation.md) documents treatment
+fractions, stacking, failure and accounting equations.
 
-- sub-daily or daily hydrology
-- channel hydraulics
-- in-stream nutrient transformation
-- groundwater travel times
-- mechanistic BMP biogeochemistry or hydraulic performance through time
-- all sediment storage and remobilization processes between parcel and outlet
+## Preparing PLET inputs
 
-The model should therefore be viewed as a probabilistic scenario framework rather than a full process-based watershed simulator.
+### HUC12 forcing and assignments
 
-## Two load-generation modes
+PLET utilities produce a spatial `huc12` layer containing geometry and metadata,
+with variables in separate `input_*` tables keyed by 12-character text `huc12`.
+The parcel package stores `parcel_huc12(pid, huc12, area_fraction)`. Each parcel
+has one dominant HUC12, without blending across boundaries. Numeric HUC12
+distributions share one draw per source row per scenario. Land-cover-indexed
+RUSLE and concentration rows match the effective parcel classification. Required
+coverage is checked after parcel/HUC/domain inheritance.
 
-### Statistical mode
+Use the download utility to create or refresh HUC12 geometry and dominant
+assignments.
 
-In statistical mode, the user supplies parcel pollutant load-rate inputs and defines the pathways. The model does not directly compute runoff, infiltration, erosion, or groundwater transport in this mode.
+```sh
+python utils/download_wbd_huc12.py parcels.gpkg huc_parameters.gpkg --initial-plet-export watershed_plet.xlsx
+```
 
-### `plet_rusle` mode
+`--initial-plet-export` imports fixed `AVG_RAIN`, `RAIN_DAYS` and
+`ANNUAL_RAINFALL` from `1. Watershed Land Use`. It is allowed only while all
+HUC12 input tables are empty. Later refreshes preserve input rows for retained
+HUC12s and drop rows for HUC12s no longer retained. Back up edited inputs before
+refreshing. The default `--area-fraction-threshold 0.75` retains a HUC12 when at
+least one parcel has that share of its area inside it. Every parcel must remain
+covered. The utility reports assignments below the chosen threshold, while the
+model logs assignments below its fixed 0.75 threshold to `log.txt`.
 
-In `plet_rusle`, the model calculates baseline parcel loads from PLET-style runoff and infiltration calculations, pollutant concentrations, and optional RUSLE sediment generation. The pathway meanings are fixed by the hydrologic formulation.
+`utils/create_parcel_huc12.py` creates assignments from existing HUC12 polygons.
+For other supported HUC levels use `utils/create_parcel_huc.py`. The general
+[scope reference](input_output_reference.md#parcel-to-huc-assignment) explains
+stored and in-memory assignments.
 
-## Interpretation
+### Generate model inputs from a workbook
 
-Model results are conditional statements of the form:
+```sh
+python utils/create_plet_model_inputs.py parcels.gpkg parcels watershed_plet.xlsx
+```
 
-> Given these baseline-load assumptions, BMP-effect distributions, placement rules, costs, failure assumptions, pathway definitions, and routing assumptions, this is the simulated distribution of basin outcomes.
+This creates new `<source-stem>_plet.gpkg` and `<source-stem>_plet_huc12.gpkg`
+beside the source, refusing overwrites. Configure them as `parcels:` and
+`huc_parameters:`. The second positional argument names the source parcel
+layer. If necessary, GDAL `ogrinfo` renames that layer in the output copy to
+`parcels`, preserving feature IDs, metadata, indexes and relationships. The
+source layer must have schema-v3 `pid INTEGER PRIMARY KEY`. A separate existing
+`parcels` table is an error.
 
-That is different from claiming that the output distribution captures every source of real-world uncertainty.
+The utility copies unrelated inputs and parcel overrides. Existing curve-number
+and infiltration rows take precedence over workbook values for matching
+land-cover/HSG pairs, including existing distributions. Workbook `SHG` supplies
+HUC12 HSG and replaces the copied parcel HSG table. Alternatively,
+`--sssurgo_hsg_true` assigns dominant HSG from downloaded SSURGO polygons and
+leaves the registered HUC12 HSG input table empty.
+
+The utility queries the annual NLCD service for its latest available `Year`,
+downloads that year's 30 m land-cover raster, and records the source URL/year
+in logs and classification notes. It weights intersected raster cells by area,
+supporting parcels smaller than one cell. No valid coverage is an error.
+Partial nodata coverage is warned and percentages use valid covered area.
+Developed, forest, grass/pasture and cultivated-crop classes map to PLET urban,
+forest, pastureland and cropland. Two explicit assumptions map dominant barren
+class 31 to pastureland and woody wetlands class 90 to forest. Affected rows
+are marked `ASSUMPTION` and warnings identify parcel examples. Other unmapped
+dominant classes fail. Workbook watershed acreage does not classify parcels.
+
+The diagnostic log defaults to `<parcel-stem>_plet.log`. `--log-path` overrides
+it, and `--verbose` adds parcel classification percentages, coverage and pixel
+counts. Class summaries and rainfall consistency checks are always logged.
+Both workbook utilities read Excel with `calamine`, installed through the
+repository dependencies. No `OPENPYXL_LXML` setting is required.
+
+### Workbook assumptions to review
+
+The workbook supplies HUC climate, HSG, land-cover RUSLE factors, TN/TP surface
+concentrations, and curve-number/infiltration lookups. The utility sets
+subsurface TN/TP concentrations to zero. Sheet `4. Nutrient and E.Coli Content`
+provides `SOIL_N_CONC` and `SOIL_P_CONC` as sediment percentages. For example,
+`0.08` remains 0.08 percent and is divided by 100 in the sediment nutrient
+equation. Animal, BOD, E. coli and BMP sheets are outside the utility's scope.
+
+The workbook provides neither TSS concentration nor urban RUSLE factors. The
+utility writes zero surface TSS placeholders for every retained HUC12 and PLET
+land cover, marks them `PLACEHOLDER` and warns. Replace them or supply overrides
+before relying on TSS results. Complete resolved RUSLE factors cause TSS to use
+sediment instead of concentration, but urban factors are never synthesized.
+Zero-valued `User Defined` curve numbers are undefined and omitted with a
+warning. Supply positive values before using that class.
+
+Raw rainfall correction factors `Rcor` and `RDcor` are absent. The utility
+searches 0.001-spaced `Rcor` values from 0.840 to 0.900 and `RDcor` values from
+0.350 to 0.500, requiring a near-exact match to
+`RDcor / Rcor = ANNUAL_RAINFALL / (AVG_RAIN × RAIN_DAYS)`. For multiple matching
+pairs it estimates factors from up to four nearest uniquely reconstructed
+HUC12 centroids with inverse-distance weights, then selects the closest pair.
+Existing HUC-package factors and notes are not reconstruction inputs. Logs
+record rainfall consistency and ambiguity, and table notes mark reconstructed
+rows. These estimates need scientific review along with classifications,
+concentrations and sediment assumptions.

@@ -1,25 +1,20 @@
-# Standalone BMP inventory generation
+# Generate BMP inventories
 
-[Documentation index](index.md) | [Framework architecture](framework_architecture.md)
+[README](../readme.md) · [Study execution](study_execution.md) · [Model integration](model_integration.md)
 
-For a runnable example, see the [independent workflow tutorial](../examples/independent/readme.md).
+The standalone generator samples physical BMP inventories from an implementation strategy. Inputs describe parcels, eligible practices, selection weights, designs and costs. Scientific evaluators subsequently assign environmental responses and stochastic performance through the [evaluation contract](model_integration.md). See [uncertainty analysis](uncertainty_analysis.md) for the interpretation of inventory ensembles and response replicates.
 
-Generate spatially explicit realizations of individual BMP implementations **without an environmental model**. The generator requires parcel identifiers, physical dimensions, practice eligibility and selection weights, not pollutant inputs, load generation modes, efficiencies, outlets, or a scientific evaluator.
+Parcels are identifier-addressable modeled spatial units and need not be legal cadastral parcels. A feature identifies an implementation site within a host parcel without creating another hydrologic parcel. Treatment may affect parcels beyond the host.
 
-Use this workflow to study implementation uncertainty alone, generate inventories for independent scientific models, or compare outcomes for the same physical realizations under alternative model structures. A deterministic model can evaluate each inventory; a parameter-perturbed deterministic model or a stochastic model can additionally represent environmental and performance uncertainty. The standalone generator does not evaluate environmental outcomes or assign performance/failure draws.
+## Strategy configuration
 
-## Run a strategy
-
-For a complete study, use `basin-bmp-run` and `basin-bmp-report` with a [study configuration](study_execution.md). For inventory-only generation without a scientific evaluator, use the [individual generation command](advanced_commands.md#decoupled-execution) instead.
-
-Save the following as `strategy.yaml`. All numbers are illustrative, not recommended cost or adoption estimates.
+This illustrative strategy generates 100 inventories. Its costs and weights are example assumptions.
 
 ```yaml
 schema_version: 1
 base_seed: 42
 n_realizations: 100
 max_placements: 2
-# Optional hard cost cap; omit if not needed.
 budget_usd: 5000
 buffer_depth_ft: 35
 deterministic_design: false
@@ -37,59 +32,39 @@ practices:
       - unit: usd/project
         statistics: {value: 100}
 parcels:
-  - pid: "field-A"
-    area_ha: 8.2
-    perim_m: 1200
-    weight: 1
-    eligible_cps: [340, 412]
-  - pid: "field-B"
-    area_ha: 4.1
-    perim_m: 800
-    weight: 2
-    eligible_cps: [340]
+  - {pid: field-A, area_ha: 8.2, perim_m: 1200, weight: 1, eligible_cps: [340, 412]}
+  - {pid: field-B, area_ha: 4.1, perim_m: 800, weight: 2, eligible_cps: [340]}
 ```
 
-### Strategy schema
+Run `basin-bmp-generate strategy.yaml outputs/inventories` in a new or empty output directory. Add `--gis-tables` for placement and treatment CSVs, or use a [study](study_execution.md) to combine generation and evaluation.
 
-Required top-level keys: `schema_version` (1), `base_seed` (integer 0 through 2^64-1), `n_realizations` (positive integer), `max_placements` (nonnegative integer), `practices`, and exactly one of `parcels` or `parcel_source`. Optional keys: `cost_table` (component-cost CSV path, resolved before strategy validation), `budget_usd` (nonnegative), `buffer_depth_ft` (positive, default 35), `deterministic_design` (boolean, default false), `complete_landscape` (boolean, default false; requires explicit `downstream_pid` for all parcels), and `features` (optional list of sub-parcel implementation sites). Unknown keys and duplicate YAML keys are rejected. Costs use USD; area and perimeter are in hectares and meters. All numeric quantities must be finite.
+Required keys are `schema_version: 1`, `base_seed` (integer 0 through 2^64−1), positive integer `n_realizations`, nonnegative integer `max_placements`, `practices`, and exactly one of `parcels` or `parcel_source`. Optional keys are `cost_table`, nonnegative `budget_usd`, positive `buffer_depth_ft` (default 35), boolean `deterministic_design` and `complete_landscape` (both default false), and `features`. Unknown keys, duplicate YAML keys and nonfinite quantities are rejected. Areas use hectares, lengths metres and costs USD.
 
-Each practice specifies a unique positive integer `cps`, nonnegative relative `weight`, and optional `cost_components` and `design_family`. Each parcel specifies a unique `pid` (string or integer, normalized to string), positive `area_ha` and `perim_m`, nonnegative relative `weight`, and a list `eligible_cps` of distinct configured practice codes. The list may be empty; zero-weight parcels or practices are not sampled. A parcel may host different practices but a parcel/CPS pair cannot be repeated. Parcel and practice list order is part of the strategy for seeded reproducibility. Selection weights are relative sampling weights, **not independent adoption probabilities**.
+Practices require a unique positive integer `cps` and nonnegative relative `weight`, with optional `cost_components` and `design_family`. Parcels require unique string or integer `pid`, positive `area_ha` and `perim_m`, nonnegative `weight`, and distinct configured `eligible_cps`. IDs normalize to strings while preserving leading zeros. Empty eligibility is allowed. Zero-weight sites and practices are never selected.
 
-At each step, draw a parcel among active parcels, then a practice among its remaining eligible practices, renormalizing the respective weights. Consume that pair only when the placement is accepted. The physical design uses the same design algorithms as coupled generation (wetland, grassed waterway, generic in-field). By default, known codes use the built-in physical design family and unknown codes use a generic full-host design. To use an existing design algorithm for another positive integer practice identifier, explicitly specify `design_family: infield`, `grassed`, or `wetland`. This selects physical geometry and treatment fractions only; it does not assign a scientific response method. For example, a custom code `8001` can use `design_family: grassed` with length-based costing. `deterministic_design` fixes the built-in design assumptions but does not disable stochastic placement. Designs are simplified treatment representations, not precise construction footprints.
+### Selection, designs and stopping
 
-For any practice using the wetland design family (including default CPS 656/657), every parcel must include `downstream_pid` (another listed parcel or `null` for a terminal parcel); this directed graph must be acyclic. Include upstream parcels that cannot host BMPs, so they can still be included in wetland treatment. The design heuristics use the supplied connectivity and areas. For other practices, downstream relationships are optional. Eligibility is explicitly user-owned; no native AFO inventory is needed or inferred. Sub-parcel facilities can be specified independently as described below; detailed siting constraints remain user-owned.
+Each step draws an active site, then one of its remaining eligible practices, renormalizing relative weights at both stages. Weights describe this conditional sampling procedure, not independent adoption probabilities. Each accepted site/practice pair is consumed once. Different practices may share a parcel. Inline parcel, practice and feature ordering affects seeded results.
 
-Costs are optional. A practice's `cost_components` list contains additive components, each with `unit` (`usd/ha`, `usd/project`, or `usd/m` for a grassed or feature practice) and `statistics`. Use canonical statistics: `value`, `mean` + `sd` (optionally `min` + `max`), or `min` + `max` (optionally percentile keys `p1` through `p99`). Distributions and all supplied rates are validated before simulation; normal draws are truncated to the nonnegative domain. Rates are sampled independently per placement and component. Area rates use the realized cost area, length rates the realized buffer length or supplied feature length, and project rates one project. An omitted component list means **unknown cost**, exported as `null`; an explicitly empty list represents zero cost. If any implemented practice has unknown cost, the total is `null`. A budget requires defined costs for every selectable practice.
+Known practice codes select built-in physical design families. Other codes default to a full-host design. Set `design_family: infield`, `grassed` or `wetland` to use a specific design algorithm with another code, such as custom code `8001` with length-based grassed costing. Designs describe simplified treatment geometry. They neither select scientific response methods nor provide construction footprints. `deterministic_design: true` fixes built-in design assumptions while placement remains stochastic.
 
+Wetland designs, including default CPS 656/657, require `downstream_pid` on every parcel. A target must be another listed parcel or `null` for a terminal, and the graph must be acyclic. Include ineligible upstream parcels so that wetland treatment represents their contributing area. Other designs may omit drainage unless `complete_landscape: true` is declared, which also requires explicit downstream relationships. Eligibility and detailed siting constraints remain user-defined.
 
-For file-backed studies, prefer `cost_table: bmp_cost.csv` at the strategy's top level instead of embedding cost components. The file is relative to the strategy YAML (or the enclosing study for inline strategies). It uses the same component-cost schema as the bundled coupled workflow: `cps`, `cost_component`, `unit` and fixed `value` or distribution statistics such as `min,p05,p50,p95,max`. Components are additive and sampled in table row order. Supported cost units are converted to canonical USD/ha, USD/m or USD/project. Cite sources in optional metadata columns. Do not mix inline `cost_components` with `cost_table`; a practice without a matching row has unknown cost, not zero cost. The CSV is hashed before and after generation and the resolved strategy captures the normalized costs, so changing the table requires a new run. See the [East Fork study](../examples/east_fork/readme.md) for examples.
+A realization stops at `max_placements`, exhaustion of eligible pairs, or the first candidate that would exceed `budget_usd`. The over-budget placement is rejected and the realization ends without searching for a cheaper substitute. This hard cap differs from the bundled sequential runner's stop-after-crossing options. Zero-placement inventories are valid.
 
-A realization stops upon reaching `max_placements`, exhausting eligible pairs, or encountering the first placement whose cost would exceed the remaining budget. The rejected placement is not included and the generator does not search for a cheaper substitute. The budget is a hard cap (unlike stop-after-crossing policies in some coupled configurations). This is not a budget optimization or a target-based adaptive strategy. A realization can legitimately contain zero BMPs.
+### Costs
+
+Components are additive. Canonical units are `usd/ha`, `usd/project`, and `usd/m` for grassed or feature designs. Each component uses `statistics` with fixed `value`, `mean` and `sd` (optionally `min` and `max`), or `min` and `max` (optionally percentile keys `p1` through `p99`). Distributions are validated before generation, with normal draws truncated to nonnegative values. Rates are independently sampled per placement and component, then multiplied by realized cost area, buffer/feature length, or one project.
+
+Omitted `cost_components` means unknown cost, exported as `null`. An explicitly empty list means zero cost. Any unknown placement cost makes the inventory total unknown. A generation budget requires defined costs for every selectable practice.
+
+For file-backed inputs, `cost_table: bmp_cost.csv` replaces inline components. The CSV contains `cps`, `cost_component`, `unit`, and fixed `value` or distribution columns such as `min,p05,p50,p95,max`. Supported units convert to canonical USD/ha, USD/m or USD/project. Components are sampled in table row order. Optional metadata columns can record sources. A missing practice row means unknown cost. Mixing `cost_table` with inline components is rejected. Paths resolve relative to the strategy YAML, or the study for inline strategies. The resolved strategy records normalized costs, and source-change checks cover the CSV.
 
 ## Sub-parcel implementation features
 
-An intervention need not occupy an entire parcel. Define a practice with `design_family: feature` and explicitly enumerate eligible physical features. For instance, this complete illustrative strategy generates installations on two independently identifiable facilities sharing a host parcel:
+A practice with `design_family: feature` targets explicitly enumerated sites within a host parcel. For example, add the following to a strategy whose practices include CPS 313 with `design_family: feature` and whose parcels include `field-A`.
 
 ```yaml
-schema_version: 1
-base_seed: 42
-n_realizations: 100
-max_placements: 2
-practices:
-  - cps: 313
-    weight: 1
-    design_family: feature
-    cost_components:
-      - unit: usd/ha
-        statistics: {value: 1000}
-      - unit: usd/m
-        statistics: {value: 20}
-parcels:
-  - pid: field-A
-    area_ha: 20
-    perim_m: 1800
-    weight: 1
-    eligible_cps: []
 features:
   - feature_id: facility-A
     pid: field-A
@@ -105,25 +80,76 @@ features:
     eligible_cps: [313]
 ```
 
-Every feature needs a unique `feature_id` (integer or string, normalized to string), host `pid`, nonnegative relative `weight`, distinct `eligible_cps`, and at least one positive dimension (`area_ha` or `length_m`). An area may not exceed the host parcel area. Area- and length-based rates require the corresponding dimension on each eligible feature. Dimensions are fixed, independently supplied quantities, not automatically derived facility footprints or engineering designs. The generator does not infer overlaps, facility eligibility, or dimensions from a scientific model. It supports an inline feature list alongside either inline parcels or a GeoPackage parcel source.
+Each feature needs a unique integer/string `feature_id`, host `pid`, nonnegative `weight`, distinct `eligible_cps`, and at least one positive dimension (`area_ha` or `length_m`). Area cannot exceed host area. Area/length costing requires the corresponding dimension on every eligible feature. Dimensions, overlap and eligibility are supplied explicitly. The feature list works with inline parcels or a GeoPackage parcel source.
 
-Feature practices can only be eligible on features, and ordinary parcel practices can only be eligible on parcels. The selector uses the relative weights of all active implementation sites (parcels and features), then draws an eligible practice conditional on the site. A site/practice pair is consumed once; different features on the same host can receive the same practice. Feature list order is part of seeded generation. Adding features changes the selection universe. Existing parcel-only strategies retain their original sampling policy.
+Feature practices are eligible only on features, and ordinary practices only on parcels. Selection includes all active parcel and feature sites. Different features on one host can receive the same practice. Adding features changes the sampling universe.
 
-A feature placement includes `feature_id` and the host `pid`. Its `design.family` is `feature`, `metadata` contains its supplied dimensions, `cost_quantity_ha` equals the feature area (zero when area is unspecified), and `treated` is empty: no parcel-level treatment fraction is implied by installing a facility practice. The cost is based on feature dimensions, never the whole parcel. Scientific evaluators interpret the feature identity and determine its environmental consequences. The bundled annual adapter supports features targeting configured AFOs, subject to the [native source-targeting restrictions](bundled_models/independent_inventory.md#animal-feeding-operations-and-feedlot-practices).
+Feature placements retain `feature_id`, host `pid`, supplied dimensions in `design.metadata`, and `design.family: feature`. Their `cost_quantity_ha` is the feature area, or zero if unspecified, and `treated` is empty. Costs use feature dimensions. Evaluators interpret the feature identity and its environmental effect. Read the [bundled AFO restrictions](bundled_models/animal_feeding_operations.md) before targeting feedlots or other facilities.
 
-## GeoPackage-backed landscapes and GIS export
+## GeoPackage sources
 
-For a watershed with many parcels, replace the inline `parcels` list with an explicit GeoPackage source. See the [GIS workflow](gis_workflow.md) for table schemas, eligibility, drainage, projected geometry measurement, output joins and a runnable East Fork example. Attribute-only ingestion needs no additional packages. Geometry measurement requires the optional GIS dependencies.
+Replace the inline parcel list with a read-only source. Table names are configurable and column names are exact.
 
-## Output and reproducibility
+```yaml
+parcel_source:
+  path: landscape.gpkg
+  parcel_table: parcels
+  eligibility_table: bmp_eligibility
+  weight_table: input_selection_weight
+  downstream_table: parcel_down
+```
 
-The output directory must be new or empty. The CLI writes a copy of the exact strategy (`strategy.yaml`), `inventory_1.json`, `inventory_2.json`, etc., and `run_manifest.json`. The manifest records requested/completed realizations, the strategy SHA-256, the seed and stream policies, a framework/software inventory, and SHA-256 hashes of all inventory files. It remains `incomplete` if generation fails; use only complete ensembles for analyses requiring all realizations. The software inventory is checked again before marking the run complete; changes made and reversed between checks cannot be detected. No automatic overwrite or resume is supported.
+| Table | Required columns | Rules |
+|---|---|---|
+| `parcels` (default) | `pid`, `area_ha`, `perim_m` | Unique IDs and positive finite dimensions. |
+| `eligibility_table` | `pid`, `cps` | One row per eligible pair. Unlisted pairs are ineligible. |
+| Optional `weight_table` | `pid`, `value` | Exactly one nonnegative finite weight per parcel. Omission gives uniform weight 1. |
+| Optional `downstream_table` | `pid`, `pid_down` | Immediate downstream links, at most one per source. Missing rows or null targets denote terminals. |
 
-Each inventory has `kind: bmp_inventory`, `schema_version: 1`, `realization_id`, `seed`, `stop_reason` (`placement_limit`, `eligibility_exhausted`, `budget_limit`), `bmp_count`, `total_cost_usd`, and an ordered `placements` array. Each placement has a realization-local `placement_id`, host `pid`, `cps`, `cost_usd`, and `design`. Feature placements also have `feature_id`. A design includes `family`, practice-specific `metadata`, `cost_quantity_ha` and `treated` (list of parcel IDs and fractions). The treatment list is authoritative; built-in metadata, treatment fractions and design dimensions must be consistent. Positive grassed treatment requires positive length and area, and wetland catchment area and upstream treatment must agree with the prepared landscape. Custom evaluator-defined design families can impose their own constraints. Inventories declaring a complete landscape also include `landscape_sha256`; see the [GIS workflow](gis_workflow.md). Join parcel IDs to the original GIS layer to obtain geometry. No scientific response, load reduction, failure outcome, or fabricated recovery gain is included. Preserve the source landscape and identifier mapping alongside inventories.
+All tables reside in the same GeoPackage, resolved relative to the strategy. Exactly one of `eligibility_table` or `default_eligible_cps: [340, 412]` is required. The latter asserts uniform eligibility and may be empty. Duplicate pairs, missing weights, unknown practice codes, unresolved IDs and cyclic drainage are rejected. Wetland designs require an explicit downstream table. Ineligible and zero-weight parcels remain in the domain. Prepare terminal links explicitly wherever the network leaves an unclipped study domain.
 
-Every realization has its own uint64 child seed derived using NumPy SeedSequence. Within that realization, separate child RNG streams are used for physical selection/design and cost sampling. Changing cost assumptions therefore cannot change physical placement/design draws when budget is absent. A budget can change which placements are accepted. This workflow is independently reproducible and is not intended to reproduce the RNG ordering of coupled execution.
+Attribute ingestion uses standard-library SQLite, including for spatial layers with precomputed dimensions. It does not infer eligibility or drainage. GeoPackage parcels sort by numeric-like PID, otherwise lexically, making seeded generation independent of database row order. Match this order and normalized dimensions when comparing against inline strategies.
 
-## Python API and independent evaluation
+### Polygon measurements and complete landscapes
+
+To derive dimensions from valid polygons/multipolygons, add `geometry_crs: 'EPSG:26916'` using a projected CRS appropriate to the region with metre units. Existing dimension columns are then ignored. Install Fiona, `shapely>=2.1` and pyproj, or `.[native]`. The loader projects from the declared source CRS and measures planar hectares and metres. It rejects geographic/non-metre targets and invalid geometry rather than repairing them.
+
+For clipping and alignment with a bundled scientific domain, use the shared preparation path.
+
+```yaml
+parcel_source:
+  path: parcels.gpkg
+  domain_path: domain.gpkg
+  downstream_table: parcel_down
+  default_eligible_cps: [340]
+```
+
+This mode requires `.[native]`, including GeoPandas. The boundary uses its `domain` layer when present, otherwise the default spatial layer. Preparation uses the domain's metric analysis CRS, clips parcels, measures the resulting polygons and drops edges leaving the clipped domain. Source IDs and references are checked before clipping. An explicit downstream table is required even if empty. Omit `geometry_crs` when using `domain_path`. Eligibility and weights still come from the parcel source.
+
+The resolved strategy declares `complete_landscape: true`. Inventories receive an order-independent `landscape_sha256` covering normalized IDs, exact numeric areas/perimeters and immediate drainage links. The bundled evaluator checks it before preparing response state. It fingerprints prepared attributes/connectivity, so projection or GIS-library changes affecting dimensions may require regeneration. Inventories without it receive placement-level checks but make no complete-domain assertion. Preserve source GIS for map joins and model inputs.
+
+### GIS exports
+
+`--gis-tables`, or a decoupled study's `gis_tables: true`, writes normalized UTF-8 CSVs alongside authoritative JSON.
+
+| File | Row and columns |
+|---|---|
+| `placements.csv` | One accepted BMP per realization. `realization_id`, `placement_id`, `pid`, `cps`, `design_family`, `cost_quantity_ha`, `cost_usd`, `feature_id`. |
+| `treatments.csv` | One treated parcel per placement. `realization_id`, `placement_id`, `host_pid`, `cps`, `pid`, `fraction`. |
+
+The realization/placement pair identifies a BMP. Blank cost means unknown. Zero-placement inventories have no CSV rows. Join `pid` as text to source geometry and use one-to-many joins or aggregate repeated parcels first. Treatment parcels may differ from the host. Fractions belong to individual placements, so overlapping fractions cannot be summed as unique treated area. Feature installations have no treatment rows and join separately to user-supplied feature geometry. There is no separate GeoPackage feature-layer importer. Detailed design metadata stays in JSON. Preserve identifiers as text when using GIS or spreadsheets.
+
+## Inventory format and provenance
+
+An inventory has `kind: bmp_inventory`, `schema_version: 1`, `realization_id`, `seed`, `stop_reason` (`placement_limit`, `eligibility_exhausted`, `budget_limit`), `bmp_count`, `total_cost_usd`, and ordered `placements`. Placements contain realization-local `placement_id`, host `pid`, `cps`, `cost_usd`, `design`, and optional `feature_id`. Designs contain `family`, `metadata`, `cost_quantity_ha`, and `treated` parcel IDs/fractions. The treatment list is authoritative. Built-in dimensions, metadata and fractions must agree, including positive grassed length/area for positive treatment and consistent wetland catchment/upstream treatment. Custom evaluator-defined families may impose additional constraints.
+
+The CLI writes exact `strategy.yaml`, `inventory_<id>.json`, and `run_manifest.json`. File-backed sources also produce self-contained `resolved_strategy.yaml`. Manifests record requested/completed counts, configuration and source hashes, optional prepared-landscape fingerprint, inventory/CSV hashes, seeds, RNG policies and software identity. Failure leaves the run incomplete. Generation is serial, one inventory at a time, without overwrite or resume.
+
+Each realization receives a uint64 seed from NumPy SeedSequence, with separate physical selection/design and cost streams. Changing costs preserves physical draws when no budget applies. A budget can change accepted placements. This RNG policy is independent of native coupled ordering.
+
+Source databases are checked before/after preparation and before completion. Active WAL/rollback journals are rejected. Domain sources and SQLite companion paths are protected from output collisions. Resolved strategies reproduce inventories with the same environment and seeds without the original GIS database, although evaluation may need GIS as a separately declared scientific asset. Keep sources/software immutable. Hash checks cannot detect a change made and reversed between checks. See [run integrity](study_execution.md#run-integrity-and-provenance).
+
+## Python API
 
 ```python
 from pathlib import Path
@@ -136,20 +162,7 @@ path = Path("strategy.yaml").resolve()
 strategy = BMPStrategy(resolve_strategy(read_config(path), path.parent))
 for realization_id, seed in enumerate(strategy.worker_seeds(), 1):
     inventory = strategy.generate(realization_id, seed)
-    validate_inventory(inventory)  # also enforced by the generator
-    # Pass this physical inventory to your own scientific model or export it.
+    validate_inventory(inventory)
 ```
 
-For file-backed strategies, prefer the CLI when provenance and source-change checks are needed. The Python resolver loads the domain and optional cost table; callers using it directly must keep the database immutable and manage provenance themselves. The API validates once and creates fresh stochastic state per realization. The CLI writes one realization at a time rather than keeping the whole ensemble in memory. It currently generates serially.
-
-The physical inventory format describes placements, designs and costs. A native annual replay also carries model-specific response draws and recovery information and has a separate saved format. Use the [fixed-inventory annual water-quality evaluator](bundled_models/independent_inventory.md) for compatible inventories, including explicitly declared feedlot practices. Other scientific models consume inventories through the [callable evaluation contract and CLI](inventory_evaluation.md), which support declared scalar environmental responses. The [native annual workflow](bundled_models/annual_execution.md) retains the bundled sequential placement/response behavior.
-
-## Uncertainty interpretation
-
-Placement and physical-design variability may describe aleatory variation conditional on an implementation strategy, epistemic uncertainty about future adoption/design, or both. Cost distributions may similarly represent variability or imperfect knowledge. Assigning a probability distribution does not by itself distinguish the two. Environmental and performance uncertainty are intentionally excluded from physical generation. Evaluating the same inventories with alternative scientific model structures can investigate structural (epistemic) uncertainty. More realizations reduce Monte Carlo estimation error, not necessarily uncertainty about the real system. The generator does not itself implement nested physical inventory generation. The [independent uncertainty experiment workflow](uncertainty_experiments.md) can cross its completed inventories with epistemic scientific parameter sets and repeated evaluations.
-
-## Installation boundary
-
-Standalone generation (including attribute-only GeoPackage ingestion) and independent evaluation use the core installation (NumPy, pandas and PyYAML). Install `.[native]` for the bundled annual watershed models and related geospatial/output tooling, or install Fiona, Shapely and pyproj separately to measure parcel polygons. A user evaluator can require additional packages of its own. A standalone design override does not alter native scientific response selection; coupled annual models still use their configured practice definitions. Domain-clipped GIS ingestion additionally requires GeoPandas. The version-1 inventory contract accepts an optional complete-landscape fingerprint.
-
-For AFO-related water-quality evaluation, use explicit host-parcel eligibility and read the [feedlot source-targeting and cost restrictions](bundled_models/independent_inventory.md#animal-feeding-operations-and-feedlot-practices) before generating inventories. Full-host infield area is not a feedlot construction footprint.
+The API validates strategy inputs once and creates fresh state per realization. Direct callers own file immutability and provenance. Use the CLI for its source-change checks. The core installation supports generation, attribute-only GeoPackage ingestion and independent evaluation. Scientific integrations may require their own dependencies. Native annual replay carries additional model-specific responses and recovery information in a separate format. See [model integration](model_integration.md), [bundled model overview](bundled_models/model_overview.md), and the [independent tutorial](../examples/independent/readme.md).

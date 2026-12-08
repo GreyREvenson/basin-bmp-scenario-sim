@@ -1,163 +1,111 @@
 # BMP simulation
 
-[Bundled model reference](index.md) | [Documentation index](../index.md)
+[Repository overview](../../readme.md) | [Annual formulations](model_overview.md)
 
-## Shared scenario engine
+Both bundled formulations apply BMP responses to current parcel/pathway load
+rates. Fixed-inventory evaluation uses the supplied placements and physical
+designs. The native annual runner selects and designs each placement while
+building its scenario. [Configuration and eligibility](input_output_reference.md#native-bmp-eligibility-and-selection)
+describes those native choices.
 
-After baseline parcel/pathway pollutant quantities are established, both load-generation modes use the same BMP scenario engine.
+## Response, treatment and failure
 
-A scenario repeatedly:
+For current pathway load rate `L`, treated fraction `f` and sampled efficiency
+`e`, the response is
 
-1. selects a parcel according to configured parcel-selection probabilities
-2. selects an eligible BMP according to configured BMP-selection probabilities
-3. samples pollutant- and pathway-specific BMP efficiencies
-4. samples BMP-specific characteristics where applicable
-5. optionally simulates BMP failure
-6. applies BMP effects to the current pathway `load_rates`
-7. calculates BMP cost when cost inputs are configured
-8. updates parcel and outlet results
-9. continues until the configured stopping condition is reached
+```text
+L_new = L_old × (1 - f × e)
+```
 
-## Pathway-specific efficiency
+Efficiency is signed, so negative values increase loading. Statistical mode
+requires an efficiency for every active CPS/pollutant/pathway combination.
+PLET requires correctly labeled `surface` efficiencies. Missing or unusable
+correctly labeled `subsurface` efficiencies become zero and are logged.
 
-For current pathway quantity `L`, treated fraction `f_t`, and sampled BMP efficiency `e`:
+Treated fractions follow the practice's physical geometry and contributing
+area. In-field practices, grassed waterways and wetlands therefore need not
+act on the same fraction of a parcel's load. Native
+`deterministic_bmp_design_parameters: true` sets wetland area to 20% of the
+host parcel with a 4:1 catchment-to-wetland ratio. Only the host contributes.
+Grassed-waterway length is 25% of parcel perimeter and its treated area is
+25% of parcel area. The default uses sampled designs.
 
-    L_new = L_old × (1 - f_t × e)
-
-The removed amount is the difference between the previous and updated load. Because efficiencies are signed, a negative efficiency can increase the resulting pathway load.
-
-### Statistical mode
-
-Every active pathway requires an explicitly defined BMP efficiency for every configured CPS × pollutant combination.
-
-### `plet_rusle` mode
-
-A correctly labeled `surface` efficiency is required. A missing or unusable correctly labeled `subsurface` efficiency defaults to zero and is logged.
-
-## Treatment fraction
-
-The fraction of load affected by a BMP depends on the BMP type and its sampled or configured geometry or contributing area. An in-field practice may affect a different fraction than a grassed waterway or wetland. The model therefore applies efficiency to the BMP-relevant treated fraction rather than assuming every BMP treats every parcel identically.
-
-With `deterministic_bmp_design_parameters: true`, wetlands occupy 20% of the
-selected parcel area and have a 4:1 catchment-to-wetland area ratio, treating
-that parcel without adding upstream parcels. Grassed waterways span 25% of
-parcel perimeter and treat 25% of parcel area. The default (`false`) retains
-sampled design parameters; see [configuration](configuration.md).
-
-## BMP failure
-
-BMP failure is optional. Example:
-
-    bmp_fail_rate: 0.25
-    bmp_fail_reduction: 0.25
-
-In this example, each placement has a 25% probability of failure, and a failed placement retains 25% of the sampled BMP efficiency.
-
-The same failure multiplier applies across the sampled pathway efficiencies for that placement.
+Optional failure uses a placement-level draw. For example,
+`bmp_fail_rate: 0.25` gives each placement a 25% failure probability, and
+`bmp_fail_reduction: 0.25` makes a failed BMP retain 25% of its sampled
+efficiency. The multiplier applies to all pathways for that placement.
 
 ## Serial stacking
 
-BMP effects are applied serially to the current remaining load. For two fully applied 50% reductions:
-
-    100 → 50 → 25
-
-The total reduction is 75%, not 100%.
-
-This is an important structural assumption. It is most natural where later practices act on pollutant mass remaining after earlier practices. If efficiency estimates were developed under a different interaction assumption, users should account for that when designing input distributions or interpreting results.
+Each BMP acts on the load remaining after previous BMPs. Two fully applied
+50% reductions leave `100 × 0.5 × 0.5 = 25`, giving a 75% total reduction.
+This interaction assumption must agree with how the efficiency inputs were
+estimated. The model evaluates scientific response, costs and output changes
+at each placement before proceeding to the next.
 
 ## Parcel connectivity and wetlands
 
-The required `parcel_down` table stores one immediate *downstream* recipient
-per source parcel as `(pid, pid_down)`. Its `pid` key is unique; an outlet or
-unresolved parcel has no row, and many upstream parcels may share one
-recipient. `parcel_down` is acyclic, and it cannot represent split routing.
-The model reverses these links in memory to build immediate-upstream
-adjacency, then traverses all reachable ancestors in shortest-distance order.
-The graph is a whole-parcel routing
-approximation, not a fraction-aware catchment model.
+The acyclic `parcel_down(pid, pid_down)` graph gives at most one immediate
+recipient per source. Its reverse adjacency identifies the full upstream
+catchment. This is whole-parcel connectivity, without split routing. See
+[connectivity preparation](create_parcel_down.md) and the
+[structural schema](input_output_reference.md#parcel-geopackage).
 
-For sampled wetland designs, the simulation traverses the **full transitive
-upstream network** from the wetland host, starting with the host itself and
-adding upstream parcels by shortest graph distance (number of immediate
-connections). Parcels tied in distance are considered in ascending PID order
-(numerically for numeric IDs and lexicographically otherwise). Each upstream
-parcel can contribute only once, even if reachable by multiple routes.
-Traversal stops as soon as the wetland's sampled treatment area is covered or
-the upstream network is exhausted; partial treatment of the last selected
-parcel is preserved. Parcels are considered from the complete hydrologic
-universe, including those excluded from random BMP placement.
+For sampled wetland designs, treatment starts with the host and proceeds
+through every reachable upstream parcel by increasing graph distance, with
+ascending PID order for ties. Each parcel contributes once. Traversal ends
+when the treatment area is filled or the network is exhausted, preserving
+partial treatment of the last parcel. The hydrologic universe includes
+parcels excluded from random BMP placement. The native deterministic-design
+option limits treatment to the host.
 
 ### BMP removal and outlet-delivered reductions
 
-The scenario reports two **different mass quantities**, both calculated for
-an annual timestep:
+The per-BMP `removed_mass_{pollutant}_kg` sums signed changes across all affected
+parcels before delivery. For a wetland this includes its host and selected
+upstream parcels. Outlet trajectories instead account for each affected
+parcel's own delivery factors and mapped outlets.
 
-1. **BMP removed mass** (`removed_mass_{pollutant}_kg` in the per-BMP table)
-   is the signed change in pollutant mass across the parcels affected by the
-   BMP *before* applying parcel-to-outlet delivery factors. For a wetland it
-   includes the host parcel and every selected upstream parcel, including
-   partial treatment of the last parcel. Negative efficiency can produce a
-   negative removal (an increase in loading).
-2. **Delivered reduction at an outlet** (the cumulative `total` outlet
-   trajectory) is the sum of each affected parcel's **own** signed before/after
-   load change times its delivery factors for that outlet. A source parcel
-   contributes to a trajectory only when that outlet is listed for the parcel
-   in `parcel_outlets`.
+For parcel `p`, pollutant `k` and the annual timestep `Δt = 1 year`,
 
-For parcel `p`, pollutant `k`, and annual timestep `Δt=1 year`, the change is
+```text
+ΔM[p,k] = (load_rate_before[p,k] - load_rate_after[p,k]) × area_ha[p] × Δt
+ΔM_delivered[o,k] = Σ[p with (p,o) in parcel_outlets] ΔM[p,k] × D[p,o,k]
+```
 
-    ΔM[p,k] = (load_rate_before[p,k] - load_rate_after[p,k]) × area_ha[p] × Δt
+`D` is `sdr_f_to_s × sdr_s_to_o` for TSS and `ndr_f_to_s × ndr_s_to_o`
+for other pollutants. Per-parcel changes must sum to the recorded BMP removal.
+Computing changes from the current state at every placement avoids double
+counting during serial stacking. Both removal and delivered change can be
+negative when a practice increases loading.
 
-For outlet `o` the reported change is
+Outlet trajectory `total` accumulates delivered change in kg per annual
+timestep. `target` and `mean` divide it by the corresponding positive outlet
+reference load and express the result as a percentage. Neither percentage
+changes the underlying delivery calculation.
 
-    ΔM_delivered[o,k] = Σ[p with (p,o) in parcel_outlets] ΔM[p,k] × D[p,o,k]
-
-where `D` is `sdr_f_to_s × sdr_s_to_o` for TSS and
-`ndr_f_to_s × ndr_s_to_o` for other pollutants. The model checks that
-per-parcel signed changes sum to the BMP's recorded removed mass. Changes are
-computed *at each placement* on the current load state, preventing double
-counting when BMPs stack serially. `target` and `mean` outlet trajectories
-are percentages of the corresponding configured positive reference values,
-using this **delivered** cumulative reduction as the numerator.
-
-**Interpretation limitation:** Wetland removal is represented by reductions
-assigned to contributing parcels, then passed through their parcel-to-outlet
-delivery factors. This is a parcel-level accounting convention, **not** an
-explicit calculation of pollutant transport to a wetland, treatment there,
-and transport from the wetland to its outlet. The representative `parcel_down`
-network controls which parcels are eligible for wetland treatment; it does not
-replace the user-supplied parcel-to-outlet delivery coefficients.
-
-The deterministic-design assumption is:
-`deterministic_bmp_design_parameters: true` treats only the wetland-host parcel.
-
+Wetland response is attributed to contributing parcels and then passed through
+their delivery coefficients. This accounting does not explicitly simulate
+transport into a wetland, treatment there and transport to an outlet. The graph
+selects eligible contributing parcels and complements the delivery factors.
 
 ## Cost and stopping conditions
 
-BMP costs may be sampled from `bmp_cost` when configured. A CPS may have one
-or more named `cost_component` rows. For every individual BMP placement, the
-model makes a fresh draw from every component row associated with that CPS,
-scales each draw using that row's unit and the realized BMP quantity, and sums
-the components into the placement's `cost_usd`. Thus a cover crop can be
-represented as seed + establishment + termination, while a structural BMP can
-mix area-, length-, or project-based components. Cost can also optionally
-influence BMP-selection probabilities when `bmp_sel_prob_via_costs` is enabled;
-the representative costs of all components are summed before probabilities are
-calculated.
+Each BMP can have several named `cost_component` rows. Every placement draws
+from each component, scales it by the appropriate realized area, length or
+project quantity, and sums the results into `cost_usd`. Feedlot-specific area
+and length quantities use the AFO footprint or supplied practice dimensions.
+See the [cost CSV schema](input_output_reference.md#bmp-efficiency-and-cost-csvs).
 
-Scenarios may be limited by BMP count, cost, or both. No additional BMPs are added once a configured stopping condition has been met. If both `bmp_limit_n` and `bmp_limit_usd` are configured, the scenario stops before another BMP is added as soon as **either** limit has been reached.
+Native `bmp_sel_prob_via_costs` can use the sum of representative component
+costs to influence selection probabilities. Explicit `bmp_sel` weights take
+precedence. Native scenarios stop when `bmp_limit_n` or `bmp_limit_usd` is
+reached, or when no selectable placement remains. The limit check is at the
+start of an iteration. A placement that reaches or exceeds the cost threshold
+is included, with no next placement. If both limits are configured, reaching
+either stops the scenario.
 
-The stopping check occurs at the start of each BMP-placement iteration. This means a BMP that causes cumulative cost or BMP count to reach or exceed its configured limit is included in the scenario, and the run then stops before the next BMP would be added.
-
-## Interpretation
-
-BMP removal estimates are conditional on:
-
-- the baseline parcel/pathway pollutant quantities
-- the sampled efficiency distribution
-- the fraction of the relevant load treated
-- BMP failure assumptions
-- BMP order
-- parcel and outlet routing assumptions
-
-The model should therefore be viewed as a probabilistic scenario framework rather than a mechanistic simulation of BMP biogeochemistry or hydraulic performance through time.
+The resulting reductions remain conditional on baseline loads, response
+distributions, treatment geometry, failure, placement order and delivery
+assumptions. They do not mechanistically resolve BMP biogeochemistry or
+hydraulic behavior through time.
