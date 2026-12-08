@@ -1,6 +1,6 @@
 # Input and output reference
 
-[← Back to main README](../../readme.md)
+[Bundled model reference](index.md) | [Documentation index](../index.md)
 
 ## Physical input files
 

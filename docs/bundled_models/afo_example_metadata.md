@@ -6,9 +6,11 @@ survey of livestock operations or calibrated nutrient coefficients. The
 facility coordinates**. A method citation explains how a model input is used;
 it does **not** establish that the example number is realistic.
 
+Paths in the table are relative to `examples/east_fork/`.
+
 | Example package | Application | AFO point layer | Other input tables |
 |---|---|---|---|
-| `afo_concentration.gpkg` | PLET concentration increment | `afo_operations` | `afo_animals`, `afo_manure_fields`, `afo_manure_concentration_increments` |
+| `plet_rusle/reference/afo_concentration.gpkg` | PLET concentration increment | `afo_operations` | `afo_animals`, `afo_manure_fields`, `afo_manure_concentration_increments` |
 | `plet_rusle/{deterministic,stochastic}/animal_operations.gpkg` | Mass-based PLET, Option A | `afo_operations` | `afo_animals`, `afo_manure_fields`, `afo_manure_management` |
 | `statistical/{deterministic,stochastic}/animal_operations.gpkg` | Mass-based statistical, Option A | `afo_operations` | `afo_animals`, `afo_manure_fields`, `afo_manure_management`, `afo_field_eligibility`, `afo_hydrology` |
 

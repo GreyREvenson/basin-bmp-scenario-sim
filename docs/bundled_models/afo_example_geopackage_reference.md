@@ -36,8 +36,8 @@ Fixed input sets use the original median field count and fixed reference mean ex
   `collection_fraction`, `export_fraction`, `n_retention_fraction`, and
   `p_retention_fraction`. All four handling fractions actively affect the
   applied nutrient budget and are intentionally retained.
-- **Statistical only**: `afo_field_eligibility` has `pid`, `eligible`; all four
-  synthetic parcels are eligible. `afo_hydrology` has `pid`,
+- **Statistical only**: `afo_field_eligibility` has `pid`, `eligible`; the table lists
+  parcels 1 through 4 as eligible for manure-field selection within the 2,563-parcel example landscape. `afo_hydrology` has `pid`,
   `annual_precip_mm`: a single NULL-pid domain-default row covers the
   feedlot hosts. A PLET-style annual feedlot runoff is derived from that
   precipitation using the CN corresponding to paved percentage and documented
@@ -69,7 +69,7 @@ Option B inputs. Do **not** introduce runoff dependency into Option A.
 
 ## Inspection and validation
 
-The three GeoPackages are committed with the example configurations and can be
+The four mass-based packages and the alternative concentration-increment package are distributed with the examples and can be
 inspected in QGIS or SQLite. They do not include the optional
 `afo_feedlot_manure_effects` table, so their feedlot BMPs do not change manure
 collection. To model manure capture, add the optional operation/CPS rows as

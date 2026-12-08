@@ -24,7 +24,7 @@ inventories or separate studies to compare model formulations.
 An importable factory receives resolved scientific input files and a parameter
 mapping:
 
-```python
+```text
 factory(parameters, input_files) -> evaluator
 evaluator(inventory, rng) -> metric_values
 ```
@@ -211,46 +211,8 @@ input_files:
   model_config: formulation.yaml
 ```
 
-The file runners discover the bundled formulation's nested scientific assets.
-The former `basin_bmp_sim.interfaces.annual_inventory_evaluator:create_evaluator`
-factory path has been removed. Change that string to the canonical path above;
-retain the scientific files and parameters. The distributed examples already
-use the canonical path.
-
-Direct Python code should use `contracts.evaluation` for metric declarations
-and `execution.evaluation` for evaluator loading, lifetime and invocation.
-The former `interfaces.inventory_evaluation` forwarding imports have been
-removed. Keyed seed helpers now live in `common.random_streams`; experiment
-definitions are parsed in `config.experiments`, and parameter draws are made
-by `execution.experiments`.
+The file runners discover scientific assets referenced by the bundled formulation. For a custom integration, declare the required files in `input_files`. Use `basin_bmp_sim.contracts.evaluation` for metric declarations and `basin_bmp_sim.execution.evaluation` for preparing, invoking and closing an evaluator.
 
 ## Migration scope
 
-Existing custom evaluators must now declare `metric_specs`. Copying the
-requested labels onto an evaluator without checking their meaning does not
-satisfy the scientific contract. Existing function signatures, scalar result
-schema, paired-change sign and evaluation seed policy are unchanged.
-
-The callable evaluator is the general scientific integration boundary. The
-native annual workflow uses `execution.annual.coordinator.AnnualRunCoordinator` internally
-to preserve its placement → scientific response → recovery → cost → mass
-accounting order. This coordinator is specific to the bundled annual science;
-additional models implement the whole-inventory contract above.
-
-The old annual BMI adapters, numeric exchange arrays, startup manifests and
-selected-backend execution API have been removed. Historical annual result-v2
-files remain readable through `analysis.annual`, and native replay-v1 files keep
-their saved schema. Existing selected-backend checkpoint directories cannot be
-resumed by the new study workflow. Start a new study with an evaluator factory.
-
-Figure renderers live under `analysis.reporting`; completed artifact readers
-live under `outputs`; physical placement generation lives under `bmp_generation`;
-and the bundled annual realization is under `science.annual`. See the
-[source ownership guide](terminology.md#source-ownership) and
-[source and execution migration guide](source_migration.md).
-
-Verification schema 5 exercises callable evaluation and real study execution,
-including fresh/reused evaluator state, spawned workers, resume and reporting.
-Older verification evidence does not establish those checks and must be
-regenerated. These are software checks; scientific validity still depends on
-appropriate data, formulation assumptions and independent evaluation.
+When adapting earlier integrations, supply the evaluator's own metric declarations and check that units, locations and paired baselines agree with the study. The [migration guide](source_migration.md#update-evaluator-configuration-and-custom-imports) covers replaced factories and imports, compatibility of completed results, and checkpoint formats. The [release evidence guide](release_evidence.md) describes the repeatability and lifecycle checks for an integration.

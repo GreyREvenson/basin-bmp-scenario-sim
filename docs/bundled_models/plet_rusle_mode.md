@@ -1,6 +1,6 @@
 # PLET/RUSLE load-generation mode
 
-[← Back to main README](../../readme.md)
+[Bundled model reference](index.md) | [Documentation index](../index.md)
 
 `plet_rusle` mode derives annual surface and subsurface loads from user-supplied parcel parameters, hydrology assumptions, pollutant concentrations, and optional RUSLE sediment parameters.
 

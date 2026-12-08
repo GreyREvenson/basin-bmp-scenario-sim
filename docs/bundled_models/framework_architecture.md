@@ -184,7 +184,7 @@ backend is not required to read it.
 
 Use [the annual execution guide](annual_execution.md) for native commands and
 migration, [run integrity](run_integrity.md) for output protections, and
-[release verification](release_verification.md) for current software evidence.
+[release verification](../release_evidence.md) for current software evidence.
 An external scientific model should use the general evaluator and declare the
 metrics it can actually calculate. The optional native coordinator does not
 impose annual pollutant/pathway semantics on that integration.

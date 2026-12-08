@@ -1,6 +1,6 @@
 # Standardized numeric inputs and distributions
 
-[← Back to main README](../../readme.md)
+[Bundled model reference](index.md) | [Documentation index](../index.md)
 
 ## Purpose
 

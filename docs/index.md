@@ -1,8 +1,8 @@
 # Documentation
 
-[Project overview](../readme.md)
+[Project overview](../readme.md) | [Experimental design figure](concepts.md#design-an-experiment-before-sampling) | [Ensemble analysis figure and interpretation](ensemble_analysis.md#reading-the-ensemble-analysis-figure)
 
-The framework generates physical BMP inventories, evaluates their environmental effects and compares implementation strategies. Start with the example that matches the question you want to answer.
+For an introduction to the experiment, start with the design and analysis figures above. For executable configurations, use the tutorials below. The reference guides cover the model-independent software first, followed by the bundled scientific formulations.
 
 | I want to… | Start here |
 |---|---|
@@ -29,7 +29,7 @@ The framework generates physical BMP inventories, evaluates their environmental 
 | [Ensemble analysis](ensemble_analysis.md) | Summary statistics, targets, contrasts and interpretation |
 | [Run integrity](run_integrity.md) | Output safety, reproducibility and provenance |
 | [Framework architecture](framework_architecture.md) | Component boundaries and extension guidance |
-| [Developer verification](release_verification.md) | Tests, packaging and scientific validation |
+| [Developer verification](release_verification.md) · [Release evidence](release_evidence.md) | Regression tests, executable examples, packaging and cross-platform evidence |
 
 ## Optional scientific implementations
 

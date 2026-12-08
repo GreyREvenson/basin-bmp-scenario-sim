@@ -4,10 +4,15 @@
 
 ## Purpose and scope
 
-The original and intended application is watershed water-quality management. A planning study may ask which combinations of cover crops, nutrient management, grassed waterways and wetlands could achieve nitrogen, phosphorus or sediment load targets, given uncertain adoption, performance and cost. Uncertainty in future implementation and in predictions of collective watershed-scale response can be substantial. Informed planning requires examining plausible outcomes, the likelihood of meeting targets within available resources, and robustness to scientific assumptions. The framework makes uncertainty in individual implementations and their environmental responses explicit so stakeholders can investigate these questions. 
+Watershed-scale BMP effects depend on both the inventory of installed practices and the processes that determine their performance. Two inventories can treat the same area while intercepting different loads. Even with every placement fixed, loading and removal efficiency can vary. The framework represents these dimensions separately so a study can vary one, hold others fixed, or examine their interaction.
 
-The same approach may apply to other environmental management problems when individual interventions can be described as physical inventories, and a suitable scientific evaluator can predict the outcomes of interest. For example, a model could evaluate peak discharge, recharge or habitat instead of nutrient export. The framework is intended to be model agnostic (i.e., not tied to any single environmental model) but this is not a claim that the framework supplies or may support every scientific model.
+A scientific evaluator defines the response being measured. The bundled formulations predict annual pollutant loads. The same experimental design can be used for another scalar response, such as peak discharge or recharge, when a suitable evaluator and inputs are supplied.
 
+## Scientific background
+
+Across urban and agricultural watersheds, Lintern et al. identified placement, post-installation failure and response lags among the reasons water-quality improvements can be difficult to detect. In the Chesapeake Bay, Easton et al. distinguished the challenge of getting enough of the appropriate practices in place from the challenge of achieving the expected water-quality response. These questions motivate varying implementation and evaluating watershed response separately. [Lintern et al. (2020)](https://doi.org/10.1021/acs.est.9b07511) and [Easton et al. (2025)](https://doi.org/10.1111/1752-1688.70034).
+
+A Chesapeake Bay Program Scientific and Technical Advisory Committee (STAC) workshop recommended identifying the processes that make BMP performance uncertain and characterizing the distribution of effectiveness so planners can weigh costs against the chance of meeting a load-reduction goal. The framework puts that recommendation into practice at watershed scale. Its use of alternative formulations also reflects the Intergovernmental Panel on Climate Change (IPCC) guidance to consider plausible sources of uncertainty, including competing explanations of how a system works. [Stephenson et al. (2018), pp. 7–9](https://www.chesapeakebay.net/files/documents/390_stephenson2018.pdf) and [Mastrandrea et al. (2010), points 6–7](https://www.ipcc.ch/site/assets/uploads/2010/07/uncertainty-guidance-note.pdf).
 
 ## Model formulations and parameterizations
 
@@ -38,6 +43,14 @@ The generator samples an implementation site, then an eligible practice at that 
 
 The term **scenario** remains useful for a hypothetical management or environmental condition. It is also the existing response-schema name for the evaluated condition, paired with `baseline` and `change`. Use the more specific terms strategy, inventory, formulation and evaluation when identifying framework objects; a coupled replay record contains scientific draws in addition to physical implementation and is a different artifact from an inventory.
 
+## Voluntary implementation and fixed plans
+
+In a voluntary program, a technically suitable site becomes part of an implemented inventory only if the producer chooses the practice. A plan might place a wetland where it intercepts runoff from several fields. If that landowner declines and other producers adopt cover crops, the same watershed program can spend a similar amount and treat a different share of the nutrient load. An inventory ensemble lets planners explore how often the strategy still meets its target across such outcomes. Its usefulness depends on how well eligibility, selection weights, designs and budget rules reflect local conditions. Siting information can justify eligibility. Participation records and producer input can help justify which eligible placements to sample more often.
+
+An optimizer selects a layout for a specified objective and set of constraints. An optimized layout is one possible inventory when its placements, designs and costs are attainable under the strategy. Even then, a finite sample may never reproduce it exactly. To find out what the plan would deliver if implemented in full, evaluate it directly as a fixed benchmark. Repeat the scientific evaluations for that inventory just as for each sampled inventory. These replicates quantify uncertainty in the plan's performance conditional on implementation.
+
+The Agricultural Conservation Planning Framework (ACPF) identifies candidate sites for conservation practices. A planner can use those sites in two ways. To study voluntary uptake, use compatible sites and practices to define eligibility and sample inventories under explicit participation assumptions. To study a particular proposal, use the subset of sites and practices selected with producers, supply their designs and costs where known, and evaluate that inventory directly. This second route also accommodates an optimizer's selected layout. [ACPF key concepts](https://acpf4watersheds.org/the-framework) and [evaluating a planner-defined inventory](inventory_evaluation.md#evaluate-a-planner-defined-inventory).
+
 ## Workflows
 
 | Workflow | When to use it | What is produced |
@@ -45,7 +58,7 @@ The term **scenario** remains useful for a hypothetical management or environmen
 | Generation only | Study implementation and costs or export inventories for another tool | Physical inventories |
 | Decoupled independent evaluation | Scientific consequences do not determine the next placement; inventories are retained for reuse | Inventory ensemble and scientific responses |
 | Streaming independent evaluation | Large experiments where the main interest is ensemble-level outcomes | Online statistics and optionally retained records |
-| Coupled evaluation | Scientific responses influence the ongoing implementation transaction | Sequential annual scientific and implementation records |
+| Native annual execution | Interleave physical placement, scientific response and cost accounting with the bundled annual model | Sequential annual scientific and implementation records |
 
 The independent contract is not tied to pollutants or an annual timestep. A model may resolve much finer scales internally, then report agreed scalar metrics. The bundled annual formulations also have a native sequential workflow that interleaves placement with annual scientific responses. They evaluate fixed physical inventories through the [annual water-quality evaluator](bundled_models/independent_inventory.md), including compatible animal feeding operation configurations. Native annual replay records preserve model-specific response draws and remain distinct from physical inventories.
 
@@ -58,6 +71,12 @@ Separate **what** is uncertain (implementation, design, economic costs, environm
 See the [uncertainty guide](uncertainty_experiments.md) for a detailed taxonomy, scientific references and sampling scopes. A probability distribution or a separate RNG stream does not itself establish the classification, independence, or causal attribution of uncertainty.
 
 ## Design an experiment before sampling
+
+![A cover-crop strategy and a mixed-practice strategy each produce three inventories. Every inventory passes through both model formulations and their respective parameter sets and replicate sets.](figures/framework-overview.svg)
+
+*Figure 1. Experimental design for a hypothetical watershed.* The maps show possible locations for cover crops, wetlands and grassed waterways. Each strategy generates its own three physical inventories. Both formulations then evaluate all six inventories. In this example the statistical load model uses two parameter sets and four response replicates per set, and PLET/RUSLE uses four sets and two replicates per set. Each inventory yields (2 × 4) + (4 × 2) = 16 evaluations, for 96 in total. These counts are choices for the illustration. Either formulation can be studied with a different allocation of sets and replicates.
+
+Within a formulation, parameter sets are shared across inventories. A set might specify a probability of BMP failure. For a fixed inventory and set, each replicate can draw which installed practices fail and how much pollution reaches them. Repeating a deterministic evaluation with all inputs fixed gives the same result. The [ensemble analysis figure](ensemble_analysis.md#reading-the-ensemble-analysis-figure) follows these same six inventories through to their modeled outcomes.
 
 | Question | Physical inventory | Scientific assumptions |
 |---|---|---|

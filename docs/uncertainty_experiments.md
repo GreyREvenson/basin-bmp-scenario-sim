@@ -4,9 +4,7 @@
 
 For a runnable example, see the [independent workflow tutorial](../examples/independent/readme.md).
 
-For water-quality planning, the framework separates uncertainty in BMP implementation and costs from uncertainty in pollutant generation, transport and BMP performance. The same separation applies to other environmental management problems. Generate inventories once and evaluate them under alternative scientific
-assumptions. A probability distribution is a representation of uncertainty, not
-an identification of its source or nature.
+For water-quality planning, the framework separates uncertainty in BMP implementation and costs from uncertainty in pollutant generation, transport and BMP performance. The same separation applies to other environmental management problems. Generate inventories once and evaluate them under alternative scientific assumptions. A probability distribution is a representation of uncertainty, not an identification of its source or nature.
 
 ## What is uncertain, and why?
 

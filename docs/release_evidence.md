@@ -1,6 +1,6 @@
 # Evaluator and study release evidence
 
-[Documentation index](../index.md) | [Developer verification](../release_verification.md)
+[Documentation index](index.md) | [Developer verification](release_verification.md)
 
 ## What the checks establish
 
@@ -23,7 +23,7 @@ same study execution and reporting commands used for ordinary runs.
 - Resuming an already completed checkpoint preserves its files, and completed
   analyses and figures are generated without changing the existing run files.
 
-Additional models implement the [inventory evaluator contract](../model_integration.md).
+Additional models implement the [inventory evaluator contract](model_integration.md).
 The selected factory is trusted executable code. A factory that raises before
 returning an evaluator owns cleanup of its partially allocated resources.
 
@@ -35,7 +35,7 @@ illustrative evaluator demonstrates integration, not watershed hydrology.
 ## Regression and configuration checks
 
 For the routine regression suite and shipped tutorials, follow the
-[contributor checks](../release_verification.md#contributor-checks). To
+[contributor checks](release_verification.md#contributor-checks). To
 exercise a specific annual configuration, install `.[native,dev]` and pass
 the formulation YAML to the single-realization smoke test. This example uses
 the deterministic East Fork PLET/RUSLE configuration.
@@ -217,7 +217,7 @@ have their own source identity checks. See [run integrity](run_integrity.md).
 
 For a wheel build, exercise the installed study and report commands outside
 the checkout using a fresh copy of the independent example. See the
-[package verification commands](../release_verification.md#package-verification).
+[package verification commands](release_verification.md#package-verification).
 
 Collect actual Windows and Linux evidence, inspect the recorded environments
 and counts, and separately assess scientific validity and undeclared

@@ -39,7 +39,7 @@ streaming results, run the separate integration checks.
 python -m pytest scripts/test_water_quality_integration.py
 ```
 
-For a user-supplied configuration, the [release evidence guide](bundled_models/release_verification.md#regression-and-configuration-checks)
+For a user-supplied configuration, the [release evidence guide](release_evidence.md#regression-and-configuration-checks)
 gives commands for a single annual realization and for a configured streaming
 study. Review scientific assumptions, units and calibration separately when a
 change affects model predictions.
@@ -93,7 +93,7 @@ a report. It writes `evidence/acceptance.json` and the host's
 `evidence/windows.json` or `evidence/linux.json`. A fresh single-host
 collection returns `pending_evidence`. For a two-platform review, collect on
 both hosts with the same source and study inputs, then run the gate described
-in the [release evidence guide](bundled_models/release_verification.md#combine-windows-and-linux-evidence).
+in the [release evidence guide](release_evidence.md#combine-windows-and-linux-evidence).
 
 For a scaling experiment, copy a complete East Fork parameterization so
 relative paths still resolve. Select the inventory IDs, parameter sets and

@@ -137,5 +137,5 @@ For any maintained workflow, changed framework sources also change provenance
 fingerprints: finish partial work with its original environment or start a new
 output directory. Preserve original hashes when reading completed results.
 Regenerate current software acceptance/portability/release evidence as
-specified in [release verification](release_verification.md); old BMI evidence
+specified in [release verification](../release_evidence.md); old BMI evidence
 does not verify the current route.

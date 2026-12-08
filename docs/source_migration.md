@@ -1,6 +1,6 @@
 # Source and execution migration
 
-[Documentation index](index.md) | [Architecture](framework_architecture.md) | [Terminology and import mappings](terminology.md#python-import-changes-and-compatibility)
+[Documentation index](index.md) | [Architecture](framework_architecture.md) | [Terminology](terminology.md)
 
 The maintained execution paths now use direct calls instead of BMI mechanics. General
 model integrations use the whole-inventory evaluator contract, and the bundled
@@ -55,7 +55,7 @@ directories explicitly.
 
 The `implementation/` and `interfaces/` source packages are removed, without
 compatibility forwarding modules. Update custom scripts using the exact
-[import/symbol mapping table](terminology.md#python-import-changes-and-compatibility).
+[import and symbol mapping table](#internal-python-imports).
 The old `execution.monte_carlo_driver.Model` is now
 `execution.annual.runner.AnnualEnsembleRunner`. Pending scientific requests use
 `science.bmp_response.records.BMPResponseInputs`; completed replay values use
@@ -63,6 +63,32 @@ The old `execution.monte_carlo_driver.Model` is now
 scientific completion requires no economic cost, while the native coordinator
 adds the actual sampled cost to its output record. This does not change costs
 stored in physical inventories or treat unknown costs as known zero values.
+
+## Internal Python imports
+
+The paths below are relative to `basin_bmp_sim`.
+
+| Previous internal name | Canonical owner |
+|---|---|
+| `implementation.strategy.ImplementationStrategy` | `bmp_generation.strategy.BMPStrategy` |
+| `implementation.strategy_inputs`, `implementation.parcel_source` | `config.strategy`, `config.parcel_source` |
+| `implementation.bmp_designs`, `placement_selection`, `eligibility`, `costs` | Corresponding `bmp_generation.designs`, `selection`, `eligibility`, `costs` modules |
+| `implementation.sampling` | `common.sampling` |
+| `bmp.sampling.efficiency` and scientific draws formerly in `implementation.coupled_generator` | `science.bmp_response.sampling` |
+| `implementation.coupled_generator.CoupledImplementationGenerator` | `execution.annual.generation.AnnualPlacementGenerator` |
+| `implementation.coupled_context.CoupledImplementationContext` | `execution.annual.context.AnnualPlacementContext` |
+| `implementation.coupled_replay.CoupledReplayRecord` | `outputs.annual_replay.AnnualReplayRecord` |
+| `implementation.coupled_replay.CoupledPlacementRecord` | `outputs.annual_replay.PlacementReplayRecord` for completed records; `science.bmp_response.records.BMPResponseInputs` for scientific requests |
+| `science.model_context.ScenarioModelContext` | `science.annual.context.AnnualScientificContext` |
+| `science.prepared_inputs.PreparedModelInputs` | `science.annual.inputs.PreparedAnnualInputs` |
+| `science.formulations.annual_realization` | `science.annual.realization` |
+| `interfaces.inventory_evaluation` | `contracts.evaluation` for declarations/validation; `execution.evaluation` for invocation/lifecycle |
+| `interfaces.annual_inventory_evaluator:create_evaluator` | `science.annual.evaluator:create_evaluator` |
+| `interfaces.uncertainty` | `config.experiments`, `execution.experiments` and `common.random_streams`, according to responsibility |
+| `execution.input_provenance` | `common.provenance`, `config.evaluation` and `config.annual.assets`, according to responsibility |
+| `execution.monte_carlo_driver.Model` | `execution.annual.runner.AnnualEnsembleRunner` |
+| Top-level `reporting` modules | `analysis.reporting` renderers, `analysis.annual.bmp_summaries` numerical summaries and `outputs.annual_trajectories` persistence |
+| Top-level `certification` modules | `verification` modules and verification-named functions |
 
 ## Decision-analysis Python imports
 
@@ -350,7 +376,7 @@ report generation without altering completed run files. Genuine Windows and
 Linux evidence is collected separately. They establish software behavior for
 the declared workload, not empirical scientific validity or support for every
 possible model. See [developer verification](release_verification.md) and
-[the detailed evidence contract](bundled_models/release_verification.md).
+[the detailed evidence contract](release_evidence.md).
 
 Tests whose only purpose was the removed BMI packet, grid, clock, adapter or
 selected-backend protocol are retired. Their absence is not treated as proof

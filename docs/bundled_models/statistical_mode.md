@@ -1,6 +1,6 @@
 # Statistical load-generation mode
 
-[← Back to main README](../../readme.md)
+[Bundled model reference](index.md) | [Documentation index](../index.md)
 
 Statistical mode uses parcel load-rate distributions directly rather than deriving loads from PLET/RUSLE hydrology.
 
@@ -68,7 +68,7 @@ Fractions must match active efficiency pathways and sum to `1.0`.
 
 ## Parcel selection
 
-Optional parcel-selection weights are stored in `input_selection_weight`, not on the spatial `parcels` layer. The table is keyed by `pid` and uses deterministic `value` entries. If the table is absent, parcel selection is uniform.
+Optional parcel-selection weights are stored in `input_selection_weight`, not on the spatial `parcels` layer. The table is keyed by `pid` and uses deterministic `value` entries. In native annual execution, the default weights are uniform. In a fixed-inventory study, the physical strategy controls selection and the evaluator uses the placements it receives.
 
 ## Optional AFO manure nutrients and feedlot runoff
 
@@ -89,7 +89,7 @@ See [Mass-based AFO loading](afo_mass_based.md)
 for inputs, hierarchy and equations. The `concentration_increment`
 AFO method is PLET-only.
 
-The checked-in primary statistical examplenstration uses its own minimal
+The deterministic statistical example uses
 `examples/east_fork/statistical/deterministic/animal_operations.gpkg`. For default
 Option A it supplies annual precipitation only (feedlot runoff is calculated),
 but no annual receiving-field runoff. The separate PLET example has no statistical AFO tables.

@@ -1,6 +1,6 @@
 # Bundled annual models: configuration reference
 
-[← Back to main README](../../readme.md)
+[Bundled model reference](index.md) | [Documentation index](../index.md)
 
 ## Configuration structure
 

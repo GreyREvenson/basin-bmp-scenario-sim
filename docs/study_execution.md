@@ -62,7 +62,7 @@ Run `basin-bmp-report OUTPUT_DIR` after the runner publishes `study_manifest.jso
 
 | Path inside the completed study | What to look for |
 |---|---|
-| `study.yaml`, `study_plan.json`, `analysis.yaml` | The study as submitted, its resolved execution plan, and the strategy comparison generated from that plan. Keep these with the run. |
+| `study.yaml`, `study_plan.json`, `analysis.yaml` | The study as submitted, its resolved execution plan, and the analysis configuration generated for reporting. Keep these with the run. |
 | `runs/<strategy>/` | For streaming, inspect `run_manifest.json` for completed counts and retention, `summary.json` for numerical results, and `stream.sqlite` for checkpoint state and retained records. For decoupled runs, the two child directories each have their own manifest. |
 | `report/decision_report.json` | Read each strategy's implementation and scientific summaries, target and budget attainment, and any configured objective comparison. |
 | `report/figures/plot_index.json` | Look up SVG filenames, metrics, locations and recorded reasons for skipped plots. |

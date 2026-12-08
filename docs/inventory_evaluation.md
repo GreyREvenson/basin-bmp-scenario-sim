@@ -153,12 +153,14 @@ The API validates the physical inventory schema, placement IDs, treatment
 fractions, cost consistency, and JSON data before evaluation. It does not infer
 missing geometry, validate a model's spatial domain, or enforce a scientific
 model's engineering/eligibility assumptions. The evaluator must verify these.
-The bundled native annual workflow now executes direct Python calls. New
-integrations use the callable contract above. The old
-`interfaces.annual_inventory_evaluator` forwarding factory is removed; use
-`science.annual.evaluator:create_evaluator` for the bundled formulations.
-See [model integration](model_integration.md#migration-scope) for migration
-and verification scope.
+For the bundled formulations, set `factory: basin_bmp_sim.science.annual.evaluator:create_evaluator`.
+See [model integration](model_integration.md) for custom factories and [source migration](source_migration.md) for earlier names.
+
+## Evaluate a planner-defined inventory
+
+For a plan selected with producers or returned by an external optimizer, translate the selected placements into one version-1 `bmp_inventory` dictionary. Map each placement to its host parcel and, where applicable, its feature ID. Record the practice code, physical design, treated parcels and fractions, placement order, and cost where known. The [physical inventory validator](../src/basin_bmp_sim/domain/inventory.py) defines the required fields and consistency checks. The [bundled water-quality evaluator](bundled_models/independent_inventory.md) also checks compatibility with its watershed inputs.
+
+Pass this dictionary to the Python example above. Prepare an evaluator for each formulation and parameter set, then run its response replicates with distinct, reproducible evaluation seeds while keeping the dictionary fixed. Use this Python route for a plan translated from GIS or optimization results. The file-based evaluation command expects a completed inventory ensemble directory with its manifest and file hashes. See [reusing inventories](advanced_commands.md#reuse-identical-inventories).
 
 ## Uncertainty and reproducibility
 

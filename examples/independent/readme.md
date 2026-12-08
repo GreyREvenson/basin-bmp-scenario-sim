@@ -31,7 +31,7 @@ Classifying the mean increment as epistemic and conditional repetitions as aleat
 
 ## 4. Analyze implementation and outcomes
 
-The study generates `analysis.yaml` automatically and reads the crossed experiment summaries or retained inventories, reports occurrence frequencies, joint budget/recharge attainment and cost per positive recharge increment. It does not rerun any scientific calculations. A separate advanced example [analysis.yaml](analysis.yaml) targets the lower-level decoupled tutorial outputs. The budget and target are illustrative; this is not a recommendation or economic valuation of recharge. For multiple strategies, use the [strategy analysis guide](../../docs/ensemble_analysis.md).
+The run command writes `analysis.yaml`. The report command reads the completed results and summarizes occurrence frequencies, joint budget/recharge attainment and cost per positive recharge increment. Reporting reuses the saved evaluations. A separate advanced example [analysis.yaml](analysis.yaml) targets the lower-level decoupled tutorial outputs. The budget and target are illustrative; this is not a recommendation or economic valuation of recharge. For multiple strategies, use the [strategy analysis guide](../../docs/ensemble_analysis.md).
 
 ## 5. Adapt to your own study
 

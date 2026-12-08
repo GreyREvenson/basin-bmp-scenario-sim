@@ -155,30 +155,8 @@ See [framework architecture](framework_architecture.md).
 
 ## Python import changes and compatibility
 
-Custom scripts must use the canonical owners. The retired modules are not
-forwarding stubs. All paths in the table are relative to `basin_bmp_sim`.
+The [source migration guide](source_migration.md#internal-python-imports) maps earlier imports to their current owners.
 
-| Previous internal name | Canonical owner |
-|---|---|
-| `implementation.strategy.ImplementationStrategy` | `bmp_generation.strategy.BMPStrategy` |
-| `implementation.strategy_inputs`, `implementation.parcel_source` | `config.strategy`, `config.parcel_source` |
-| `implementation.bmp_designs`, `placement_selection`, `eligibility`, `costs` | Corresponding `bmp_generation.designs`, `selection`, `eligibility`, `costs` modules |
-| `implementation.sampling` | `common.sampling` |
-| `bmp.sampling.efficiency` and scientific draws formerly in `implementation.coupled_generator` | `science.bmp_response.sampling` |
-| `implementation.coupled_generator.CoupledImplementationGenerator` | `execution.annual.generation.AnnualPlacementGenerator` |
-| `implementation.coupled_context.CoupledImplementationContext` | `execution.annual.context.AnnualPlacementContext` |
-| `implementation.coupled_replay.CoupledReplayRecord` | `outputs.annual_replay.AnnualReplayRecord` |
-| `implementation.coupled_replay.CoupledPlacementRecord` | `outputs.annual_replay.PlacementReplayRecord` for completed records; `science.bmp_response.records.BMPResponseInputs` for scientific requests |
-| `science.model_context.ScenarioModelContext` | `science.annual.context.AnnualScientificContext` |
-| `science.prepared_inputs.PreparedModelInputs` | `science.annual.inputs.PreparedAnnualInputs` |
-| `science.formulations.annual_realization` | `science.annual.realization` |
-| `interfaces.inventory_evaluation` | `contracts.evaluation` for declarations/validation; `execution.evaluation` for invocation/lifecycle |
-| `interfaces.annual_inventory_evaluator:create_evaluator` | `science.annual.evaluator:create_evaluator` |
-| `interfaces.uncertainty` | `config.experiments`, `execution.experiments` and `common.random_streams`, according to responsibility |
-| `execution.input_provenance` | `common.provenance`, `config.evaluation` and `config.annual.assets`, according to responsibility |
-| `execution.monte_carlo_driver.Model` | `execution.annual.runner.AnnualEnsembleRunner` |
-| Top-level `reporting` modules | `analysis.reporting` renderers, `analysis.annual.bmp_summaries` numerical summaries and `outputs.annual_trajectories` persistence |
-| Top-level `certification` modules | `verification` modules and verification-named functions |
 
 Update an old annual evaluator factory in `evaluation.yaml` to
 `basin_bmp_sim.science.annual.evaluator:create_evaluator`. This canonical path
@@ -209,4 +187,4 @@ Compatible completed outputs can be reported through manifest verification
 while retaining their original provenance. Regenerate software verification
 evidence for the current source and execution route. See [run
 integrity](run_integrity.md), [study reporting](study_execution.md#reporting) and
-[release verification](bundled_models/release_verification.md).
+[release verification](release_evidence.md).

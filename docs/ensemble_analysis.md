@@ -1,8 +1,25 @@
-# Ensemble analysis and environmental decision support
+# Ensemble analysis and interpretation
 
 [Documentation index](index.md) | [Uncertainty experiments](uncertainty_experiments.md)
 
-The independent evaluator produces `summary.json` and individual response records. The original water-quality use case compares expected and uncertain pollutant loads and load changes across BMP implementation strategies, including the fraction of simulations achieving a load target. Metrics can represent any declared scalar environmental outcome, so the same interpretation extends to other management objectives. The framework validates the numeric contract, not whether a metric is scientifically defensible or whether higher values are desirable.
+Use the results of a completed experiment to summarize scalar responses, paired changes and target attainment within each formulation. Decoupled evaluations retain individual response records. Streaming runs publish summaries and retain individual records according to the configured retention policy.
+
+## Reading the ensemble analysis figure
+
+The [experimental design](concepts.md#design-an-experiment-before-sampling) produces 96 evaluations of six physical inventories in a hypothetical watershed. The following worked example uses invented costs and nitrogen responses to illustrate four distinct summaries.
+
+![Four panels show the six inventory costs, nitrogen reductions in four strategy–formulation groups, response replicates for one fixed inventory and parameter set at a time, and target attainment as a function of whole-inventory budget.](figures/ensemble-analysis.svg)
+
+*Figure 2. Ensemble analysis of BMP strategies in a hypothetical watershed.*
+
+- **A. Inventory cost.** A placement carries its cost into every subsequent evaluation. The figure shows one total cost for each of the six physical inventories. Mixed-practice inventory I2 costs $60,000 regardless of which model evaluates it.
+- **B. Outlet response.** Each mark represents one evaluation. Annual nitrogen reduction is `100 × (baseline − scenario) / baseline` for a positive paired baseline under the same modeled forcing. Within each strategy and formulation there are 24 responses, eight per physical inventory. The reference line marks a reduction of at least 10%.
+- **C. Conditional variability.** For mixed-practice inventory I2, four of four replicates under statistical parameter set A1 reach the threshold. Under A2, two of four do. The spread within a row comes from response draws at fixed inputs. With four replicates per set, the difference in observed fractions is itself subject to sampling variability.
+- **D. Joint target and budget attainment.** At each budget, the numerator counts evaluations that meet the nitrogen target and whose entire inventory is affordable. The denominator includes all 24 evaluations in the strategy–formulation group. At $60,000 the statistical model gives 11/24 for mixed practices and 7/24 for cover crops. PLET/RUSLE gives 7/24 for mixed practices and 10/24 for cover crops. The ordering changes when the same physical inventories are evaluated under different assumptions.
+
+The example weights inventories and parameter sets equally within each formulation. Report the formulation-specific results separately unless the study supplies model weights. To examine how inventory, parameter choice, their interaction and within-combination variability contribute to the observed spread, use the [finite-grid variance partition](uncertainty_experiments.md#interpret-the-outputs).
+
+An [explicitly specified inventory](concepts.md#voluntary-implementation-and-fixed-plans) can supply a benchmark. Its replicates describe target attainment conditional on implementing those placements. Keep it separate when counting draws from a voluntary-adoption strategy. For the distinct calculation that credits the first placements affordable in implementation order, see [attributed trajectories](graphical_reporting.md#attributed-cumulative-implementation-response-trajectories).
 
 ## Interpret outcomes
 
