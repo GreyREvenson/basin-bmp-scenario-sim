@@ -13,6 +13,7 @@ from basin_bmp_sim.common.provenance import external_factory_source
 from basin_bmp_sim.config.evaluation import evaluation_input_paths, parse_evaluation
 from basin_bmp_sim.config.strategy import resolve_strategy
 from basin_bmp_sim.config.study import prepare_study
+from basin_bmp_sim.outputs.inventory_sources import load_inventory_source
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,13 @@ def prepare_verification_study(study_path, *, require_streaming=False):
     strategies = []
     config_sources = [source, evaluation]
     for row in plan['strategies']:
+        if 'inventory_source' in row:
+            saved = load_inventory_source(row['inventory_source'])
+            ids = saved.select_ids(experiment.inventory_ids if experiment is not None else None)
+            if len(ids) < 2:
+                raise ValueError('Verification requires at least two valid selected inventories per strategy')
+            strategies.append((row['name'], saved, ids))
+            continue
         if 'inline_strategy' in row:
             physical = yaml.safe_load(row['inline_strategy'])
             base = source.parent  # Expanded inline paths are absolute.

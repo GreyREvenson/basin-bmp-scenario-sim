@@ -1,4 +1,4 @@
-"""Generate, evaluate and summarize independent BMP inventories in bounded batches."""
+"""Evaluate generated or saved BMP inventories in resumable bounded batches."""
 from __future__ import annotations
 
 import argparse
@@ -29,6 +29,7 @@ from basin_bmp_sim.config.evaluation import evaluation_input_paths, parse_evalua
 from basin_bmp_sim.config.strategy import absolute_strategy_paths, resolve_strategy, strategy_sources
 from basin_bmp_sim.execution.experiments import draw_parameter_set
 from basin_bmp_sim.execution.stream_workers import evaluation_workers
+from basin_bmp_sim.outputs.inventory_sources import load_inventory_source
 from basin_bmp_sim.outputs.stream_store import open_stream_store
 
 
@@ -52,8 +53,8 @@ def _read_yaml(path):
 def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='compact',
                     workers=1, batch_size=16, resume=False, budget_usd=None,
                     detail_ids=(), spatial=True, quantile_sample_size=0, retain_metrics=None,
-                    cost_effectiveness=None):
-    """Run a fixed-inventory experiment without materializing an inventory ensemble.
+                    cost_effectiveness=None, source_kind='strategy'):
+    """Evaluate generated or previously saved inventories with the same batch engine.
 
     A SQLite transaction commits one verified batch's accumulator and optional
     records together. On resume the uncommitted batch is recomputed. All models
@@ -62,7 +63,9 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
     Parameters
     ----------
     strategy_path : str or pathlib.Path
-        Path to the physical inventory strategy YAML.
+        Strategy YAML when ``source_kind='strategy'``; completed standalone or
+        streaming inventory directory when ``source_kind='inventory'``. The
+        parameter name is retained for existing Python callers.
     evaluation_path : str or pathlib.Path
         Path to the scientific evaluation YAML.
     output_dir : str or pathlib.Path
@@ -95,6 +98,10 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
     cost_effectiveness : dict or None, optional
         Paired-change objective specifying metric, location and beneficial
         direction for descriptive cost-per-benefit summaries.
+    source_kind : {'strategy', 'inventory'}, optional
+        Generate inventories from a strategy or read retained physical inventories
+        from a verified completed run. Saved IDs, seeds, costs and designs remain
+        unchanged, including nonconsecutive retained subsets.
 
     Returns
     -------
@@ -109,9 +116,17 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
         raise ValueError('retention must be summary, compact or detailed')
     if type(spatial) is not bool:
         raise ValueError('spatial must be boolean')
+    if source_kind not in ('strategy', 'inventory'):
+        raise ValueError('source_kind must be strategy or inventory')
     budget = finite(budget_usd, 'budget_usd', nonnegative=True) if budget_usd is not None else None
     source, evaluation = (Path(p).resolve(strict=True) for p in (strategy_path, evaluation_path))
-    raw_strategy, strategy_hash = _read_yaml(source)
+    saved_source = load_inventory_source(source) if source_kind == 'inventory' else None
+    if saved_source is None:
+        raw_strategy, strategy_hash = _read_yaml(source)
+        landscape_sources = strategy_sources(raw_strategy, source.parent)
+    else:
+        strategy_hash = sha256(saved_source.strategy_bytes).hexdigest()
+        landscape_sources = ()
     config, evaluation_hash = _read_yaml(evaluation)
     plan = parse_evaluation(config)
     seed, metrics = plan.base_seed, plan.metrics
@@ -121,9 +136,8 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
     retained = sorted(metric_names if retain_metrics is None else {text(m, 'retained metric') for m in retain_metrics})
     if not set(retained) <= metric_names or (retention != 'compact' and retain_metrics is not None):
         raise ValueError('retain_metrics must select declared metrics in compact mode')
-    factory, parameters, experiment = plan.factory, plan.parameters, plan.experiment
+    factory, experiment = plan.factory, plan.experiment
     assets = evaluation_input_paths(config, evaluation.parent)
-    landscape_sources = strategy_sources(raw_strategy, source.parent)
     out = Path(output_dir).resolve()
     validate_output_paths([out], [source, evaluation, Path(__file__).resolve().parents[1],
                                  external_factory_source(factory), *assets.values(), *landscape_sources,
@@ -138,49 +152,75 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
             Exact source identity after verifying that resolved input references
             have not changed.
         """
-        if (evaluation_input_paths(config, evaluation.parent) != assets
-                or strategy_sources(raw_strategy, source.parent) != landscape_sources):
+        if evaluation_input_paths(config, evaluation.parent) != assets:
             raise ValueError('Input references changed during execution')
-        return {'strategy': _file_content_sha256(source), 'evaluation': _file_content_sha256(evaluation),
-                'landscape_sources': {str(p): source_file_sha256(p) for p in landscape_sources},
-                'assets': snapshot_assets(assets), 'software': scientific_software_manifest(factory)}
+        if saved_source is None:
+            if strategy_sources(raw_strategy, source.parent) != landscape_sources:
+                raise ValueError('Input references changed during execution')
+            physical = _file_content_sha256(source)
+        else:
+            if not saved_source.check_unchanged():
+                raise ValueError('Saved inventory source changed during execution')
+            physical = strategy_hash
+        current = {'strategy': physical, 'evaluation': _file_content_sha256(evaluation),
+                   'landscape_sources': {str(p): source_file_sha256(p) for p in landscape_sources},
+                   'assets': snapshot_assets(assets), 'software': scientific_software_manifest(factory)}
+        if saved_source is not None:
+            current['inventory_source'] = saved_source.identity
+        return current
 
     provenance = snapshot()
     if provenance['strategy'] != strategy_hash or provenance['evaluation'] != evaluation_hash:
         raise ValueError('Configuration changed during preparation')
     validate_output_paths([out], [Path(f['path']) for rows in provenance['assets'].values() for f in rows])
-    absolute = absolute_strategy_paths(raw_strategy, source.parent)
-    if strategy_sources(absolute, source.parent) != landscape_sources:
-        raise ValueError("Strategy input paths changed during preparation")
-    resolved = resolve_strategy(absolute, source.parent)
-    strategy = BMPStrategy(resolved)
-    ids = experiment.inventory_ids if experiment and experiment.inventory_ids is not None else range(1, strategy.n_realizations+1)
-    if max(ids) > strategy.n_realizations:
-        raise ValueError('Requested inventory_id does not exist in strategy')
-    detailed = sorted(set(integer(i, 'detail_id', 1, strategy.n_realizations) for i in detail_ids))
+    requested_ids = experiment.inventory_ids if experiment else None
+    if saved_source is None:
+        absolute = absolute_strategy_paths(raw_strategy, source.parent)
+        if strategy_sources(absolute, source.parent) != landscape_sources:
+            raise ValueError("Strategy input paths changed during preparation")
+        resolved = resolve_strategy(absolute, source.parent)
+        strategy = BMPStrategy(resolved)
+        ids = requested_ids if requested_ids is not None else range(1, strategy.n_realizations + 1)
+        if max(ids) > strategy.n_realizations:
+            raise ValueError('Requested inventory_id does not exist in strategy')
+        landscape_sha256 = strategy.landscape_sha256
+        seed_policy = SEED_POLICY
+        worker_source = resolved
+        strategy_bytes = source.read_bytes()
+    else:
+        resolved = saved_source.resolved_strategy
+        ids = saved_source.select_ids(requested_ids)
+        landscape_sha256 = saved_source.landscape_sha256
+        seed_policy = saved_source.seed_policy
+        worker_source = saved_source
+        strategy_bytes = saved_source.strategy_bytes
+    detailed = sorted(set(integer(i, 'detail_id', 1) for i in detail_ids))
     if any(i not in ids for i in detailed):
         raise ValueError('Detailed inventory ID is not selected for evaluation')
     if snapshot() != provenance:
         raise ValueError('Inputs changed during strategy preparation')
-    copies = {'strategy.yaml': source.read_bytes(), 'evaluation.yaml': evaluation.read_bytes(),
+    copies = {'strategy.yaml': strategy_bytes, 'evaluation.yaml': evaluation.read_bytes(),
               'resolved_strategy.yaml': yaml.safe_dump(resolved, sort_keys=False, allow_unicode=True).encode('utf-8')}
     copy_hashes = {name: sha256(raw).hexdigest() for name,raw in copies.items()}
     if copy_hashes['strategy.yaml'] != strategy_hash or copy_hashes['evaluation.yaml'] != evaluation_hash:
         raise ValueError('Configuration changed during preparation')
     identity = {'schema_version': 1, 'kind': 'bmp_streaming_ensemble', 'provenance': provenance,
                 'strategy_path': str(source), 'evaluation_path': str(evaluation),
-                'configuration_sha256': copy_hashes, 'landscape_sha256': strategy.landscape_sha256,
+                'configuration_sha256': copy_hashes, 'landscape_sha256': landscape_sha256,
                 'retention': retention, 'detail_ids': detailed, 'spatial': spatial, 'budget_usd': budget,
                 'cost_effectiveness': effectiveness,
                 'quantile_sample_size': quantile_sample_size, 'retained_metrics': retained if retention == 'compact' else None,
                 'metrics': [asdict(m) for m in metrics], 'targets': targets,
-                'inventory_seed_policy': SEED_POLICY,
+                'inventory_seed_policy': seed_policy,
                 'evaluation_seed_policy': EXPERIMENT_SEED_POLICY if experiment else EVALUATION_SEED_POLICY,
                 'requested_inventories': len(ids),
                 'requested_evaluations': len(ids)*(experiment.parameter_sets*experiment.replicates if experiment else 1),
                 'experiment': asdict(experiment) if experiment else None,
                 'sampled_parameters': {str(o): draw_parameter_set(experiment, seed, o)
                                        for o in range(1, experiment.parameter_sets+1)} if experiment else {}}
+    if saved_source is not None:
+        identity['inventory_source'] = {'path': str(source), **saved_source.identity}
+        identity['inventory_ids'] = list(ids)
 
     def inputs_unchanged():
         """Compare live input provenance with the captured run identity.
@@ -220,7 +260,7 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
 
         if store.next_index < len(ids):
             practice_codes = [practice['cps'] for practice in resolved['practices']]
-            with evaluation_workers((resolved, config, assets), workers) as evaluate_batch:
+            with evaluation_workers((worker_source, plan, assets), workers) as evaluate_batch:
                 while store.next_index < len(ids):
                     index = store.next_index
                     batch_ids = ids[index:index + batch_size]
@@ -258,9 +298,11 @@ def main(argv=None):
         through argparse.
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('strategy')
+    parser.add_argument('source', help='Strategy YAML or completed saved inventory directory')
     parser.add_argument('evaluation')
     parser.add_argument('output_dir')
+    parser.add_argument('--source-kind', choices=['strategy', 'inventory'], default='strategy',
+                        help='Generate from a strategy (default) or read saved inventories')
     parser.add_argument('--retention', choices=['summary','compact','detailed'], default='compact')
     parser.add_argument('--workers', type=int, default=1)
     parser.add_argument('--batch-size', type=int, default=16)
@@ -276,11 +318,11 @@ def main(argv=None):
     effectiveness = (dict(zip(('metric','location','direction'), args.cost_effectiveness), quantity='change')
                      if args.cost_effectiveness else None)
     try:
-        result = stream_ensemble(args.strategy, args.evaluation, args.output_dir, retention=args.retention,
+        result = stream_ensemble(args.source, args.evaluation, args.output_dir, retention=args.retention,
                                  workers=args.workers, batch_size=args.batch_size, resume=args.resume,
                                  budget_usd=args.budget_usd, detail_ids=args.detail_id, spatial=not args.no_spatial,
                                  quantile_sample_size=args.quantile_sample_size, retain_metrics=args.retain_metric,
-                                 cost_effectiveness=effectiveness)
+                                 cost_effectiveness=effectiveness, source_kind=args.source_kind)
     except (OSError, ValueError, ImportError, SQLiteError, yaml.YAMLError) as exc:
         parser.exit(2, f'Error: {exc}\n')
     print(result)

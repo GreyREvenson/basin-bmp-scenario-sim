@@ -22,6 +22,34 @@ def _dump_json(stream, payload):
     stream.write("\n")
 
 
+def artifact_json_bytes(payload: Any) -> bytes:
+    """Encode the exact indented JSON bytes used by file-based artifacts.
+
+    Parameters
+    ----------
+    payload : JSON-compatible object
+        Record to serialize in insertion order, with non-ASCII characters
+        escaped and nonfinite numeric values rejected.
+
+    Returns
+    -------
+    bytes
+        UTF-8 JSON with two-space indentation, one final newline, and the
+        host's native line endings. This matches the original text-mode
+        artifact writer; it is distinct from compact canonical stream JSON.
+
+    Raises
+    ------
+    ValueError
+        A numeric value is nonfinite or the object contains a circular reference.
+    TypeError
+        A value cannot be represented by the standard JSON encoder.
+    """
+    return (json.dumps(payload, indent=2, allow_nan=False) + "\n").replace(
+        "\n", os.linesep,
+    ).encode("utf-8")
+
+
 def write_json(path, payload):
     """Exclusively create an indented JSON artifact.
 
@@ -39,8 +67,8 @@ def write_json(path, payload):
     ValueError
         A numeric value is nonfinite. The reserved file may remain incomplete.
     """
-    with path.open("x", encoding="utf-8") as stream:
-        _dump_json(stream, payload)
+    with path.open("xb") as stream:
+        stream.write(artifact_json_bytes(payload))
 
 
 def replace_reserved_json(path: Path, payload: Any) -> None:

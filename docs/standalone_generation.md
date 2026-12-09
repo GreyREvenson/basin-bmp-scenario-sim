@@ -38,6 +38,8 @@ parcels:
 
 Run `basin-bmp-generate strategy.yaml outputs/inventories` in a new or empty output directory. Add `--gis-tables` for placement and treatment CSVs, or use a [study](study_execution.md) to combine generation and evaluation.
 
+Reuse that completed directory with `basin-bmp-stream outputs/inventories evaluation.yaml outputs/evaluation --source-kind inventory`, or a study entry containing `inventory_source: outputs/inventories`. Saved inventories receive the same parallel execution, checkpointing and retention choices as generated ones. Placements, designs, costs, seeds and IDs remain unchanged. See the [reuse examples](study_execution.md#reuse-identical-inventories). The serial `basin-bmp-evaluate` command remains available for separate evaluation files.
+
 Required keys are `schema_version: 1`, `base_seed` (integer 0 through 2^64−1), positive integer `n_realizations`, nonnegative integer `max_placements`, `practices`, and exactly one of `parcels` or `parcel_source`. Optional keys are `cost_table`, nonnegative `budget_usd`, positive `buffer_depth_ft` (default 35), boolean `deterministic_design` and `complete_landscape` (both default false), and `features`. Unknown keys, duplicate YAML keys and nonfinite quantities are rejected. Areas use hectares, lengths metres and costs USD.
 
 Practices require a unique positive integer `cps` and nonnegative relative `weight`, with optional `cost_components` and `design_family`. Parcels require unique string or integer `pid`, positive `area_ha` and `perim_m`, nonnegative `weight`, and distinct configured `eligible_cps`. IDs normalize to strings while preserving leading zeros. Empty eligibility is allowed. Zero-weight sites and practices are never selected.
@@ -148,6 +150,8 @@ The CLI writes exact `strategy.yaml`, `inventory_<id>.json`, and `run_manifest.j
 Each realization receives a uint64 seed from NumPy SeedSequence, with separate physical selection/design and cost streams. Changing costs preserves physical draws when no budget applies. A budget can change accepted placements. This RNG policy is independent of native coupled ordering.
 
 Source databases are checked before/after preparation and before completion. Active WAL/rollback journals are rejected. Domain sources and SQLite companion paths are protected from output collisions. Resolved strategies reproduce inventories with the same environment and seeds without the original GIS database, although evaluation may need GIS as a separately declared scientific asset. Keep sources/software immutable. Hash checks cannot detect a change made and reversed between checks. See [run integrity](study_execution.md#run-integrity-and-provenance).
+
+Saved-source evaluation reads the recorded inventories directly, using their verified manifest and resolved physical snapshot; it does not regenerate inventories from their seeds. Original generation GIS and cost tables need not remain accessible unless the evaluator declares them as scientific assets. A completed streaming directory is also reusable when it retained full inventories, either through detailed retention or selected `detail_ids`. Only those retained IDs are available, including gaps, and requested missing IDs are rejected.
 
 ## Python API
 

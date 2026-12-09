@@ -92,7 +92,7 @@ Panel D evaluates **complete inventories**. The software also supports budget cu
 
 ## Configure a crossed and nested experiment
 
-Generate inventories once, then reuse them across scientific assumptions. Add this block to the evaluation YAML from the [independent tutorial](../examples/independent/readme.md), removing `increment_mm` from fixed `parameters`. It is an illustrative recharge calculation.
+Generate inventories once, then reuse them across scientific assumptions. Saved `inventory_source` entries in a study, or `basin-bmp-stream --source-kind inventory`, retain parallel evaluation and checkpoints while holding recorded placements, designs and costs fixed. Source choice is independent of the new run's retention choice; see the [reuse example](study_execution.md#reuse-identical-inventories). Add this block to the evaluation YAML from the [independent tutorial](../examples/independent/readme.md), removing `increment_mm` from fixed `parameters`. It is an illustrative recharge calculation.
 
 ```yaml
 experiment:
@@ -121,7 +121,7 @@ targets:
 
 Three inventories × 20 parameter sets × ten replicates gives 600 evaluations. Each outer draw is shared across all selected inventories. Decoupled execution initializes the factory once per parameter set with its fixed and sampled parameters; streaming initializes it per parameter set in each worker session. The evaluator must reset mutable state between evaluations. The run records all sampled outer values.
 
-`parameter_sets` and `replicates` must be positive integers. Omit `inventory_ids` to evaluate all inventories, or supply unique positive IDs forming a nonempty subset. The complete source ensemble is still integrity-checked. Multiple parameter sets require at least one `parameter_draws` entry. Each draw must be explicitly `epistemic` and absent from fixed `parameters`.
+`parameter_sets` and `replicates` must be positive integers. Omit `inventory_ids` to evaluate all available inventories, or supply unique positive IDs forming a nonempty subset. A saved streaming source may retain only selected inventory IDs; those IDs keep their original values even when there are gaps, and a requested missing ID is an error. The complete source ensemble is still integrity-checked. Multiple parameter sets require at least one `parameter_draws` entry. Each draw must be explicitly `epistemic` and absent from fixed `parameters`.
 
 | Numeric outer distribution | Fields and constraints |
 |---|---|

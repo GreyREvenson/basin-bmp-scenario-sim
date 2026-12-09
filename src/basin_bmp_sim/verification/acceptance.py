@@ -13,6 +13,7 @@ import platform
 from basin_bmp_sim.common.random_streams import experiment_evaluation_seed
 from basin_bmp_sim.execution.evaluation import evaluate_inventory, load_evaluator_factory, open_evaluator
 from basin_bmp_sim.execution.experiments import draw_parameter_set
+from basin_bmp_sim.outputs.inventory_sources import SavedInventorySource
 from basin_bmp_sim.verification.evidence_io import write_report
 from basin_bmp_sim.verification.release_evidence import content_digest, runtime_identity, source_identity
 from basin_bmp_sim.verification.report_contract import ACCEPTANCE_REPORT_SCHEMA_VERSION, ACCEPTANCE_SCOPE
@@ -127,7 +128,9 @@ def accept_study(study_path) -> dict:
     cases = []
     for name, strategy, selected in prepared.strategies:
         first, second = selected[:2]
-        inventories = {i: strategy.generate(i, strategy.worker_seed(i)) for i in (first, second)}
+        inventories = ({i: strategy.read_inventory(i)[0] for i in (first, second)}
+                       if isinstance(strategy, SavedInventorySource) else
+                       {i: strategy.generate(i, strategy.worker_seed(i)) for i in (first, second)})
         original = deepcopy(inventories)
         for parameter_set in range(1, (experiment.parameter_sets if experiment else 1) + 1):
             parameters = dict(config.get('parameters', {}))

@@ -161,8 +161,10 @@ def source_identity(study_path) -> dict:
     """Bind evidence to source, declared assets, and all study configurations.
 
     Inline parameters and factory names are covered by configuration identity.
-    An evaluator with no file assets is valid. Asset labels and paths relative
-    to each declared asset root preserve identity across machines.
+    An evaluator with no file assets is valid. Saved inventory identities and
+    selections are included without reopening their original generation inputs.
+    Asset labels and paths relative to each declared asset root preserve
+    identity across machines.
 
     Parameters
     ----------
@@ -181,7 +183,11 @@ def source_identity(study_path) -> dict:
     configurations = {'study': _text_digest(prepared.source),
                       'evaluation': _text_digest(Path(plan['evaluation']))}
     for row in plan['strategies']:
-        if 'inline_strategy' not in row:
+        if 'inventory_source' in row:
+            configurations['inventory_source:' + row['name']] = content_digest({
+                'identity': row['inventory_source_identity'], 'inventory_ids': row['inventory_ids'],
+            })
+        elif 'inline_strategy' not in row:
             configurations['strategy:' + row['name']] = _text_digest(Path(row['strategy']))
     assets = []
     landscape_indexes = {}

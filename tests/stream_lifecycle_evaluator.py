@@ -192,6 +192,6 @@ def exit_during_session_startup(index, args):
         Result of the fixture call to ``_run_worker_session``.
     """
     if index == 1:
-        _exit_abruptly(args[1]['parameters']['marker_dir'])
+        _exit_abruptly(args[1].parameters['marker_dir'])
     from basin_bmp_sim.execution.stream_workers import _run_worker_session
     return _run_worker_session(index, args)

@@ -17,11 +17,10 @@ from basin_bmp_sim.common.provenance import (
     _file_content_sha256, external_factory_source, scientific_software_manifest, snapshot_assets,
     sqlite_companions,
 )
-from basin_bmp_sim.common.random_streams import experiment_evaluation_seed
 from basin_bmp_sim.config.evaluation import evaluation_input_paths, parse_evaluation
 from basin_bmp_sim.contracts.evaluation import evaluator_rng_policy
-from basin_bmp_sim.execution.evaluation import evaluate_inventory, load_evaluator_factory, open_evaluator
-from basin_bmp_sim.execution.experiments import draw_parameter_set
+from basin_bmp_sim.execution.evaluation import load_evaluator_factory, open_evaluator
+from basin_bmp_sim.execution.experiments import draw_parameter_set, iter_evaluation_replicates
 from basin_bmp_sim.outputs.evaluations import EvaluationWriter
 from basin_bmp_sim.outputs.inventories import inventory_source, read_inventory
 
@@ -96,16 +95,11 @@ def evaluate_ensemble(config_path: str | Path, inventory_dir: str | Path, output
                 raise ValueError("Evaluator RNG policy changed across parameter sets")
             for i in ids:
                 inventory, inventory_hash = read_inventory(root, i, hashes)
-                for r in range(1, replicates + 1):
-                    result = evaluate_inventory(
-                        inventory, evaluator, metrics, seed,
-                        seed_override=experiment_evaluation_seed(seed, o, i, r) if experiment else None,
-                        attributed_impacts=trajectory_config is not None,
-                    )
-                    if experiment:
-                        result.update(parameter_set_id=o, replicate_id=r)
+                for result in iter_evaluation_replicates(
+                    plan, inventory, evaluator, parameter_set_id=o,
+                    inventory_sha256=inventory_hash,
+                ):
                     attributed_trajectories.update(trajectory_state, trajectory_config, inventory, result, targets)
-                    result["inventory_sha256"] = inventory_hash
                     writer.write_result(result)
                     results.append(result)
     if experiment:

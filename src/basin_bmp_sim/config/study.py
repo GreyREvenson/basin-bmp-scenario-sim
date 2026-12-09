@@ -19,6 +19,7 @@ from basin_bmp_sim.common.validation import fields, finite, integer, list_value,
 from basin_bmp_sim.config.analysis import PLOT_KINDS
 from basin_bmp_sim.config.evaluation import evaluation_input_paths, parse_evaluation
 from basin_bmp_sim.config.strategy import absolute_strategy_paths, strategy_sources
+from basin_bmp_sim.outputs.inventory_sources import load_inventory_source
 
 
 def _boolean(value, label):
@@ -165,8 +166,8 @@ def prepare_study(source, root):
     Parameters
     ----------
     source : pathlib.Path
-        Study YAML path; relative evaluator and strategy paths are resolved
-        from its parent directory.
+        Study YAML path; relative evaluator, strategy and saved-inventory paths
+        are resolved from its parent directory.
     root : pathlib.Path
         Proposed study output directory, checked for overlap with protected
         inputs.
@@ -214,7 +215,19 @@ def prepare_study(source, root):
             raise ValueError('Invalid or duplicate study strategy name')
         names.add(name.casefold())
         rel = f'runs/{name}'
-        if 'strategy' in row:
+        if 'inventory_source' in row:
+            fields(row, {'name', 'inventory_source'}, set(), 'saved-inventory study strategy')
+            if workflow != 'streaming':
+                raise ValueError('inventory_source requires the streaming workflow')
+            inventory_root = (source.parent / text(row['inventory_source'], 'inventory_source')).resolve(strict=True)
+            saved = load_inventory_source(inventory_root)
+            selected = saved.select_ids(evaluation_plan.experiment.inventory_ids
+                                        if evaluation_plan.experiment is not None else None)
+            entry = dict(name=name, inventory_source=str(inventory_root), directory=rel,
+                         inventory_source_identity=saved.identity, inventory_ids=list(selected))
+            inputs[f'inventories:{name}'] = inventory_root
+            protected.append(inventory_root)
+        elif 'strategy' in row:
             fields(row, {'name', 'strategy'}, set(), 'file-backed study strategy')
             strategy = (source.parent / text(row['strategy'], 'strategy')).resolve(strict=True)
             data = strategy.read_bytes()
@@ -230,9 +243,10 @@ def prepare_study(source, root):
             relative = f'strategy_configs/{name}.yaml'
             entry = dict(name=name, strategy=str(confined_child(root, relative)), directory=rel,
                          inline_strategy=data, inline_path=relative)
-        for path in strategy_sources(physical, base):
-            protected.append(path)
-            inputs[f'landscape:{name}:{path}'] = path
+        if 'inventory_source' not in row:
+            for path in strategy_sources(physical, base):
+                protected.append(path)
+                inputs[f'landscape:{name}:{path}'] = path
         entries.append(entry)
         rows.append(dict(name=name, stream_dir=rel) if workflow == 'streaming' else
                     dict(name=name, inventory_dir=f'{rel}/inventories', evaluation_dir=f'{rel}/evaluation'))
@@ -249,7 +263,7 @@ def prepare_study(source, root):
 
 
 def check_study_inputs(plan, inputs, factory):
-    """Recheck live configurations, scientific assets and evaluator source identity.
+    """Recheck configurations, saved inventories, assets and evaluator source.
 
     Parameters
     ----------
@@ -257,8 +271,8 @@ def check_study_inputs(plan, inputs, factory):
         Prepared study plan containing input locations, configuration hashes,
         and asset identities.
     inputs : dict of str to pathlib.Path
-        Expected resolved scientific and landscape asset paths captured during
-        study preparation.
+        Expected scientific/landscape asset paths and saved inventory roots
+        captured during study preparation.
     factory : str
         Evaluator factory import path in ``module:callable`` form.
     """
@@ -266,6 +280,13 @@ def check_study_inputs(plan, inputs, factory):
     ev = decode_yaml(evaluation.read_bytes())
     current_assets = {f'evaluation:{label}': path for label, path in evaluation_input_paths(ev, evaluation.parent).items()}
     for row in plan['strategies']:
+        if 'inventory_source' in row:
+            inventory_root = Path(row['inventory_source'])
+            saved = load_inventory_source(inventory_root)
+            if saved.identity != row['inventory_source_identity']:
+                raise ValueError('Saved inventory source changed; use a new output directory')
+            current_assets[f'inventories:{row["name"]}'] = inventory_root
+            continue
         strategy = Path(row['strategy'])
         physical = decode_yaml(strategy.read_bytes())
         for path in strategy_sources(physical, strategy.parent):

@@ -40,14 +40,14 @@ This run evaluates three physical inventories for each of two strategies. Open `
 
 ## Framework guides
 
-A study connects physical strategies to one scientific evaluation definition. Decoupled execution saves inventories for reuse across formulations; streaming execution supports parallel evaluations, checkpointing and configurable record retention. The following directory describes every framework guide in `docs/`.
+A study connects generated or saved physical inventory ensembles to one scientific evaluation definition. The streaming runner can generate inventories from a strategy or read a completed saved ensemble; both sources support parallel evaluations, checkpointing and the same record-retention choices. Retain inventories once and reuse them across formulations without regenerating placements, designs or costs. The serial decoupled commands remain available for separate inventory/evaluation files and new post hoc analysis criteria. See [source choices and inventory reuse](docs/study_execution.md#reuse-identical-inventories). The following directory describes every framework guide in `docs/`.
 
 | Guide | Scope |
 |---|---|
 | [Uncertainty analysis and experimental design](docs/uncertainty_analysis.md) | Uncertainty dimensions, terminology, both conceptual figures, formulation-specific parameter sets, replicates, controlled experiments, sampling scopes and variance interpretation. |
 | [Inventory generation and GIS inputs](docs/standalone_generation.md) | Eligibility, relative selection weights, designs, costs and stopping rules; parcel and sub-parcel feature inputs, connectivity, physical inventory schema and GIS exports. |
 | [Model integration and inventory evaluation](docs/model_integration.md) | Evaluator interface, scientific inputs and metrics, paired baselines, state/resource ownership, externally specified inventories and optional per-BMP attribution. |
-| [Study execution and run integrity](docs/study_execution.md) | Study/strategy/evaluation configuration, run and report commands, individual workflow stages, streaming retention, checkpoints, resume and provenance. |
+| [Study execution and run integrity](docs/study_execution.md) | Generated and saved inventory sources, study/evaluation configuration, run and report commands, execution and retention choices, checkpoints, resume and provenance. |
 | [Ensemble analysis and graphical reporting](docs/ensemble_analysis.md) | Output summaries, implementation frequencies, target and budget attainment, cost effectiveness, strategy comparisons, plot families and attributed trajectories. |
 | [Development and verification](docs/development.md) | Source organization, extension points, contributor tests, packaging, reproducibility evidence, release checks and migration references. |
 

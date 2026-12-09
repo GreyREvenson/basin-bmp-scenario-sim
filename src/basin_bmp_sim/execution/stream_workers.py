@@ -5,45 +5,44 @@ from concurrent.futures import ProcessPoolExecutor, wait as wait_for_futures
 from contextlib import closing, contextmanager, ExitStack
 from hashlib import sha256
 from io import BytesIO
-import json
 import logging
 import multiprocessing
 from multiprocessing.connection import wait
 from multiprocessing.reduction import ForkingPickler
-import os
 
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
-from basin_bmp_sim.common.random_streams import experiment_evaluation_seed
-from basin_bmp_sim.config.experiments import parse_experiment
-from basin_bmp_sim.contracts.evaluation import parse_metrics
-from basin_bmp_sim.execution.evaluation import evaluate_inventory, load_evaluator_factory, open_evaluator
-from basin_bmp_sim.execution.experiments import draw_parameter_set
+from basin_bmp_sim.common.json_io import artifact_json_bytes
+from basin_bmp_sim.config.evaluation import EvaluationPlan
+from basin_bmp_sim.execution.evaluation import load_evaluator_factory, open_evaluator
+from basin_bmp_sim.execution.experiments import draw_parameter_set, iter_evaluation_replicates
+from basin_bmp_sim.outputs.inventory_sources import SavedInventorySource
 
 
 class InventoryWorker:
-    """Each process owns its prepared strategy and evaluator per parameter set."""
-    def __init__(self, resolved, config, assets):
-        """Prepare one physical strategy and one evaluator lifetime per outer parameter set.
+    """Own an inventory source and one evaluator per parameter set in each process."""
+    def __init__(self, source, plan: EvaluationPlan, assets):
+        """Prepare generated or saved inventories and parameter-set evaluator lifetimes.
 
         Parameters
         ----------
-        resolved : dict
-            Physical strategy with input paths, landscape, eligibility, design and
-            cost values resolved.
-        config : dict
-            Validated evaluation configuration, including factory, parameters,
-            metrics and any experiment.
+        source : dict or SavedInventorySource
+            Resolved physical generation strategy or verified saved-inventory
+            descriptor. Saved inventories are read without generation.
+        plan : EvaluationPlan
+            Validated scientific configuration shared with the parent runner.
         assets : mapping of str to pathlib.Path
             Declared scientific input files or directories resolved to absolute
             paths.
         """
-        self.strategy = BMPStrategy(resolved)
-        self.metrics = parse_metrics(config['metrics'])
-        self.seed = config['evaluation_base_seed']
-        self.attributed_impacts = config.get('trajectory') is not None
-        parameters = config.get('parameters', {})
-        self.experiment = parse_experiment(config['experiment'], parameters) if 'experiment' in config else None
-        factory = load_evaluator_factory(config['factory'])
+        self.source = source if isinstance(source, SavedInventorySource) else None
+        self.strategy = None if self.source is not None else BMPStrategy(source)
+        self.plan = plan
+        self.metrics = plan.metrics
+        self.seed = plan.base_seed
+        self.attributed_impacts = plan.trajectory is not None
+        parameters = plan.parameters
+        self.experiment = plan.experiment
+        factory = load_evaluator_factory(plan.factory)
         self.models = []
         with ExitStack() as preparation:
             for o in range(1, (self.experiment.parameter_sets if self.experiment else 1) + 1):
@@ -86,7 +85,7 @@ class InventoryWorker:
         return self._resources.__exit__(*exc_info)
 
     def evaluate(self, i):
-        """Generate one physical inventory and evaluate its outer-set and replicate grid.
+        """Read or generate one fixed inventory and evaluate its complete scientific grid.
 
         Parameters
         ----------
@@ -100,20 +99,16 @@ class InventoryWorker:
             Physical inventory, ordered scientific evaluation records with inventory
             digest, and the common evaluator RNG policy.
         """
-        inventory = self.strategy.generate(i, self.strategy.worker_seed(i))
-        # Hash the same serialized inventory bytes as the decoupled writer.
-        digest = sha256((json.dumps(inventory, indent=2, allow_nan=False) + "\n")
-                        .replace("\n", os.linesep).encode("utf-8")).hexdigest()
+        if self.source is not None:
+            inventory, digest = self.source.read_inventory(i)
+        else:
+            inventory = self.strategy.generate(i, self.strategy.worker_seed(i))
+            digest = sha256(artifact_json_bytes(inventory)).hexdigest()
         rows = []
         for o, model in enumerate(self.models, 1):
-            for r in range(1, (self.experiment.replicates if self.experiment else 1)+1):
-                kwargs = {'seed_override': experiment_evaluation_seed(self.seed, o, i, r)} if self.experiment else {}
-                row = evaluate_inventory(inventory, model, self.metrics, self.seed,
-                                         attributed_impacts=self.attributed_impacts, **kwargs)
-                if self.experiment:
-                    row.update(parameter_set_id=o, replicate_id=r)
-                row['inventory_sha256'] = digest
-                rows.append(row)
+            rows.extend(iter_evaluation_replicates(
+                self.plan, inventory, model, parameter_set_id=o, inventory_sha256=digest,
+            ))
         return inventory, rows, self.policy
 
 
@@ -188,7 +183,7 @@ def _run_worker_session(index, args):
         Zero-based index of this worker's pipe in the spawn-initialized endpoint
         sequence.
     args : tuple
-        Resolved strategy, evaluation configuration and scientific asset paths
+        Resolved strategy or saved source, validated evaluation plan and asset paths
         used to prepare a worker.
     """
     connection = _session_connections[index]
@@ -371,7 +366,7 @@ def evaluation_workers(args, workers):
     Parameters
     ----------
     args : tuple
-        Resolved strategy, evaluation configuration and scientific asset paths
+        Resolved strategy or saved source, validated evaluation plan and asset paths
         used to prepare a worker.
     workers : int
         Positive number of evaluator processes; one runs serially in the parent.

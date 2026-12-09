@@ -1,4 +1,4 @@
-"""Run a collection of independent strategies and report their completed results.
+"""Evaluate generated or saved inventory ensembles and report completed studies.
 
 This is orchestration only: the underlying simulation and analysis contracts
 remain authoritative. A study has one shared scientific evaluation definition.
@@ -23,7 +23,7 @@ from basin_bmp_sim.outputs.studies import (
 
 
 def run_study(study_path, output_dir, *, resume=False, workers=None):
-    """Run all configured strategies sequentially, with within-run parallelism.
+    """Run configured inventory sources sequentially, with within-run parallelism.
 
     Parameters
     ----------
@@ -66,7 +66,9 @@ def run_study(study_path, output_dir, *, resume=False, workers=None):
             options = dict(plan['streaming'])
             if workers is not None:
                 options['workers'] = workers
-            stream_ensemble(row['strategy'], plan['evaluation'], path,
+            source_kind = 'inventory' if 'inventory_source' in row else 'strategy'
+            physical_source = row['inventory_source'] if source_kind == 'inventory' else row['strategy']
+            stream_ensemble(physical_source, plan['evaluation'], path, source_kind=source_kind,
                             resume=resume and path.exists() and any(path.iterdir()),
                             budget_usd=analysis.get('budget_usd'), cost_effectiveness=analysis.get('cost_effectiveness'),
                             **options)

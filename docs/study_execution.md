@@ -2,7 +2,7 @@
 
 [README](../readme.md) · [Inventory generation](standalone_generation.md) · [Model integration](model_integration.md) · [Ensemble analysis](ensemble_analysis.md)
 
-A study compares named implementation strategies under one scientific evaluation definition. The runner generates and evaluates their inventories. The reporter verifies the completed study, analyzes outcomes and writes figures using the saved settings.
+A study compares named inventory ensembles under one scientific evaluation definition. Each ensemble can be generated from an implementation strategy or read from saved inventories. The reporter verifies the completed study, analyzes outcomes and writes figures using the saved settings.
 
 ```bash
 basin-bmp-run examples/independent/study.yaml outputs/independent_study
@@ -15,8 +15,9 @@ Use a new or empty run directory. Install `.[reporting]` for figures and `.[nati
 
 | Configuration | Scope |
 |---|---|
-| `study.yaml` | Strategies, shared evaluation, workflow, retention, analysis settings and plots. |
+| `study.yaml` | Named inventory sources, shared evaluation, execution, retention, analysis settings and plots. |
 | Strategy YAML | Parcel/feature domain, eligibility, selection, designs, costs, inventory count and physical RNG seed. |
+| Saved inventory directory | Completed inventory records, their original IDs/seeds/designs/costs, resolved physical domain and verified manifest. |
 | `evaluation.yaml` | Evaluator, scientific inputs, metrics, parameter sets, response replicates, targets and optional BMP attribution. |
 | Bundled `formulation.yaml` | Scientific equations and input parameterization, referenced through `input_files.model_config`. Custom evaluators define their own assets. |
 
@@ -42,6 +43,14 @@ Overrides replace complete lists/mappings without recursive merging. Integer pra
 
 File-backed entries contain only `name` and `strategy`, for example `{name: cover, strategy: strategies/cover.yaml}`. They supply complete independent definitions and can coexist with inline entries. Names become output directories and must be unique ignoring case. They start with an alphanumeric character, contain only alphanumeric characters, `_` or `-`, and cannot be Windows reserved device names. See the [strategy schema](standalone_generation.md#strategy-configuration).
 
+### Saved inventory entries
+
+Use `{name: cover, inventory_source: inventories/cover}` to evaluate an existing ensemble through the streaming runner. The path resolves relative to the study YAML and must identify a completed standalone inventory directory or a completed streaming directory that retained full inventories. It cannot be combined with `strategy` or inline generation fields in the same entry. `strategy_defaults` applies only to inline generated strategies. Generated and saved entries may coexist in a streaming study; saved entries are not accepted with `workflow: decoupled`.
+
+The runner reads the saved placements, designs, costs and original IDs. It never regenerates them or requires their original GIS/cost files. Those files are still required when independently declared as scientific evaluator assets. Detailed streaming retention saves every evaluated inventory; summary/compact runs can supply only the inventories explicitly retained with `detail_ids`. A directory without retained inventories is not an inventory source.
+
+By default, every available saved inventory is evaluated. IDs can have gaps and are never renumbered. An explicit `experiment.inventory_ids` must be available in every selected source; an absent ID is an error. See the [complete reuse example](#reuse-identical-inventories).
+
 ### Analysis settings before execution
 
 All strategies share the evaluation's metrics, experiment and targets. Set environmental thresholds in `evaluation.yaml` under `targets`. The runner copies them to the generated `analysis.yaml`. Physical `budget_usd` controls accepted placements. Study `analysis.budget_usd` assesses affordability of completed inventories.
@@ -50,24 +59,26 @@ Set `analysis.cost_effectiveness` for a declared metric, location, quantity and 
 
 Set `plots.kinds`, `plots.metric` and `plots.location` to select figures. Streaming targets, budget and cost-effectiveness must be defined before execution because standard reports use the saved online summary in every retention mode. For pooled distribution plots, request positive `streaming.quantile_sample_size`.
 
-## Workflows and retention
+## Source, execution and retention
 
-Strategies execute sequentially. The default `workflow: streaming` can parallelize evaluation within each strategy. `basin-bmp-run ... --workers N` overrides its configured worker count.
+Choose the physical source separately from execution and retention. A generated strategy defines how to obtain inventories; a saved source fixes their existing physical/economic content. The default `workflow: streaming` evaluates either source with checkpointing and optional worker processes. Retention determines what the new run saves. Source type does not select its retention mode.
+
+Named sources execute sequentially. `basin-bmp-run ... --workers N` overrides the streaming worker count within each source. The separate `workflow: decoupled` continues to generate inventory files and then evaluate them serially.
 
 | Mode | Retained results |
 |---|---|
 | Streaming `summary` | Aggregates and any requested bounded samples. |
 | Streaming `compact` (default) | Aggregates and scalar evaluation records. `retain_metrics` may restrict stored metrics. |
 | Streaming `detailed` | Aggregates, inventories and full evaluation records in SQLite. |
-| `workflow: decoupled` | Separate `inventories/` and `evaluation/` directories per strategy, produced serially. These support evaluator reuse and new post hoc analysis criteria. |
+| `workflow: decoupled` | Separate `inventories/` and `evaluation/` directories per generated strategy, produced serially. These support new post hoc analysis criteria. Saved inventories can also be evaluated directly with `basin-bmp-evaluate`. |
 
 With summary or compact retention, `streaming.detail_ids` preserves full details for selected inventory IDs. Compact `retain_metrics` affects saved scalar records, not computed summaries. For decoupled studies, omit the entire `streaming` block and optionally set `gis_tables: true`. Omit `gis_tables` for streaming.
 
-If `experiment.inventory_ids` selects a subset, streaming generates only those inventories and uses them as the physical denominator. Every selected inventory is evaluated for every parameter set and replicate. Costs and implementation count once per inventory, while scientific and joint outcome summaries count evaluations.
+If `experiment.inventory_ids` selects a subset, streaming generates or reads only those inventories for evaluation and uses them as the physical denominator; the saved source is still integrity-checked as a whole. Every selected inventory is evaluated for every parameter set and replicate. Costs and implementation count once per inventory, while scientific and joint outcome summaries count evaluations. Saving only summaries in the new run does not remove or modify its saved input ensemble.
 
 ## Streaming storage and recovery
 
-A streaming run contains `strategy.yaml`, `evaluation.yaml`, self-contained `resolved_strategy.yaml`, and `stream.sqlite`. Completion publishes `summary.json` and `run_manifest.json`, including sampled parameters, source/software fingerprints, seed policies, retention and output hashes. SQLite keeps checkpoint state and optional scalar/inventory records in separate tables.
+A streaming run contains `strategy.yaml`, `evaluation.yaml`, self-contained `resolved_strategy.yaml`, and `stream.sqlite`. For a saved source, the physical configuration snapshots come from that source; its records remain authoritative. Completion publishes `summary.json` and `run_manifest.json`, including sampled parameters, source/software fingerprints, seed policies, retention and output hashes. Saved-source runs also bind the input ensemble identity and selected original IDs. SQLite keeps checkpoint state and optional scalar/inventory records in separate tables.
 
 Online summaries include means, sample standard deviations, extrema, practice counts, stop reasons, spatial implementation/treatment frequencies including zeros, target attainment, joint budget/target attainment, and requested cost-effectiveness. Unknown costs remain unknown, with lower/upper budget-attainment bounds. Balanced crossed designs also support conditional statistics and four descriptive finite-grid variance components. Per-inventory scientific summaries are not stored. These components do not provide population variance estimates or dependence-aware confidence intervals.
 
@@ -89,11 +100,11 @@ Check the manifest for metric/inventory subsets before treating retained records
 
 ### Parallel execution and checkpoints
 
-Each spawned worker prepares its strategy and one evaluator per parameter set. Evaluators must reset mutable state, use declared inputs and supplied RNG, and be safe in independent worker sessions. Factories must be importable. Parallel Python entry points require an `if __name__ == "__main__":` guard.
+Each spawned worker receives the physical source and prepares one evaluator per parameter set. Generated sources prepare a strategy; saved sources read verified inventories. Evaluators must reset mutable state, use declared inputs and supplied RNG, and be safe in independent worker sessions. Factories must be importable. Parallel Python entry points require an `if __name__ == "__main__":` guard.
 
 The parent commits accumulators and retained rows together once per batch. Inventory seeds are addressed directly, and the parent reduces results in ID order. Failed/uncommitted batches are recomputed with their original seeds. Configuration, landscape, scientific assets and discoverable software are checked at batch boundaries. A detected change invalidates the checkpoint even if inputs are later restored.
 
-Resume the original streaming study with the original sources and matching software.
+Resume the original streaming study with unchanged sources and matching software. A saved-source run requires its saved ensemble to remain available; it does not require the earlier GIS/cost files used to generate that ensemble.
 
 ```bash
 basin-bmp-run study.yaml outputs/study --resume
@@ -132,11 +143,46 @@ Generation can run alone. Add `--gis-tables` for normalized CSV exports. The ill
 
 ### Reuse identical inventories
 
+The streaming runner can reuse the inventory directory generated above while retaining its parallelism, checkpointing and summary options.
+
+```bash
+basin-bmp-stream outputs/manual/inventories examples/independent/experiment.yaml outputs/manual/reused_stream --source-kind inventory --retention summary --workers 2 --quantile-sample-size 144
+```
+
+To orchestrate the same operation as a study, save the following as `reuse_study.yaml` in the repository root after running the generation command above:
+
+```yaml
+schema_version: 1
+workflow: streaming
+evaluation: examples/independent/experiment.yaml
+strategies:
+  - name: fixed_inventory_ensemble
+    inventory_source: outputs/manual/inventories
+streaming:
+  retention: summary
+  workers: 2
+  batch_size: 4
+  quantile_sample_size: 144
+plots:
+  kinds: [distribution, variance]
+  metric: recharge_volume
+  location: basin
+```
+
+```bash
+basin-bmp-run reuse_study.yaml outputs/reused_study
+basin-bmp-report outputs/reused_study
+```
+
+The study evaluates the same 12 inventories with three parameter sets and four replicates, yielding 144 evaluations. To use a completed streaming source, set `inventory_source` to its run directory, such as `outputs/earlier_study/runs/cover`. Only its retained full inventories are available, with their original IDs; compact scalar evaluation records alone cannot reconstruct them. Preserve each source directory for verification and resume.
+
+The serial file-based evaluator remains useful when separate result files and exact post hoc summaries are wanted:
+
 ```bash
 basin-bmp-evaluate examples/independent/evaluation.yaml outputs/manual/inventories outputs/manual/evaluation
 ```
 
-This fixed scientific configuration evaluates the same 12 inventories once each. For structural comparisons, repeat evaluation with each compatible formulation's YAML and a new output directory. Align metrics, units, spatial/temporal supports, baselines and relevant forcing. Parameters remain formulation-specific. Paired response comparisons also require defensible scientific pairing and compatible evaluation identifiers. Equal seeds alone do not establish shared forcing.
+This fixed scientific configuration evaluates the same 12 inventories once each. For structural comparisons, repeat either execution mode with each compatible formulation's YAML and a new output directory. Align metrics, units, spatial/temporal supports, baselines and relevant forcing. Parameters remain formulation-specific. Paired response comparisons also require defensible scientific pairing and compatible evaluation identifiers. Equal seeds alone do not establish shared forcing.
 
 ### Single-strategy streaming
 
@@ -148,6 +194,7 @@ An expanded `strategy_configs/<name>.yaml` from a prepared study can also serve 
 
 | Study setting | Command flag |
 |---|---|
+| Strategy source / `inventory_source` | `--source-kind strategy` (default) / `--source-kind inventory` |
 | `streaming.retention` | `--retention summary`, `compact` or `detailed` |
 | `streaming.workers` | `--workers N` |
 | `streaming.batch_size` | `--batch-size N` |
@@ -210,7 +257,7 @@ See [annual execution](bundled_models/annual_execution.md) and [native outputs](
 
 ## Run integrity and provenance
 
-Keep input configurations, GIS identifiers, scientific assets, software and seeds immutable throughout execution. Output paths must not overlap inputs or protected source/SQLite-companion paths. Generation records strategy, source and inventory hashes. Evaluation verifies the completed inventory manifest and records its own configuration, assets, factory identity when discoverable, software, seeds and output hashes. GeoPackage preparation rejects active journals and saves the resolved physical strategy.
+Keep input configurations, saved inventory sources, GIS identifiers, scientific assets, software and seeds immutable throughout execution. Output paths must not overlap inputs or protected source/SQLite-companion paths. Generation records strategy, source and inventory hashes. Saved-source execution verifies the completed source and its inventories before evaluation and checks for changes during the run; it uses the source's resolved physical snapshot rather than reopening original generation dependencies. Evaluation records its own configuration, assets, factory identity when discoverable, software, seeds and output hashes. GeoPackage preparation rejects active journals and saves the resolved physical strategy.
 
 Analyze only runs marked complete and verify hashes after transfer or archival. Preserve manifests with results, original input layouts, model versions, external executables and dependency/environment information. External evaluators must declare assets in `input_files`. Bundled annual evaluators also discover inputs from their formulation YAML. Hashing does not cover undeclared dependencies or changes made and reversed between checks and is not a filesystem snapshot.
 
