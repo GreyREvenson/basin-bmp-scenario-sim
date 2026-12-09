@@ -16,15 +16,13 @@ from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
 from test_streaming_ensemble import _write, _counts
 
 
-def _study(tmp, workflow='streaming'):
+def _study(tmp):
     """Write the strategy, evaluation and study definitions for this test.
 
     Parameters
     ----------
     tmp : pathlib.Path
         Path used for the tmp fixture or test output.
-    workflow : str, optional
-        Execution workflow selected for the comparison. Defaults to ``'streaming'``.
 
     Returns
     -------
@@ -38,7 +36,7 @@ def _study(tmp, workflow='streaming'):
     s.write_text(yaml.safe_dump(second), encoding='utf-8')
     second['max_placements'] = 1
     s2.write_text(yaml.safe_dump(second), encoding='utf-8')
-    spec = {'schema_version': 1, 'workflow': workflow, 'evaluation': e.name,
+    spec = {'schema_version': 1, 'evaluation': e.name,
             'strategies': [{'name': 'first', 'strategy': s.name}, {'name': 'second', 'strategy': s2.name}],
             'analysis': {'budget_usd': 200, 'cost_effectiveness': {'metric': 'recharge_volume',
                          'location': 'basin', 'quantity': 'change', 'direction': 'increase'},
@@ -46,10 +44,7 @@ def _study(tmp, workflow='streaming'):
                                          'quantity': 'scenario', 'direction': 'increase'}],
                          'scientific_comparability_confirmed': True},
             'plots': {'kinds': ['distribution', 'tradeoff'], 'metric': 'recharge_volume', 'location': 'basin'}}
-    if workflow == 'streaming':
-        spec['streaming'] = {'retention': 'summary', 'batch_size': 2, 'quantile_sample_size': 100}
-    else:
-        spec['gis_tables'] = True
+    spec['execution'] = {'retention': 'summary', 'batch_size': 2, 'quantile_sample_size': 100}
     path = tmp / 'study.yaml'
     path.write_text(yaml.safe_dump(spec), encoding='utf-8')
     return path, spec, cfg
@@ -108,7 +103,7 @@ def test_planning_and_verification_prepare_without_workers_or_rendering(tmp_path
         source = Path('study.yaml').resolve()
         destination = Path('proposed-output').resolve()
         raw, _, plan, _, _ = prepare_study(source, destination)
-        verification = prepare_verification_study(source, require_streaming=True)
+        verification = prepare_verification_study(source, require_parallel_batches=True)
         assert raw == source.read_bytes() and verification.plan == plan
         assert [name for name, _, _ in verification.strategies] == ['first', 'second']
         assert not destination.exists()
@@ -120,19 +115,16 @@ def test_planning_and_verification_prepare_without_workers_or_rendering(tmp_path
     """)
 
 
-@pytest.mark.parametrize('workflow', ['streaming', 'decoupled'])
-def test_run_and_report_study(tmp_path, workflow):
+def test_run_and_report_study(tmp_path):
     """Verify run and report study.
 
     Parameters
     ----------
     tmp_path : pathlib.Path
         Isolated temporary directory provided by pytest.
-    workflow : str
-        Execution workflow selected for the comparison.
     """
     pytest.importorskip('matplotlib')
-    config, spec, ev = _study(tmp_path, workflow)
+    config, spec, ev = _study(tmp_path)
     out = tmp_path / 'out'
     manifest = study.run_study(config, out)
     assert _read(manifest)['status'] == 'complete'
@@ -141,13 +133,9 @@ def test_run_and_report_study(tmp_path, workflow):
     assert paths['targets'] == ev['targets']
     assert paths['budget_usd'] == spec['analysis']['budget_usd']
     assert [s['name'] for s in paths['strategies']] == ['first', 'second']
-    if workflow == 'streaming':
-        assert _counts(out / 'runs/first') == (0, 0)
-        assert _counts(out / 'runs/second') == (0, 0)
-        assert study.run_study(config, out, resume=True) == manifest
-    else:
-        assert (out / 'runs/first/inventories/placements.csv').is_file()
-        assert len(list((out / 'runs/first/evaluation').glob('evaluation_*.json'))) == 48
+    assert _counts(out / 'runs/first') == (0, 0)
+    assert _counts(out / 'runs/second') == (0, 0)
+    assert study.run_study(config, out, resume=True) == manifest
     # No model inputs or execution needed for reporting.
     for p in ('study.yaml', 'strategy.yaml', 'strategy2.yaml', 'evaluation.yaml'):
         (tmp_path / p).unlink()
@@ -173,8 +161,8 @@ def test_run_and_report_study(tmp_path, workflow):
         unexpected = sorted(name for name in sys.modules if name.startswith((
             'basin_bmp_sim.execution.stream_inventory', 'basin_bmp_sim.execution.stream_workers',
             'basin_bmp_sim.execution.generate_inventory',
-            'basin_bmp_sim.execution.evaluate_inventory', 'basin_bmp_sim.execution.evaluation',
-            'basin_bmp_sim.execution.annual', 'basin_bmp_sim.science', 'reference_backend.inventory_demo',
+            'basin_bmp_sim.execution.evaluation',
+            'basin_bmp_sim.science', 'reference_backend.inventory_demo',
         )))
         assert not unexpected, unexpected
     """)
@@ -319,23 +307,18 @@ def test_study_configuration_validation(tmp_path, problem):
     assert not (tmp_path / 'out').exists()
 
 
-@pytest.mark.parametrize('workflow', ['streaming', 'decoupled'])
-def test_tampered_study_artifacts_rejected(tmp_path, workflow):
+def test_tampered_study_artifacts_rejected(tmp_path):
     """Verify tampered study artifacts rejected.
 
     Parameters
     ----------
     tmp_path : pathlib.Path
         Isolated temporary directory provided by pytest.
-    workflow : str
-        Execution workflow selected for the comparison.
     """
-    config, _, _ = _study(tmp_path, workflow)
+    config, _, _ = _study(tmp_path)
     out = tmp_path / 'out'
     manifest = study.run_study(config, out)
-    child_dirs = ['runs/second'] if workflow == 'streaming' else [
-        'runs/second/inventories', 'runs/second/evaluation',
-    ]
+    child_dirs = ['runs/second']
     children = [f'{directory}/run_manifest.json' for directory in child_dirs]
     assert set(children) <= _read(manifest)['runs'].keys()
     for relative in [*children, 'study_plan.json', 'study.yaml', 'analysis.yaml']:

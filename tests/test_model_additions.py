@@ -7,14 +7,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from basin_bmp_sim.config.keys import (
-    CFG_DETERMINISTIC_BMP_TYPE_ORDER,
-    CFG_DETERMINISTIC_PARCEL_ORDER,
-)
 from basin_bmp_sim.domain.placement import OUTPUT_IMPACTED_PIDS
 from basin_bmp_sim.science.accounting.bmp_mass import _add_mass_metrics_to_bmp_record, _baseline_mass_before_bmp_kg, _bmp_impacted_parcel_indices
-from basin_bmp_sim.bmp_generation.deterministic_selection import _next_deterministic_bmp_type
-from basin_bmp_sim.bmp_generation.selection import sample_parcel_index
 
 
 def test_bmp_impacted_parcel_indices_defaults_to_focal_parcel_when_field_missing() -> None:
@@ -27,56 +21,6 @@ def test_bmp_impacted_parcel_indices_defaults_to_focal_parcel_when_field_missing
     impacted = _bmp_impacted_parcel_indices(ctx, 1, {})
 
     assert impacted == [1]
-
-
-def test_deterministic_parcel_selection_sorts_unique_ids_and_repeats() -> None:
-    """Verify deterministic parcel selection sorts unique ids and repeats."""
-    class Logger:
-        """Test double implementing Logger."""
-        def verbose(self, message: str) -> None:
-            """Accept a verbose-level message in the test logger.
-
-            Parameters
-            ----------
-            message : str
-                Diagnostic message or expected error text for the test case.
-            """
-            pass
-
-    ctx = SimpleNamespace(
-        cfg={CFG_DETERMINISTIC_PARCEL_ORDER: True},
-        parcel_selection_ids=["20", "3", "10", "3"],
-        parcel_selection_probs=np.asarray([0.25, 0.25, 0.25, 0.25]),
-        rng=np.random.default_rng(1),
-        logger=Logger(),
-    )
-
-    assert [sample_parcel_index(ctx) for _ in range(5)] == [1, 2, 0, 1, 2]
-
-
-def test_deterministic_bmp_type_selection_cycles_and_skips_applied_types() -> None:
-    """Verify deterministic BMP type selection cycles and skips applied types."""
-    ordered_types = [329, 340, 412]
-
-    selected, cursor = _next_deterministic_bmp_type(ordered_types, set(), 0)
-    assert (selected, cursor) == (329, 1)
-
-    selected, cursor = _next_deterministic_bmp_type(ordered_types, {329}, cursor)
-    assert (selected, cursor) == (340, 2)
-
-    selected, cursor = _next_deterministic_bmp_type(ordered_types, set(), cursor)
-    assert (selected, cursor) == (412, 3)
-
-    selected, cursor = _next_deterministic_bmp_type(ordered_types, {329, 340}, cursor)
-    assert (selected, cursor) == (412, 3)
-
-    selected, cursor = _next_deterministic_bmp_type(ordered_types, set(), cursor)
-    assert (selected, cursor) == (329, 1)
-
-    assert _next_deterministic_bmp_type(ordered_types, set(ordered_types), cursor) == (
-        None,
-        cursor,
-    )
 
 
 def test_bmp_impacted_parcel_indices_defaults_to_focal_parcel_when_field_blank() -> None:

@@ -14,7 +14,7 @@ from basin_bmp_sim.execution.evaluation import evaluate_inventory
 from basin_bmp_sim.science.annual.evaluator import evaluate_annual_inventory
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from annual_input_fixtures import science_inputs
-from test_phase2_scenario_generation import _case
+from annual_case_fixtures import _case
 from test_annual_inventory_evaluator import _inventory
 
 
@@ -84,7 +84,7 @@ def test_complete_landscape_hash_prevents_hidden_geometry_change(tmp_path, monke
     from unittest.mock import Mock
     from basin_bmp_sim.science.annual import inputs as annual_inputs
 
-    shared, cfg, _ = _case('statistical_multi', tmp_path)
+    shared, cfg, _ = _case('statistical_multi')
     ids = ['P1']
     strategy = BMPStrategy({'schema_version':1, 'base_seed':1, 'n_realizations':1,
         'max_placements':1, 'complete_landscape':True, 'practices':[{'cps':340,'weight':1}],
@@ -119,8 +119,7 @@ def test_generic_yaml_preserves_case_distinct_keys_and_rejects_exact_duplicates(
     assert read_config(path)['parameters']['parcel_area_ha'] == {'A':1,'a':2}
     with pytest.raises(ValueError, match='Duplicate YAML'):
         yaml.load(raw + '    A: 3\n', Loader=_UniqueConfigLoader)
-    for source in ('random_seed: 1\nRANDOM_SEED: 2\n',
-                   'parallel: {n_jobs: 1, N_JOBS: 2}',
+    for source in ('bmp_fail_rate: 0.1\nBMP_FAIL_RATE: 0.2\n',
                    'load_generation: {mode: statistical, MODE: plet_rusle}',
                    'manure_loading: {method: a, METHOD: b}'):
         with pytest.raises(ValueError, match='Duplicate configuration key'):

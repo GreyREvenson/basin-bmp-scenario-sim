@@ -33,12 +33,12 @@ The modeled dimensions define the scope of the results. More simulations improve
 | Parameter set | A particular set of scientific parameter values used across the selected inventories and their replicates. Parameters may define a conditional response distribution. |
 | Replicate | One scientific evaluation at a fixed inventory, formulation and parameter set, with a new draw of the scientific conditions the evaluator samples. |
 | Ensemble | A collection of inventories, parameter sets or scientific responses. Specify which members are being counted. |
-| Scientific evaluator | The software interface that accepts an inventory and returns metrics with declared units, locations and temporal support. |
-| Study | A configured comparison of implementation strategies sharing one evaluation definition and execution/report settings. |
+| Scientific evaluator | A callable model implementation that accepts an inventory and returns numerical responses with declared units, locations and time periods. Its preparation function is called a factory. |
+| Study | Named generated or saved inventory ensembles sharing one scientific evaluation definition and execution/report settings. |
 
 Forcing, observed domain attributes, initial conditions and execution settings have separate input roles. Changing a removal coefficient changes a parameter; replacing fractional removal with a contact-time relationship changes the formulation. Moving a BMP changes the inventory. Reorganizing Python modules without changing the calculations changes the software organization.
 
-The response schema uses `scenario` for the evaluated condition, `baseline` for its reference and `change` for scenario minus baseline. An annual replay record additionally preserves model-specific scientific draws to reproduce a native annual realization. It is distinct from a reusable physical inventory; see [annual execution](bundled_models/annual_execution.md).
+The response schema uses `scenario` for the evaluated condition, `baseline` for its reference and `change` for scenario minus baseline. Optional scientific diagnostics preserve model-specific tables and the evaluated sequence of BMP effects; see [annual evaluation](bundled_models/annual_execution.md).
 
 ## Framework summary figure
 
@@ -88,11 +88,11 @@ At $60,000, panel D gives 11/24 for mixed practices and 7/24 for cover crops und
 
 The illustration weights inventories and parameter sets equally within each formulation. Keep formulation-specific results visible; pooling formulations requires justified weights and comparable responses. Variation among parameter sets, inventories, their interaction and replicates can be examined with the partition below. Target fractions remain conditional on the sampled implementation and scientific assumptions.
 
-Panel D evaluates **complete inventories**. The software also supports budget curves for **affordable prefixes** along a specified implementation order using attributed BMP impacts. Those intermediate responses have a different meaning; see [attributed trajectories](ensemble_analysis.md#attributed-trajectories-and-budget-curves).
+Panel D evaluates **complete inventories**. The software also supports budget curves for **affordable prefixes** along a specified implementation order using actual modeled sequence states when supplied, or attributed BMP impacts. The report identifies which meaning applies; see [attributed trajectories](ensemble_analysis.md#attributed-trajectories-and-budget-curves).
 
 ## Configure a crossed and nested experiment
 
-Generate inventories once, then reuse them across scientific assumptions. Saved `inventory_source` entries in a study, or `basin-bmp-stream --source-kind inventory`, retain parallel evaluation and checkpoints while holding recorded placements, designs and costs fixed. Source choice is independent of the new run's retention choice; see the [reuse example](study_execution.md#reuse-identical-inventories). Add this block to the evaluation YAML from the [independent tutorial](../examples/independent/readme.md), removing `increment_mm` from fixed `parameters`. It is an illustrative recharge calculation.
+Generate inventories once, then reuse them across scientific assumptions. Standalone generation produces reusable inventory files; a study with `execution.retention: detailed` retains every evaluated inventory in its database. Saved `inventory_source` entries in another study, or `basin-bmp-stream --source-kind inventory`, use those inventories with the same parallel execution and checkpoints while holding recorded placements, designs and costs fixed. Source choice is independent of the new run's retention choice; see the [reuse example](study_execution.md#reuse-identical-inventories). Add this block to the evaluation YAML from the [independent tutorial](../examples/independent/readme.md), removing `increment_mm` from fixed `parameters`. It is an illustrative recharge calculation.
 
 ```yaml
 experiment:
@@ -119,7 +119,7 @@ targets:
     threshold: 100
 ```
 
-Three inventories × 20 parameter sets × ten replicates gives 600 evaluations. Each outer draw is shared across all selected inventories. Decoupled execution initializes the factory once per parameter set with its fixed and sampled parameters; streaming initializes it per parameter set in each worker session. The evaluator must reset mutable state between evaluations. The run records all sampled outer values.
+Three inventories × 20 parameter sets × ten replicates gives 600 evaluations. Each outer draw is shared across all selected inventories. The common engine calls the model's preparation function once per parameter set in each worker process, with that set's fixed and sampled parameters. The prepared evaluators coexist and are reused across inventory batches; each call must reset its mutable scientific state. The run records all sampled outer values.
 
 `parameter_sets` and `replicates` must be positive integers. Omit `inventory_ids` to evaluate all available inventories, or supply unique positive IDs forming a nonempty subset. A saved streaming source may retain only selected inventory IDs; those IDs keep their original values even when there are gaps, and a requested missing ID is an error. The complete source ensemble is still integrity-checked. Multiple parameter sets require at least one `parameter_draws` entry. Each draw must be explicitly `epistemic` and absent from fixed `parameters`.
 
@@ -137,7 +137,7 @@ One study uses one evaluation definition. Formulation comparisons use separate e
 
 ## Random streams and reproducibility
 
-Outer draws are keyed by base seed, parameter-set ID and parameter name. Evaluation streams are keyed by base seed, parameter-set ID, inventory ID and replicate ID. They are independent of iteration order and generator/cost streams. Configurations without `experiment` retain their single-evaluation seed policy and filenames.
+Outer draws are keyed by base seed, parameter-set ID and parameter name. Evaluation streams are keyed by base seed, parameter-set ID, inventory ID and replicate ID. They are independent of iteration order and generator/cost streams. A configuration without `experiment` evaluates each selected inventory once using the single-evaluation seed policy.
 
 Evaluators can use the public helper for finer sampling scopes:
 
@@ -155,7 +155,9 @@ Use stable IDs and process names. Reusing a key recreates the stream; retain the
 
 ## Summaries and finite-grid variance partition
 
-The manifest records the design, sampled parameters, selected inventories, targets and seed policy. Decoupled files named `evaluation_<inventory_id>_<parameter_set_id>_<replicate_id>.json` retain those IDs, the seed and inventory hash. Streaming stores records in `stream.sqlite` according to its retention policy. Counts distinguish physical inventories from scientific evaluations. Costs and BMP counts are summarized once per physical inventory.
+The manifest is the saved record of completion, experiment design, sampled parameters, selected inventories, targets and seed policy. Standard execution stores retained records in `stream.sqlite`. Individual database records retain inventory, parameter-set and replicate IDs, the evaluation seed and the original inventory hash. Counts distinguish physical inventories from scientific evaluations. Costs and BMP counts are summarized once per physical inventory.
+
+For a standard run, summary analysis uses the statistics and decision settings saved during execution. Explicit `analysis_mode: records` recalculates descriptive statistics and can apply new targets, comparison budgets and cost-effectiveness settings to the same scientific evaluations. It requires the complete original inventory × parameter-set × replicate grid for the metrics being analyzed. Uniformly retained metric subsets are supported; omitted responses cannot be reconstructed. Exact record analysis uses memory proportional to the retained data. Changing the analysis criteria does not generate new realizations or alter the scientific assumptions. A new formulation or parameterization requires another scientific evaluation of the inventories. See [retained-result analysis](ensemble_analysis.md#analyze-completed-runs).
 
 For each metric/location/quantity, the experiment reports pooled and conditional statistics and a descriptive partition of its balanced response grid. Let \(Y_{oir}\) be the response for parameter set \(o\), inventory \(i\) and replicate \(r\); \(M_{oi}\) its replicate mean; \(A_o\) and \(B_i\) the respective parameter-set and inventory marginal means; and \(G\) the grand mean. With equal weights, the four terms are:
 

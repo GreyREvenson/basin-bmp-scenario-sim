@@ -32,6 +32,7 @@ class EvaluationPlan:
     experiment: ExperimentSpec | None
     targets: list
     trajectory: dict | None
+    diagnostics: bool = False
 
 
 def parse_evaluation(config) -> EvaluationPlan:
@@ -58,7 +59,7 @@ def parse_evaluation(config) -> EvaluationPlan:
         experiment options, or targets are invalid.
     """
     fields(config, {"schema_version", "evaluation_base_seed", "factory", "metrics"},
-           {"parameters", "input_files", "experiment", "targets", "trajectory"},
+           {"parameters", "input_files", "experiment", "targets", "trajectory", "diagnostics"},
            "evaluation configuration")
     if integer(config["schema_version"], "schema_version") != EVALUATION_CONFIG_SCHEMA_VERSION:
         raise ValueError("Unsupported evaluation configuration schema")
@@ -73,7 +74,13 @@ def parse_evaluation(config) -> EvaluationPlan:
     experiment = parse_experiment(config["experiment"], parameters) if "experiment" in config else None
     targets = parse_targets(config.get("targets", []), metrics)
     trajectory = parse_trajectory(config.get("trajectory"), metrics, targets)
-    return EvaluationPlan(seed, factory, metrics, parameters, inputs, experiment, targets, trajectory)
+    diagnostics = config.get('diagnostics', False)
+    if type(diagnostics) is not bool:
+        raise ValueError('diagnostics must be boolean')
+    if trajectory is not None and not diagnostics and any(
+            row.get('reference') for row in trajectory.get('response_grids', [])):
+        raise ValueError('A trajectory reference requires scientific diagnostics')
+    return EvaluationPlan(seed, factory, metrics, parameters, inputs, experiment, targets, trajectory, diagnostics)
 
 
 def evaluation_input_paths(config, base: Path) -> dict[str, Path]:
@@ -90,7 +97,7 @@ def evaluation_input_paths(config, base: Path) -> dict[str, Path]:
     Returns
     -------
     dict of str to pathlib.Path
-        Resolved declared asset paths, plus discovered nested native-model
+        Resolved declared asset paths, plus discovered nested annual-model
         dependencies when the annual evaluator is selected.
     """
     inputs = config.get("input_files", {})

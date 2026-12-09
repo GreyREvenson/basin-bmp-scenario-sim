@@ -25,7 +25,7 @@ from basin_bmp_sim.domain.landscape import landscape_fingerprint, normalize_land
 from basin_bmp_sim.domain.parcel_graph import immediate_upstream_indices, validate_acyclic_downstream_map
 from basin_bmp_sim.domain.practices import design_family
 from basin_bmp_sim.outputs.inventories import _inventory_manifest, inventory_filename, read_inventory
-from basin_bmp_sim.outputs.streaming import load_streaming_summary
+from basin_bmp_sim.outputs.streaming import CompletedStream, open_completed_stream
 
 
 @dataclass(frozen=True)
@@ -224,7 +224,7 @@ def _validate_physical_identity(inventory, identifier, landscape_sha256, domain)
         )
 
 
-def _strategy_snapshot(root, files, landscape_sha256) -> tuple[dict, bytes, dict]:
+def _strategy_snapshot(root, files, landscape_sha256, *, snapshots=None) -> tuple[dict, bytes, dict]:
     """Read a self-contained physical snapshot without opening its original inputs.
 
     Parameters
@@ -235,6 +235,9 @@ def _strategy_snapshot(root, files, landscape_sha256) -> tuple[dict, bytes, dict
         Expected artifact hashes keyed by names relative to root.
     landscape_sha256 : str
         Expected parcel landscape identity from the source manifest.
+    snapshots : dict of str to bytes or None, optional
+        Configuration bytes already verified by an active completed-result
+        session. None reads and verifies standalone source files directly.
 
     Returns
     -------
@@ -248,9 +251,10 @@ def _strategy_snapshot(root, files, landscape_sha256) -> tuple[dict, bytes, dict
         A snapshot is missing, still depends on external physical files, or
         describes a different parcel landscape.
     """
-    strategy_bytes = read_verified_bytes(root / 'strategy.yaml', files['strategy.yaml'])
+    strategy_bytes = (read_verified_bytes(root / 'strategy.yaml', files['strategy.yaml'])
+                      if snapshots is None else snapshots['strategy.yaml'])
     name = 'resolved_strategy.yaml' if 'resolved_strategy.yaml' in files else 'strategy.yaml'
-    resolved = decode_yaml(read_verified_bytes(root / name, files[name]))
+    resolved = decode_yaml(read_verified_bytes(root / name, files[name]) if snapshots is None else snapshots[name])
     if not isinstance(resolved, dict) or {'parcel_source', 'cost_table'} & resolved.keys():
         raise ValueError('Saved inventories require a self-contained resolved strategy snapshot')
     parcels = list_value(resolved.get('parcels'), 'saved strategy parcels', nonempty=True)
@@ -298,25 +302,25 @@ def _strategy_snapshot(root, files, landscape_sha256) -> tuple[dict, bytes, dict
     return resolved, strategy_bytes, domain
 
 
-def _stream_record_digest(database, identifier, inventory, experiment) -> str:
-    """Recover a physical digest from matching retained evaluation envelopes.
+def _stream_record_digests(database, physical, experiment) -> dict[int, str]:
+    """Recover physical digests in one bounded pass over retained detail envelopes.
 
     Parameters
     ----------
     database : sqlite3.Connection
         Read-only connection to a verified completed streaming database.
-    identifier : int
-        Original inventory ID whose complete detail records are retained.
-    inventory : dict
-        Validated physical inventory used to verify envelope identity.
+    physical : dict of int to dict
+        Original IDs mapped to small validated physical identity records, not
+        complete placement payloads.
     experiment : dict or None
         Source experiment metadata, or None for one ordinary evaluation.
 
     Returns
     -------
-    str
-        Consistent source-recorded inventory digest, preserving original JSON
-        formatting and platform newline identity.
+    dict of int to str
+        Consistent source-recorded inventory digests, preserving original JSON
+        formatting and platform newline identity. Only one scientific payload
+        is decoded at a time; no SQLite JSON extension is required.
 
     Raises
     ------
@@ -326,10 +330,13 @@ def _stream_record_digest(database, identifier, inventory, experiment) -> str:
     """
     outer = integer(experiment['parameter_sets'], 'source parameter_sets', 1) if experiment else 1
     replicates = integer(experiment['replicates'], 'source replicates', 1) if experiment else 1
-    observed, digests = set(), set()
-    for parameter_set, replicate, payload in database.execute(
-        'SELECT parameter_set_id,replicate_id,payload FROM evaluations WHERE inventory_id=?', (identifier,),
+    counts, digests, previous = {identifier: 0 for identifier in physical}, {}, None
+    for identifier, parameter_set, replicate, payload in database.execute(
+        'SELECT e.inventory_id,e.parameter_set_id,e.replicate_id,e.payload FROM evaluations e '
+        'JOIN inventories i ON i.inventory_id=e.inventory_id '
+        'ORDER BY e.inventory_id,e.parameter_set_id,e.replicate_id',
     ):
+        inventory = physical[integer(identifier, 'source inventory_id', 1)]
         row = decode_json(payload)
         if (not isinstance(row, dict) or row.get('kind') != 'bmp_inventory_evaluation'
                 or type(row.get('schema_version')) is not int or row['schema_version'] != 1
@@ -340,28 +347,35 @@ def _stream_record_digest(database, identifier, inventory, experiment) -> str:
                     ('realization_id', 'realization_id'), ('inventory_seed', 'seed'),
                     ('bmp_count', 'bmp_count'), ('total_cost_usd', 'total_cost_usd'),
                 ))
-                or row.get('parameter_set_id', 1) != parameter_set
-                or row.get('replicate_id', 1) != replicate):
+                or (experiment is not None and not {'parameter_set_id', 'replicate_id'} <= row.keys())
+                or (experiment is None and {'parameter_set_id', 'replicate_id'} & row.keys())
+                or integer(row.get('parameter_set_id', 1), 'source record parameter_set_id', 1, outer) != parameter_set
+                or integer(row.get('replicate_id', 1), 'source record replicate_id', 1, replicates) != replicate):
             raise ValueError('Retained evaluation identity differs from its physical inventory')
-        coordinate = (integer(parameter_set, 'source parameter_set_id', 1, outer),
+        coordinate = (identifier, integer(parameter_set, 'source parameter_set_id', 1, outer),
                       integer(replicate, 'source replicate_id', 1, replicates))
-        if coordinate in observed:
+        if previous is not None and coordinate <= previous:
             raise ValueError('Retained evaluation contains duplicate experiment coordinates')
-        observed.add(coordinate)
-        digests.add(_digest(row.get('inventory_sha256'), 'inventory_sha256'))
-    if len(observed) != outer * replicates or len(digests) != 1:
+        previous = coordinate
+        counts[identifier] += 1
+        digest = _digest(row.get('inventory_sha256'), 'inventory_sha256')
+        if identifier in digests and digests[identifier] != digest:
+            raise ValueError('Retained inventory evaluation coverage or digest is inconsistent')
+        digests[identifier] = digest
+    if any(count != outer * replicates for count in counts.values()):
         raise ValueError('Retained inventory evaluation coverage or digest is inconsistent')
-    return next(iter(digests))
+    return digests
 
 
-def load_inventory_source(root: str | Path) -> SavedInventorySource:
+def load_inventory_source(root: str | Path | CompletedStream) -> SavedInventorySource:
     """Verify a completed inventory artifact and describe its reusable records.
 
     Parameters
     ----------
-    root : str or pathlib.Path
+    root : str, pathlib.Path or CompletedStream
         Completed standalone inventory directory or completed streaming run
-        containing retained physical inventories.
+        containing retained physical inventories. An active completed-result
+        session reuses its verified artifacts and SQLite read transaction.
 
     Returns
     -------
@@ -375,12 +389,40 @@ def load_inventory_source(root: str | Path) -> SavedInventorySource:
         Completion, hashes, record identity or snapshots are invalid, no physical
         records were retained, or a source changes during verification.
     """
+    if isinstance(root, CompletedStream):
+        return _read_inventory_source(root.root, root)
     root = Path(root).resolve(strict=True)
-    raw = (root / 'run_manifest.json').read_bytes()
-    manifest = decode_json(raw)
+    manifest = decode_json((root / 'run_manifest.json').read_bytes())
+    if isinstance(manifest, dict) and manifest.get('kind') == 'bmp_streaming_ensemble':
+        with open_completed_stream(root) as completed:
+            return _read_inventory_source(root, completed)
+    return _read_inventory_source(root)
+
+
+def _read_inventory_source(root, completed=None):
+    """Build a spawn-safe physical descriptor from current verified artifacts.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        Resolved completed source directory.
+    completed : CompletedStream or None, optional
+        Active shared-engine read session. None selects the standalone physical
+        inventory format, whose individual files are verified directly.
+
+    Returns
+    -------
+    SavedInventorySource
+        Descriptor containing physical identity metadata and no live connection
+        or retained scientific payloads.
+    """
+    if completed is None:
+        raw = (root / 'run_manifest.json').read_bytes()
+        manifest, manifest_digest = decode_json(raw), sha256(raw).hexdigest()
+    else:
+        manifest, manifest_digest = completed.manifest, completed.manifest_sha256
     if not isinstance(manifest, dict):
         raise ValueError('Expected completed standalone or streaming inventory source')
-    manifest_digest = sha256(raw).hexdigest()
     files = {'run_manifest.json': manifest_digest}
     payload_digests, inventory_digests = {}, {}
     kind = manifest.get('kind')
@@ -401,9 +443,8 @@ def load_inventory_source(root: str | Path) -> SavedInventorySource:
         policy = text(manifest.get('seed_policy'), 'saved inventory seed_policy')
         kind = 'standalone'
     elif kind == 'bmp_streaming_ensemble':
-        manifest, _, verified_digest = load_streaming_summary(root)
-        if verified_digest != manifest_digest:
-            raise ValueError('Inventory source manifest changed during verification')
+        if completed is None:
+            raise ValueError('Streaming sources require an active completed-result session')
         files.update(manifest['configuration_sha256'])
         files['summary.json'] = _digest(manifest['summary_sha256'], 'summary_sha256')
         files['stream.sqlite'] = _digest(manifest['database_sha256'], 'database_sha256')
@@ -412,46 +453,29 @@ def load_inventory_source(root: str | Path) -> SavedInventorySource:
     else:
         raise ValueError('Expected completed standalone or streaming inventory source')
     landscape = _digest(manifest.get('landscape_sha256'), 'landscape_sha256')
-    resolved, strategy_bytes, domain = _strategy_snapshot(root, files, landscape)
+    resolved, strategy_bytes, domain = _strategy_snapshot(
+        root, files, landscape, snapshots=None if completed is None else completed.configuration_bytes,
+    )
     if kind == 'standalone':
         for identifier in ids:
             inventory, digest = read_inventory(root, identifier, manifest['inventory_sha256'])
             _validate_physical_identity(inventory, identifier, landscape, domain)
             inventory_digests[identifier] = digest
     else:
-        selected = manifest.get('inventory_ids')
-        if selected is None:
-            selected = (manifest.get('experiment') or {}).get('inventory_ids')
-        if selected is None:
-            selected = range(1, integer(resolved.get('n_realizations'), 'saved n_realizations', 1) + 1)
-        if not isinstance(selected, (list, tuple, range)):
-            raise ValueError('Invalid streaming source selected inventory IDs')
-        selected = tuple(integer(i, 'source inventory_id', 1) for i in selected)
-        requested = integer(manifest['requested_inventories'], 'source requested_inventories', 1)
-        if len(set(selected)) != len(selected) or len(selected) != requested:
-            raise ValueError('Streaming source selected inventory IDs are inconsistent')
-        if manifest['retention'] not in ('summary', 'compact', 'detailed'):
-            raise ValueError('Invalid streaming source retention policy')
-        details = tuple(integer(i, 'source detail_id', 1)
-                        for i in list_value(manifest['detail_ids'], 'source detail_ids'))
-        if len(set(details)) != len(details):
-            raise ValueError('Duplicate streaming source detail IDs')
-        expected = set(selected) if manifest['retention'] == 'detailed' else set(details)
-        if expected - set(selected):
-            raise ValueError('Streaming detail IDs are absent from the source experiment')
-        path = root / 'stream.sqlite'
-        with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as database:
-            for identifier, payload in database.execute('SELECT inventory_id,payload FROM inventories ORDER BY inventory_id'):
-                integer(identifier, 'retained inventory_id', 1)
-                inventory = decode_json(payload)
-                _validate_physical_identity(inventory, identifier, landscape, domain)
-                inventory_digests[identifier] = _stream_record_digest(database, identifier, inventory, manifest.get('experiment'))
-                payload_digests[identifier] = sha256(payload.encode('utf-8')).hexdigest()
-        ids = tuple(inventory_digests)
+        expected = completed.full_inventory_ids
+        physical = {}
+        for identifier, payload in completed.database.execute('SELECT inventory_id,payload FROM inventories ORDER BY inventory_id'):
+            integer(identifier, 'retained inventory_id', 1)
+            inventory = decode_json(payload)
+            _validate_physical_identity(inventory, identifier, landscape, domain)
+            physical[identifier] = {key: inventory[key] for key in ('realization_id', 'seed', 'bmp_count', 'total_cost_usd')}
+            payload_digests[identifier] = sha256(payload.encode('utf-8')).hexdigest()
+        ids = tuple(physical)
         if set(ids) != expected:
             raise ValueError('Retained inventory IDs differ from the source retention declaration')
         if not ids:
             raise ValueError('Streaming source retained no physical inventories; use detailed retention or detail_ids')
+        inventory_digests = _stream_record_digests(completed.database, physical, manifest.get('experiment'))
     identity = {
         'kind': kind, 'manifest_sha256': manifest_digest, 'files': files,
         'inventory_ids': list(ids),
@@ -460,6 +484,6 @@ def load_inventory_source(root: str | Path) -> SavedInventorySource:
         root, kind, ids, resolved, strategy_bytes, policy, landscape, identity,
         inventory_digests, payload_digests, domain,
     )
-    if not source.check_unchanged():
+    if completed is None and not source.check_unchanged():
         raise ValueError('Saved inventory source changed during verification')
     return source

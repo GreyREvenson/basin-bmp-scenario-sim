@@ -1,7 +1,7 @@
 """Scientific response inputs and mass-rate fields for one physical BMP.
 
-Response inputs are not completed replay evidence. They have no economic
-value and are not serialized as a physical inventory or a completed run.
+Response inputs have no economic value and are not serialized as a physical
+inventory or a completed evaluation.
 """
 from __future__ import annotations
 
@@ -17,19 +17,13 @@ OUTPUT_REMOVED = "removed"
 
 @dataclass(frozen=True)
 class BMPResponseInputs:
-    """Physical design and realized scientific response inputs for one BMP.
-
-    ``recovery_gains`` is absent when annual recovery must still be sampled.
-    A completed replay supplies its recorded gains, including an empty tuple
-    when the BMP has no recovery effect. The distinction prevents resampling.
-    """
+    """Fixed physical design and sampled scientific response inputs for one BMP."""
 
     choice: PlacementChoice
     design: BMPDesign
     efficiency_by_pollutant: tuple[tuple[tuple[str, float], ...], ...]
     failed: bool
     recovery_effect_scale: float
-    recovery_gains: tuple[float, ...] | None = None
 
     def efficiency_maps(self) -> list[dict[str, float]]:
         """Copy the immutable response-efficiency tuples into pathway mappings.

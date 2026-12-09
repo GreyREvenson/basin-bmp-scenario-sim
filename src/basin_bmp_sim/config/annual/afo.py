@@ -20,6 +20,7 @@ from basin_bmp_sim.common.table_normalization import (
 )
 from basin_bmp_sim.config.annual.assets import bundled_excretion_reference
 from basin_bmp_sim.config.annual.tables import _normalize_integer_identifier_value
+from basin_bmp_sim.config.annual.scopes import normalize_huc_id
 from basin_bmp_sim.common.statistics_validation import validate_named_parameter_stats
 from basin_bmp_sim.config.input_distributions import validate_stats_rows
 from basin_bmp_sim.science.afo.parameters import (
@@ -50,7 +51,7 @@ def _need_columns(df: pd.DataFrame, name: str, required: Sequence[str]) -> None:
 def reference_excretion_factors(
     path: str | Path | None = None,
 ) -> dict[str, dict[str, dict[str, Any]]]:
-    """Load native D384.1 rate statistics and required representative masses.
+    """Load D384.1 reference rate statistics and required representative masses.
 
     Parameters
     ----------
@@ -162,7 +163,7 @@ def _read_table(conn: sqlite3.Connection, name: str, *, optional: bool = False) 
     # AFO example GeoPackages expose operation point geometry and explanatory
     # per-record notes in QGIS. Neither is a numerical model input; in
     # particular, the notes field must not be mistaken for a distribution
-    # statistic in legacy concentration-increment mode.
+    # statistic in concentration-increment mode.
     model_columns = [col[1] for col in conn.execute(f'PRAGMA table_info("{name}")')
                      if str(col[1]).strip().lower() not in {"fid", "geom", "notes"}]
     projection = ", ".join('"' + col.replace('"', '""') + '"' for col in model_columns)
@@ -287,8 +288,7 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
                     excretion_factors_path: str | Path | None = None,
                     runoff_adjusted_export: bool = False,
                     reference_runoff_mm: float | None = None,
-                    feedlot_bmp_cps: Sequence[int] = (),
-                    include_cost_dimensions: bool = True) -> dict[str, Any]:
+                    feedlot_bmp_cps: Sequence[int] = ()) -> dict[str, Any]:
     """Load, validate and prepare AFO inputs for repeated realizations.
 
     Parameters
@@ -325,9 +325,6 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
         adjustment.
     feedlot_bmp_cps : Sequence[int]
         Practice codes explicitly configured to target feedlot sources.
-    include_cost_dimensions : bool
-        Whether to prepare optional physical dimensions needed by native
-        feedlot costing.
 
     Returns
     -------
@@ -361,8 +358,6 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
         eligibility = _read_table(conn, "afo_field_eligibility", optional=mode != "statistical")
         hydrology = _read_table(conn, "afo_hydrology", optional=mode != "statistical")
         recovery = _read_table(conn, "afo_feedlot_manure_effects", optional=True)
-        cost_dimensions = (_read_table(conn, "afo_feedlot_bmp_cost_dimensions", optional=True)
-                           if include_cost_dimensions else pd.DataFrame())
     operation_columns = ["afo_id", "pid", "feedlot_area_ha", "paved_pct", "allocation"]
     excretion_factors = {}
     if method == "concentration_increment":
@@ -394,8 +389,7 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
                          (animals, "afo_animals.afo_id"),
                          (fields, "afo_manure_fields.afo_id"),
                          (management, "afo_manure_management.afo_id"),
-                         (recovery, "afo_feedlot_manure_effects.afo_id"),
-                         (cost_dimensions, "afo_feedlot_bmp_cost_dimensions.afo_id")):
+                         (recovery, "afo_feedlot_manure_effects.afo_id")):
         _normalize_afo_ids(table, label)
     operations["pid"] = operations["pid"].astype(object)
     if operations["afo_id"].duplicated().any():
@@ -425,44 +419,6 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
         recovery["cps"] = cps_normalized
         if recovery.duplicated(["afo_id", "cps"]).any():
             raise ValueError("Duplicate afo_feedlot_manure_effects operation/CPS pair")
-    # Optional operation/CPS-specific cost dimensions. A feedlot BMP acts on
-    # the host parcel but its cost area is the treated feedlot footprint, not
-    # the parcel's entire area. Length-based costs have no defensible default.
-    cost_dimensions_by_op_cps: dict[tuple[str, int], dict[str, float]] = {}
-    if not cost_dimensions.empty:
-        _need_columns(cost_dimensions, "afo_feedlot_bmp_cost_dimensions", ["afo_id", "cps"])
-        allowed = {int(c) for c in feedlot_bmp_cps}
-        for index, row in cost_dimensions.iterrows():
-            op_id = str(row["afo_id"]).strip()
-            if op_id not in op_ids:
-                raise ValueError(
-                    f"afo_feedlot_bmp_cost_dimensions row {index}: unknown AFO {op_id!r}"
-                )
-            cps = int(_integer_pid(row["cps"], "afo_feedlot_bmp_cost_dimensions.cps"))
-            if cps not in allowed:
-                raise ValueError(
-                    f"afo_feedlot_bmp_cost_dimensions[{op_id}/{cps}]: "
-                    "CPS must be configured in feedlot_bmp_cps"
-                )
-            key = (op_id, cps)
-            if key in cost_dimensions_by_op_cps:
-                raise ValueError(f"Duplicate AFO feedlot cost dimensions for {op_id}/CPS {cps}")
-            dims = {}
-            for field in ("cost_area_ha", "cost_length_m"):
-                label = f"afo_feedlot_bmp_cost_dimensions[{op_id}/{cps}]"
-                supplied = validate_named_parameter_stats(
-                    row, field, label, low=0., exclusive_low=True,
-                )
-                if supplied:
-                    if set(supplied) != {"value"} or pd.isna(row.get(field)):
-                        raise ValueError(f"{label}: {field} must be a fixed scalar")
-                    dims[field] = float(supplied["value"])
-            if not dims:
-                raise ValueError(
-                    f"afo_feedlot_bmp_cost_dimensions[{op_id}/{cps}] "
-                    "requires cost_area_ha and/or cost_length_m"
-                )
-            cost_dimensions_by_op_cps[key] = dims
     area_by_pid = dict(zip(parcels["pid"].astype(str), parcels["area_ha"].astype(float)))
     prepared_operations = []
     for k, row in operations.iterrows():
@@ -674,17 +630,24 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
             if float(row["eligible"]) not in (0., 1.):
                 raise ValueError("AFO eligibility must be 0 or 1")
             eligible_by_pid[pid] = bool(float(row["eligible"]))
-        # Inheritance: parcel-specific -> HUC12 -> NULL-pid domain default.
-        # HUC12 keys are resolved from the canonical parcel_huc12 table.
+        # Inheritance: parcel-specific -> HUC -> NULL-pid domain default.
         mapping = {}
         if parcel_path is not None:
             with closing(sqlite3.connect(Path(parcel_path).resolve().as_uri() + "?mode=ro", uri=True)) as con:
                 names = {x[0] for x in con.execute("SELECT name FROM sqlite_master")}
                 if "parcel_huc12" in names:
-                    cols = {info[1] for info in con.execute("PRAGMA table_info(parcel_huc12)")}
-                    huc_col = "huc_id" if "huc_id" in cols else "huc12"
-                    mapping = {str(int(pid)): str(huc) for pid, huc in
-                               con.execute(f"SELECT pid,{huc_col} FROM parcel_huc12")}
+                    raise ValueError("Replace obsolete parcel_huc12 with parcel_huc using huc_id identifiers")
+                if "parcel_huc" in names:
+                    cols = {info[1] for info in con.execute("PRAGMA table_info(parcel_huc)")}
+                    if not {"pid", "huc_id"}.issubset(cols):
+                        raise ValueError("parcel_huc requires pid and huc_id columns")
+                    for pid, huc in con.execute("SELECT pid,huc_id FROM parcel_huc"):
+                        key = _integer_pid(pid, "parcel_huc.pid")
+                        if key in mapping:
+                            raise ValueError(f"Duplicate parcel_huc pid {key}")
+                        mapping[key] = normalize_huc_id(huc)
+        if "huc12" in hydrology.columns:
+            raise ValueError("afo_hydrology requires huc_id rather than obsolete huc12")
         # The legacy runoff override has been removed. Reject even a NULL
         # column to prevent silently retaining an obsolete GeoPackage schema.
         unsupported = [column for column in hydrology.columns
@@ -699,20 +662,20 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
         for _, row in hydrology.iterrows():
             rec = row.to_dict()
             pid_value = rec.get("pid")
-            huc_value = rec.get("huc12")
+            huc_value = rec.get("huc_id")
             has_pid = pid_value is not None and not pd.isna(pid_value)
             has_huc = huc_value is not None and not pd.isna(huc_value)
             if has_pid and has_huc:
-                raise ValueError("afo_hydrology row cannot specify both pid and huc12")
+                raise ValueError("afo_hydrology row cannot specify both pid and huc_id")
             if has_pid:
                 pid = _integer_pid(pid_value, "afo_hydrology.pid")
                 if pid not in area_by_pid or pid in by_pid:
                     raise ValueError(f"Unknown/duplicate AFO hydrology pid {pid}")
                 by_pid[pid] = rec
             elif has_huc:
-                key = str(huc_value).strip()
+                key = normalize_huc_id(huc_value)
                 if key in by_huc:
-                    raise ValueError(f"Duplicate AFO hydrology huc12 {key}")
+                    raise ValueError(f"Duplicate AFO hydrology huc_id {key}")
                 by_huc[key] = rec
             else:
                 if default is not None:
@@ -762,7 +725,6 @@ def load_afo_inputs(path: str | Path, parcels: pd.DataFrame, pollutants: Sequenc
             "manure_concentration_increments": prepared_increments,
             "management": prepared_management,
             "feedlot_manure_effects": prepared_recovery,
-            "feedlot_cost_dimensions": cost_dimensions_by_op_cps,
             "eligible": eligible_by_pid, "hydrology": hydrology_by_pid,
             "surface_pathway": surface_pathway, "method": method, "mode": mode,
             "runoff_adjusted_export": runoff_adjusted_export,

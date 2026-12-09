@@ -54,7 +54,7 @@ def _saved_study(root, *, source_kind='standalone', external=False):
                 INSERT INTO parcels VALUES ('a', 2, 400), ('b', 3, 400);
             ''')
             database.commit()
-        (generation / 'costs.csv').write_text('cps,unit,value\n340,USD/project,100\n', encoding='utf-8')
+        (generation / 'costs.csv').write_text('cps,cost_component,unit,value\n340,installation,USD/project,100\n', encoding='utf-8')
         strategy_path.write_text(yaml.safe_dump(physical), encoding='utf-8')
     saved = root / 'saved'
     if source_kind == 'standalone':
@@ -71,7 +71,7 @@ def _saved_study(root, *, source_kind='standalone', external=False):
     configuration = {
         'schema_version': 1, 'evaluation': '../generation/evaluation.yaml',
         'strategies': [{'name': 'saved', 'inventory_source': '../saved'}],
-        'streaming': {'retention': 'detailed', 'batch_size': 2, 'quantile_sample_size': 20},
+        'execution': {'retention': 'detailed', 'batch_size': 2, 'quantile_sample_size': 20},
         'plots': {'kinds': ['distribution'], 'metric': 'recharge_volume', 'location': 'basin'},
     }
     path = folder / 'study.yaml'
@@ -216,7 +216,7 @@ def test_saved_study_rejects_generation_overrides(tmp_path, extra):
 
 
 def test_saved_study_rejects_decoupled_workflow(tmp_path):
-    """Reject saved-source entries before reserving a decoupled study directory.
+    """Reject an obsolete workflow selector before reserving study outputs.
 
     Parameters
     ----------
@@ -226,10 +226,10 @@ def test_saved_study_rejects_decoupled_workflow(tmp_path):
     configuration, _, _ = _saved_study(tmp_path / 'inputs')
     data = yaml.safe_load(configuration.read_text(encoding='utf-8'))
     data['workflow'] = 'decoupled'
-    del data['streaming']
+    del data['execution']
     configuration.write_text(yaml.safe_dump(data), encoding='utf-8')
     output = tmp_path / 'output'
-    with pytest.raises(ValueError, match='inventory_source requires the streaming workflow'):
+    with pytest.raises(ValueError, match='study: missing or unknown fields'):
         study.run_study(configuration, output)
     assert not output.exists()
 
@@ -306,7 +306,7 @@ def test_saved_verification_uses_original_records_and_portable_source_identity(t
         raise AssertionError('Saved inventory verification must not regenerate physical records')
 
     monkeypatch.setattr(BMPStrategy, 'generate', unexpected_generation)
-    prepared = prepare_verification_study(configuration, require_streaming=True)
+    prepared = prepare_verification_study(configuration, require_parallel_batches=True)
     assert prepared.strategies[0][2] == (2, 5)
     assert saved in prepared.protected
     result = accept_study(configuration)

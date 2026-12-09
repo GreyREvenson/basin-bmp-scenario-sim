@@ -9,6 +9,7 @@ import re
 import yaml
 
 from basin_bmp_sim.analysis.objectives import validate_objective
+from basin_bmp_sim.analysis.attributed_trajectories import parse_trajectory
 from basin_bmp_sim.common.io import decode_yaml
 from basin_bmp_sim.common.paths import confined_child, validate_output_paths
 from basin_bmp_sim.common.provenance import (
@@ -43,29 +44,22 @@ def _boolean(value, label):
     return value
 
 
-def _workflow_options(cfg):
-    """Validate workflow-specific execution and record-retention settings.
+def _execution_options(cfg):
+    """Validate execution and retention settings for the ensemble engine.
 
     Parameters
     ----------
     cfg : dict
-        Study configuration containing execution workflow, optional streaming
-        controls, and publication/analysis settings.
+        Study configuration containing an optional ``execution`` mapping.
 
     Returns
     -------
-    tuple
-        Workflow name, GIS-export flag, and validated streaming options.
+    dict
+        Validated worker, batching and result-retention options.
     """
-    workflow = cfg.get('workflow', 'streaming')
-    if workflow not in ('streaming', 'decoupled'):
-        raise ValueError('workflow must be streaming or decoupled')
-    if (workflow == 'decoupled' and 'streaming' in cfg) or (workflow == 'streaming' and 'gis_tables' in cfg):
-        raise ValueError('Specify only options for the selected workflow')
-    gis = _boolean(cfg.get('gis_tables', False), 'gis_tables')
-    options = cfg.get('streaming', {})
+    options = cfg.get('execution', {})
     fields(options, set(), {'retention', 'workers', 'batch_size', 'quantile_sample_size',
-                           'spatial', 'detail_ids', 'retain_metrics'}, 'streaming options')
+                           'spatial', 'detail_ids', 'retain_metrics'}, 'execution options')
     for key, low in (('workers', 1), ('batch_size', 1), ('quantile_sample_size', 0)):
         if key in options:
             integer(options[key], key, low)
@@ -76,7 +70,7 @@ def _workflow_options(cfg):
     if 'detail_ids' in options:
         for i in list_value(options['detail_ids'], 'detail_ids'):
             integer(i, 'detail_id', 1)
-    return workflow, gis, options
+    return options
 
 
 def _validate_analysis_options(analysis, metrics):
@@ -92,7 +86,12 @@ def _validate_analysis_options(analysis, metrics):
         baseline flags.
     """
     fields(analysis, set(), {'budget_usd', 'cost_effectiveness', 'objectives',
-                            'scientific_comparability_confirmed', 'pareto_significant_digits'}, 'analysis options')
+                            'scientific_comparability_confirmed', 'pareto_significant_digits',
+                            'analysis_mode', 'trajectory'}, 'analysis options')
+    if analysis.get('analysis_mode', 'summary') not in ('summary', 'records'):
+        raise ValueError('analysis_mode must be summary or records')
+    if 'trajectory' in analysis and analysis.get('analysis_mode', 'summary') != 'records':
+        raise ValueError('An analysis trajectory requires analysis_mode: records')
     if 'budget_usd' in analysis:
         finite(analysis['budget_usd'], 'budget_usd', nonnegative=True)
     if 'cost_effectiveness' in analysis:
@@ -181,22 +180,44 @@ def prepare_study(source, root):
     raw = source.read_bytes()
     cfg = decode_yaml(raw)
     fields(cfg, {'schema_version', 'evaluation', 'strategies'},
-           {'workflow', 'streaming', 'gis_tables', 'analysis', 'plots', 'strategy_defaults'}, 'study')
+           {'execution', 'analysis', 'plots', 'strategy_defaults'}, 'study')
     if integer(cfg['schema_version'], 'study schema') != 1:
         raise ValueError('Unsupported study schema')
-    workflow, gis, options = _workflow_options(cfg)
+    options = _execution_options(cfg)
     evaluation = (source.parent / text(cfg['evaluation'], 'evaluation')).resolve(strict=True)
     ev_raw = evaluation.read_bytes()
     ev = decode_yaml(ev_raw)
     evaluation_plan = parse_evaluation(ev)
     metrics, targets = evaluation_plan.metrics, evaluation_plan.targets
+    if evaluation_plan.diagnostics and options.get('retention', 'compact') != 'detailed' and not options.get('detail_ids'):
+        raise ValueError('Scientific diagnostics require detailed retention or selected detail_ids')
     if 'retain_metrics' in options:
         if options.get('retention', 'compact') != 'compact' or not set(list_value(options['retain_metrics'], 'retain_metrics')) <= {m.name for m in metrics}:
             raise ValueError('retain_metrics must select declared metrics in compact mode')
     analysis = cfg.get('analysis', {})
     _validate_analysis_options(analysis, metrics)
+    if 'trajectory' in analysis:
+        requested_trajectory = parse_trajectory(analysis['trajectory'], metrics, targets)
+        if evaluation_plan.trajectory is None and not evaluation_plan.diagnostics:
+            raise ValueError('Analysis trajectories require evaluation attribution or diagnostics')
+        if requested_trajectory and any(row.get('reference') for row in requested_trajectory.get('response_grids', [])) and not evaluation_plan.diagnostics:
+            raise ValueError('An analysis reference requires scientific diagnostics')
     plots = cfg.get('plots', {})
     _validate_plot_options(plots, metrics)
+    if analysis.get('analysis_mode') == 'records':
+        retention = options.get('retention', 'compact')
+        if retention == 'summary' and not options.get('detail_ids'):
+            raise ValueError('Records analysis requires retained evaluations; choose compact or detailed retention')
+        if retention == 'compact' and 'retain_metrics' in options and not options.get('detail_ids'):
+            retained = set(options['retain_metrics'])
+            required = {target['metric'] for target in targets}
+            required.update(spec['metric'] for spec in analysis.get('objectives', []))
+            if 'cost_effectiveness' in analysis:
+                required.add(analysis['cost_effectiveness']['metric'])
+            if 'metric' in plots:
+                required.add(plots['metric'])
+            if not retained or not required <= retained:
+                raise ValueError('Records analysis and plot metrics must be retained by execution.retain_metrics')
 
     inputs = {f'evaluation:{label}': path for label, path in evaluation_input_paths(ev, evaluation.parent).items()}
     protected = [source, evaluation, Path(__file__).resolve().parents[1], external_factory_source(ev['factory']), *inputs.values()]
@@ -217,8 +238,6 @@ def prepare_study(source, root):
         rel = f'runs/{name}'
         if 'inventory_source' in row:
             fields(row, {'name', 'inventory_source'}, set(), 'saved-inventory study strategy')
-            if workflow != 'streaming':
-                raise ValueError('inventory_source requires the streaming workflow')
             inventory_root = (source.parent / text(row['inventory_source'], 'inventory_source')).resolve(strict=True)
             saved = load_inventory_source(inventory_root)
             selected = saved.select_ids(evaluation_plan.experiment.inventory_ids
@@ -248,15 +267,14 @@ def prepare_study(source, root):
                 protected.append(path)
                 inputs[f'landscape:{name}:{path}'] = path
         entries.append(entry)
-        rows.append(dict(name=name, stream_dir=rel) if workflow == 'streaming' else
-                    dict(name=name, inventory_dir=f'{rel}/inventories', evaluation_dir=f'{rel}/evaluation'))
+        rows.append(dict(name=name, results_dir=rel))
     if analysis.get('objectives') and (not analysis.get('scientific_comparability_confirmed') or len(rows) < 2):
         raise ValueError('Pareto comparison requires at least two scientifically comparable strategies and explicit confirmation')
     validate_output_paths([root], [*protected, *(p for x in inputs.values() for p in sqlite_companions(x))])
     analysis_cfg = dict(schema_version=1, strategies=rows, targets=targets, **analysis)
     analysis_raw = yaml.safe_dump(analysis_cfg, sort_keys=False).encode('utf-8')
-    plan = dict(schema_version=1, kind='bmp_study_plan', workflow=workflow, evaluation=str(evaluation),
-                strategies=entries, streaming=options, gis_tables=gis, plots=plots,
+    plan = dict(schema_version=2, kind='bmp_study_plan', evaluation=str(evaluation),
+                strategies=entries, execution=options, plots=plots,
                 configuration_sha256=configs, analysis_sha256=sha256(analysis_raw).hexdigest(),
                 assets=snapshot_assets(inputs), software=scientific_software_manifest(ev['factory']))
     return raw, analysis_raw, plan, inputs, ev['factory']

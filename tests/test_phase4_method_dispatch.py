@@ -20,10 +20,11 @@ from basin_bmp_sim.science.formulations.methods import (
 )
 from basin_bmp_sim.science.annual.realization import AnnualModelRealization
 from basin_bmp_sim.science.annual.context import AnnualScientificContext
-from basin_bmp_sim.execution.annual.generation import AnnualPlacementGenerator
-from basin_bmp_sim.execution.annual.context import AnnualPlacementContext
-from annual_input_fixtures import native_inputs, science_inputs
-from test_phase2_scenario_generation import _case, _capture
+from annual_input_fixtures import evaluate_payload, fixed_inventory, science_inputs
+from basin_bmp_sim.science.annual.evaluator import _physical_placement
+from basin_bmp_sim.science.bmp_response.records import BMPResponseInputs
+from basin_bmp_sim.science.bmp_response.sampling import sample_bmp_response
+from annual_case_fixtures import _case
 
 
 def test_approved_formulations_bind_existing_kernels():
@@ -115,7 +116,7 @@ def test_runoff_and_nutrient_registry_dispatch_actually_executed(tmp_path, monke
     monkeypatch : pytest.MonkeyPatch
         Fixture for temporarily replacing attributes, paths or environment values.
     """
-    base, cfg, seed = _case("mixed_budget", tmp_path)
+    base, cfg, seed = _case("mixed_plet")
     calls = {"runoff": 0, "nutrients": 0}
     for family, identifier in (("runoff", "plet_curve_number"), ("nutrients", "plet_emc")):
         current = PROCESS_IMPLEMENTATIONS[family][identifier]
@@ -172,8 +173,9 @@ def test_published_plet_diagnostics_use_resolved_process_methods(tmp_path, monke
         monkeypatch.setitem(PROCESS_IMPLEMENTATIONS[family], identifier,
                             ProcessImplementation(family, identifier, compute))
 
-    output, _ = _capture(monkeypatch, tmp_path, "mixed_budget")
-    diagnostics = output["tables"]["load_parameters/s1.parquet"]
+    payload, cfg, seed = _case("mixed_plet")
+    _, _, output = evaluate_payload(payload, cfg, seed)
+    diagnostics = output["tables"]["load_parameters"][0]
     expected = {
         "event_rainfall_in": 1.0, "event_runoff_in": 0.5,
         "annual_storm_runoff_in": 4.0, "annual_runoff_in": 6.0,
@@ -181,8 +183,8 @@ def test_published_plet_diagnostics_use_resolved_process_methods(tmp_path, monke
     }
     for stage in ("initial", "final"):
         for field, value in expected.items():
-            assert diagnostics[f"{stage}_{field}"] == [value]
-    assert diagnostics["initial_surface_tss_load_rate_kg_ha_yr"] == [23.0]
+            assert diagnostics[f"{stage}_{field}"] == value
+    assert diagnostics["initial_surface_tss_load_rate_kg_ha_yr"] == 23.0
 
 
 def test_bmp_response_registry_dispatch_used_by_realization(tmp_path, monkeypatch):
@@ -195,7 +197,7 @@ def test_bmp_response_registry_dispatch_used_by_realization(tmp_path, monkeypatc
     monkeypatch : pytest.MonkeyPatch
         Fixture for temporarily replacing attributes, paths or environment values.
     """
-    base, cfg, seed = _case("mixed_budget", tmp_path)
+    base, cfg, seed = _case("mixed_plet")
     events = []
     family = "infield"
     method = RESPONSE_IMPLEMENTATIONS[family]["plet_pathway_efficiency"]
@@ -227,18 +229,13 @@ def test_bmp_response_registry_dispatch_used_by_realization(tmp_path, monkeypatc
     )
     # Limit the choices to an in-field BMP for the injected dispatch check.
     base["bmp_cps"] = [340]
-    base["bmp_selection_probs"] = [1.0]
-    inputs = native_inputs(base)
-    ctx = AnnualScientificContext(cfg, inputs.science, logging.getLogger("phase4.bmp"), seed)
-    generation = AnnualPlacementContext(cfg, inputs.science, inputs.placement, ctx.logger, seed)
-    generation.rng = ctx.rng
+    ctx = AnnualScientificContext(cfg, science_inputs(base), logging.getLogger("phase4.bmp"), seed)
     scientific = AnnualModelRealization.initialize(ctx, ctx.logger)
-    generator = AnnualPlacementGenerator(generation, cfg)
-    placement = generator.next_realization(generation)
-    assert placement.choice.cps == 340
+    choice, design = _physical_placement(ctx, fixed_inventory(base)["placements"][0], {})
+    efficiencies, failed, scale = sample_bmp_response(ctx, choice.cps, identity=(choice.pid, choice.cps))
+    placement = BMPResponseInputs(choice, design, efficiencies, failed, scale)
     pending = scientific.apply_placement(placement, 1)
     assert len(events) == 1 and events[0] is scientific.response_state
-    generator.complete_placement(generation, placement, recovery_gains=pending.recovery_gains)
     scientific.complete_placement(pending)
 
 

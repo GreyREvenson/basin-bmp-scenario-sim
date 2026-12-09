@@ -1,44 +1,31 @@
-# Example East Fork (OH) watershed configuration (synthetic data)
-verbose: True
-random_seed: 42
-
-outputs: ../../outputs/run_lit_stochastic
+# Scientific assumptions and inputs for the bundled annual evaluator.
 domain: domain.gpkg
 parcels: parcels.gpkg
 outlets: outlets.gpkg
 bmp_efficiency: bmp_efficiency.csv
-bmp_cost: bmp_cost.csv
-
-pollutants: ["TN", "TP", "TSS"]
-cps: [340, 329, 590, 412, 656, 313]
-
-# Illustrative AFO sources; background loads are assumed to exclude these sources.
-# Feedlot CPS 313 is available for fixed-inventory scientific evaluation.
-# Native selection excludes it because no feedlot cost estimates are supplied.
+pollutants:
+- TN
+- TP
+- TSS
+cps:
+- 340
+- 329
+- 590
+- 412
+- 656
+- 313
 animal_operations: animal_operations.gpkg
-feedlot_bmp_cps: [313]
-bmp_sel: field_practice_weights.csv
+feedlot_bmp_cps:
+- 313
 manure_loading:
   method: mass_based
   surface_pathway: surface
   excretion_factors: excretion_factors.csv
-
 load_generation:
   mode: statistical
-
-# using statistical load generation, one areal load rate is sampled per parcel and pollutant and then partitioned across defined pathways
 pollutant_load_rate_pathway_fractions:
-  surface: 0.30
-  shallow subsurface: 0.40
-  deep subsurface: 0.30
-
-n_scenarios: 10
-bmp_limit_n: 500
-buffer_depth_ft: 35
-
-parallel:
-  n_jobs: 10
-
-bmp_sel_prob_via_costs: False
+  surface: 0.3
+  shallow subsurface: 0.4
+  deep subsurface: 0.3
 bmp_fail_rate: 0.25
 bmp_fail_reduction: 0.25

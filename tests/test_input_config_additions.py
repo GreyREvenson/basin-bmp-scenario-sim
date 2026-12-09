@@ -1,8 +1,8 @@
 """Regression tests for input config additions."""
 
 from __future__ import annotations
-from basin_bmp_sim.config.annual import spatial, strategy
-from basin_bmp_sim.config.annual.settings import apply_config_defaults
+from basin_bmp_sim.config.annual import spatial
+from basin_bmp_sim.config.annual.settings import apply_config_defaults, normalize_config, validate_config
 
 import pandas as pd
 import pytest
@@ -11,12 +11,8 @@ import basin_bmp_sim.config.annual.inputs as input_config
 import basin_bmp_sim.config.annual.plet_rusle as plet_inputs
 from basin_bmp_sim.config.keys import (
     CFG_CPS,
-    CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS,
-    CFG_DETERMINISTIC_BMP_TYPE_ORDER,
-    CFG_DETERMINISTIC_PARCEL_ORDER,
     CFG_LOAD_GENERATION,
     CFG_OUTLETS,
-    CFG_OUTPUTS,
     CFG_PARCELS,
     CFG_POLLUTANTS,
 )
@@ -87,15 +83,13 @@ class _NullScope:
         return False
 
 
-def test_apply_config_defaults_disables_deterministic_parcel_order() -> None:
-    """Verify apply config defaults disables deterministic parcel order."""
+def test_apply_config_defaults_only_adds_scientific_settings() -> None:
+    """Apply only scientific defaults, leaving physical generation to the strategy."""
     cfg = {}
 
     apply_config_defaults(cfg)
 
-    assert cfg[CFG_DETERMINISTIC_PARCEL_ORDER] is False
-    assert cfg[CFG_DETERMINISTIC_BMP_TYPE_ORDER] is False
-    assert cfg[CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS] is False
+    assert cfg == {"bmp_fail_rate": 0.0, "bmp_fail_reduction": 0.25, "load_generation": {}}
 
 
 def test_build_parcel_down_map_trims_normalized_edge_ids() -> None:
@@ -131,7 +125,6 @@ def test_load_and_validate_all_rejects_non_mapping_load_generation(monkeypatch, 
     """
     logger = DummyLogger()
     cfg = {
-        CFG_OUTPUTS: str(tmp_path / "outputs"),
         CFG_PARCELS: "parcels.gpkg",
         CFG_OUTLETS: "outlets.gpkg",
         CFG_POLLUTANTS: ["TN"],
@@ -146,7 +139,6 @@ def test_load_and_validate_all_rejects_non_mapping_load_generation(monkeypatch, 
     monkeypatch.setattr(spatial, "_load_parcels", lambda cfg, domain, logger: pd.DataFrame({"pid": [1]}))
     monkeypatch.setattr(spatial, "_load_parcel_graph", lambda cfg, logger: pd.DataFrame(columns=["pid", "pid_down"]))
     monkeypatch.setattr(spatial, "_load_parcel_outlets", lambda cfg, logger: pd.DataFrame({"pid": [1], "oid": ["O1"]}))
-    monkeypatch.setattr(strategy, "_load_parcel_selection", lambda cfg, parcels, logger: pd.DataFrame({"pid": [1], "probability": [1.0]}))
     monkeypatch.setattr(input_config, "_load_pollutants", lambda cfg: ["TN"])
     monkeypatch.setattr(input_config, "_load_cps", lambda cfg: [329])
 
@@ -166,7 +158,6 @@ def test_load_and_validate_all_rejects_unsupported_load_generation_mode(monkeypa
     """
     logger = DummyLogger()
     cfg = {
-        CFG_OUTPUTS: str(tmp_path / "outputs"),
         CFG_PARCELS: "parcels.gpkg",
         CFG_OUTLETS: "outlets.gpkg",
         CFG_POLLUTANTS: ["TN"],
@@ -181,7 +172,6 @@ def test_load_and_validate_all_rejects_unsupported_load_generation_mode(monkeypa
     monkeypatch.setattr(spatial, "_load_parcels", lambda cfg, domain, logger: pd.DataFrame({"pid": [1]}))
     monkeypatch.setattr(spatial, "_load_parcel_graph", lambda cfg, logger: pd.DataFrame(columns=["pid", "pid_down"]))
     monkeypatch.setattr(spatial, "_load_parcel_outlets", lambda cfg, logger: pd.DataFrame({"pid": [1], "oid": ["O1"]}))
-    monkeypatch.setattr(strategy, "_load_parcel_selection", lambda cfg, parcels, logger: pd.DataFrame({"pid": [1], "probability": [1.0]}))
     monkeypatch.setattr(input_config, "_load_pollutants", lambda cfg: ["TN"])
     monkeypatch.setattr(input_config, "_load_cps", lambda cfg: [329])
 
@@ -202,7 +192,6 @@ def test_load_and_validate_all_accepts_mixed_case_plet_mode_and_builds_maps(monk
     logger = DummyLogger()
 
     cfg = {
-        CFG_OUTPUTS: str(tmp_path / "outputs"),
         CFG_PARCELS: "parcels.gpkg",
         CFG_OUTLETS: "outlets.gpkg",
         CFG_POLLUTANTS: ["TN"],
@@ -233,11 +222,6 @@ def test_load_and_validate_all_accepts_mixed_case_plet_mode_and_builds_maps(monk
                 "oid": ["O1", "O2", "O1", "O2", "O3"],
             }
         ),
-    )
-    monkeypatch.setattr(
-        strategy,
-        "_load_parcel_selection",
-        lambda cfg, parcels, logger: pd.DataFrame({"pid": [1, 2], "probability": [0.5, 0.5]}),
     )
     monkeypatch.setattr(input_config, "_load_pollutants", lambda cfg: ["TN"])
     monkeypatch.setattr(input_config, "_load_cps", lambda cfg: [329])

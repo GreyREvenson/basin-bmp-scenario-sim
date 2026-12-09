@@ -3,8 +3,8 @@
 The model uses canonical internal units. When a numeric input row supplies a
 ``unit`` or ``units`` value, this module validates that unit and converts all
 statistics for the row to the canonical internal unit before sampling. Rows
-that omit unit metadata retain the historical contract and are assumed to
-already use canonical units.
+that omit unit metadata are assumed to already use the documented canonical
+units for their scientific quantity.
 
 Only unambiguous multiplicative conversions are supported. In particular,
 RUSLE R and K factors are not independently converted between empirical unit

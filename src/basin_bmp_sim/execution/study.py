@@ -1,7 +1,7 @@
 """Evaluate generated or saved inventory ensembles and report completed studies.
 
-This is orchestration only: the underlying simulation and analysis contracts
-remain authoritative. A study has one shared scientific evaluation definition.
+One batch engine performs scientific evaluation and saves transactional results.
+A study has one shared scientific evaluation definition.
 """
 from __future__ import annotations
 
@@ -36,8 +36,8 @@ def run_study(study_path, output_dir, *, resume=False, workers=None):
         Whether to reopen and verify an existing checkpoint instead of reserving
         a fresh run.
     workers : int or None, optional
-        Override for streaming evaluator process count; None uses the study
-        configuration.
+        Override for evaluator process count; None uses the study's
+        ``execution`` settings.
 
     Returns
     -------
@@ -47,9 +47,6 @@ def run_study(study_path, output_dir, *, resume=False, workers=None):
     source = Path(study_path).resolve(strict=True)
     root = Path(output_dir).resolve()
     raw, analysis_raw, plan, inputs, factory = prepare_study(source, root)
-    workflow = plan['workflow']
-    if workflow != 'streaming' and (resume or workers is not None):
-        raise ValueError('Resume and worker overrides are available for streaming studies only')
     if workers is not None:
         integer(workers, 'workers', 1)
     open_study_checkpoint(root, plan, raw, analysis_raw, resume=resume)
@@ -60,30 +57,23 @@ def run_study(study_path, output_dir, *, resume=False, workers=None):
         check_inline_strategies(root, plan)
         path = confined_child(root, row['directory'])
         print(f"Study strategy: {row['name']}", flush=True)
-        if workflow == 'streaming':
-            from basin_bmp_sim.execution.stream_inventory import stream_ensemble
+        from basin_bmp_sim.execution.stream_inventory import stream_ensemble
 
-            options = dict(plan['streaming'])
-            if workers is not None:
-                options['workers'] = workers
-            source_kind = 'inventory' if 'inventory_source' in row else 'strategy'
-            physical_source = row['inventory_source'] if source_kind == 'inventory' else row['strategy']
-            stream_ensemble(physical_source, plan['evaluation'], path, source_kind=source_kind,
-                            resume=resume and path.exists() and any(path.iterdir()),
-                            budget_usd=analysis.get('budget_usd'), cost_effectiveness=analysis.get('cost_effectiveness'),
-                            **options)
-        else:
-            from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
-            from basin_bmp_sim.execution.generate_inventory import generate_inventories
-
-            generate_inventories(row['strategy'], path / 'inventories', gis_tables=plan['gis_tables'])
-            evaluate_ensemble(plan['evaluation'], path / 'inventories', path / 'evaluation')
-        runs.update(strategy_manifest_digests(root, workflow, row))
+        options = dict(plan['execution'])
+        if workers is not None:
+            options['workers'] = workers
+        source_kind = 'inventory' if 'inventory_source' in row else 'strategy'
+        physical_source = row['inventory_source'] if source_kind == 'inventory' else row['strategy']
+        stream_ensemble(physical_source, plan['evaluation'], path, source_kind=source_kind,
+                        resume=resume and path.exists() and any(path.iterdir()),
+                        budget_usd=analysis.get('budget_usd'), cost_effectiveness=analysis.get('cost_effectiveness'),
+                        **options)
+        runs.update(strategy_manifest_digests(root, row))
     check_study_inputs(plan, inputs, factory)
     return publish_completed_study(root, plan, raw, analysis_raw, runs)
 
 
-def report_study(study_dir, output_dir=None):
+def report_study(study_dir, output_dir=None, *, diagnostics=False):
     """Analyze and plot an already completed study, without scientific execution.
 
     Parameters
@@ -92,6 +82,9 @@ def report_study(study_dir, output_dir=None):
         Directory containing the completed study checkpoint and child runs.
     output_dir : str or pathlib.Path or None, optional
         New report directory; None uses the study's default report subdirectory.
+    diagnostics : bool, optional
+        Whether to export complete retained scientific diagnostic tables into
+        the report directory. Requires records analysis and detailed results.
 
     Returns
     -------
@@ -111,7 +104,8 @@ def report_study(study_dir, output_dir=None):
     from basin_bmp_sim.analysis.reporting.inventory_figures import plot_report
     from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
 
-    report = analyze_strategies(confined_child(root, 'analysis.yaml'), out / 'decision_report.json')
+    report = analyze_strategies(confined_child(root, 'analysis.yaml'), out / 'decision_report.json',
+                               diagnostics_dir=out / 'diagnostics' if diagnostics else None)
     index = plot_report(report, out / 'figures', **plan['plots'])
     return publish_study_report(root, out, plan, manifest, report, index)
 
@@ -133,8 +127,8 @@ def run_main(argv=None):
     parser = argparse.ArgumentParser(description='Execute all strategies in a study.')
     parser.add_argument('study')
     parser.add_argument('output_dir')
-    parser.add_argument('--resume', action='store_true', help='Resume streaming studies')
-    parser.add_argument('--workers', type=int, help='Override streaming worker count')
+    parser.add_argument('--resume', action='store_true', help='Resume an interrupted primary study run')
+    parser.add_argument('--workers', type=int, help='Override the execution worker count')
     args = parser.parse_args(argv)
     try:
         print(run_study(args.study, args.output_dir, resume=args.resume, workers=args.workers))
@@ -160,9 +154,10 @@ def report_main(argv=None):
     parser = argparse.ArgumentParser(description='Analyze a completed study and generate its plots.')
     parser.add_argument('study_dir')
     parser.add_argument('--output-dir', help='New report directory (default: STUDY_DIR/report)')
+    parser.add_argument('--diagnostics', action='store_true', help='Export complete retained scientific diagnostic tables')
     args = parser.parse_args(argv)
     try:
-        print(report_study(args.study_dir, args.output_dir))
+        print(report_study(args.study_dir, args.output_dir, diagnostics=args.diagnostics))
     except (OSError, ValueError, KeyError, TypeError, ImportError, sqlite3.Error, yaml.YAMLError) as exc:
         parser.exit(2, f'Error: {exc}\n')
     return 0

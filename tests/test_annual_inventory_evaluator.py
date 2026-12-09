@@ -11,7 +11,7 @@ from basin_bmp_sim.contracts.evaluation import MetricSpec
 from basin_bmp_sim.execution.evaluation import evaluate_inventory
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from annual_input_fixtures import science_inputs
-from test_phase2_scenario_generation import _case
+from annual_case_fixtures import _case
 from test_input_scopes import inputs, write_tables, plet_domain_tables
 
 
@@ -39,7 +39,7 @@ def _inventory(codes=(340, 412, 656)):
     return strategy.generate(1, 33)
 
 
-@pytest.mark.parametrize('case', ['mixed_budget', 'statistical_multi'])
+@pytest.mark.parametrize('case', ['mixed_plet', 'statistical_multi'])
 def test_fixed_inventory_repeated_evaluation(case, tmp_path, monkeypatch):
     """Verify fixed inventory repeated evaluation.
 
@@ -52,7 +52,7 @@ def test_fixed_inventory_repeated_evaluation(case, tmp_path, monkeypatch):
     monkeypatch : pytest.MonkeyPatch
         Fixture for temporarily replacing attributes, paths or environment values.
     """
-    shared, cfg, _ = _case(case, tmp_path)
+    shared, cfg, _ = _case(case)
     inventory = _inventory()
     original = copy.deepcopy(inventory)
     logger = logging.getLogger('annual-inventory-test')
@@ -68,9 +68,8 @@ def test_fixed_inventory_repeated_evaluation(case, tmp_path, monkeypatch):
             Keyword options used to configure the synthetic input or patched call.
         """
         raise AssertionError('Physical implementation or cost was resampled')
-    monkeypatch.setattr('basin_bmp_sim.execution.annual.generation.sample_bmp_design', forbidden)
-    monkeypatch.setattr('basin_bmp_sim.execution.annual.generation.AnnualPlacementGenerator.next_realization', forbidden)
-    monkeypatch.setattr('basin_bmp_sim.execution.annual.context.AnnualPlacementContext._get_bmp_cost', forbidden)
+    monkeypatch.setattr('basin_bmp_sim.bmp_generation.designs.sample_bmp_design', forbidden)
+    monkeypatch.setattr(BMPStrategy, 'generate', forbidden)
     metrics = tuple(MetricSpec(f'{p}_export', 'kg/yr', 'outlet', ('O1',), 'annual', True)
                     for p in shared['pollutants'])
     prepared = science_inputs(shared)
@@ -114,7 +113,7 @@ def test_statistical_baseline_and_sequential_effect(tmp_path):
     tmp_path : pathlib.Path
         Isolated temporary directory provided by pytest.
     """
-    shared, cfg, _ = _case('statistical_multi', tmp_path)
+    shared, cfg, _ = _case('statistical_multi')
     inventory = _inventory((340,))
     logger = logging.getLogger('annual-inventory-test')
     result = adapter.evaluate_annual_inventory(cfg, science_inputs(shared), inventory, np.random.default_rng(1), logger)
@@ -136,7 +135,7 @@ def test_reject_incompatible_inventory(problem, tmp_path):
     tmp_path : pathlib.Path
         Isolated temporary directory provided by pytest.
     """
-    shared, cfg, _ = _case('statistical_multi', tmp_path)
+    shared, cfg, _ = _case('statistical_multi')
     inventory = _inventory((340,))
     placement = inventory['placements'][0]
     if problem == 'unknown_pid':
@@ -182,7 +181,8 @@ def test_both_annual_formulations_through_ensemble_runner(inputs, tmp_path):
     import json
     import yaml
     from basin_bmp_sim.execution.generate_inventory import generate_inventories
-    from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
+    from basin_bmp_sim.execution.stream_inventory import stream_ensemble
+    from basin_bmp_sim.outputs.streaming import iter_retained_evaluations
 
     cfg, paths, _, _ = inputs
     cfg.pop('huc_parameters')
@@ -204,28 +204,30 @@ def test_both_annual_formulations_through_ensemble_runner(inputs, tmp_path):
         model_path.write_text(yaml.safe_dump({**cfg, 'load_generation': {'mode': mode}}), encoding='utf-8')
         evaluation = tmp_path / f'evaluation_{mode}.yaml'
         evaluation.write_text(yaml.safe_dump({
-            'schema_version': 1, 'evaluation_base_seed': 123,
+            'schema_version': 1, 'evaluation_base_seed': 123, 'diagnostics': True,
             'factory': 'basin_bmp_sim.science.annual.evaluator:create_evaluator',
             'input_files': {'model_config': str(model_path)},
             'metrics': [{'name': 'TN_export', 'unit': 'kg/yr', 'spatial_support': 'outlet',
                          'location_ids': ['A'], 'temporal_support': 'annual', 'paired_baseline': True}],
         }), encoding='utf-8')
         out = tmp_path / f'out_{mode}'
-        manifest = evaluate_ensemble(evaluation, inventory_dir, out)
+        manifest = stream_ensemble(inventory_dir, evaluation, out, source_kind='inventory', retention='detailed', workers=2)
         metadata = json.loads(manifest.read_text())
         assert metadata['status'] == 'complete'
-        assert set(metadata['input_files']) == {'model_config', 'domain', 'parcels', 'outlets', 'bmp_efficiency'}
-        result = json.loads((out / 'evaluation_1.json').read_text())
+        assert set(metadata['provenance']['assets']) == {'model_config', 'domain', 'parcels', 'outlets', 'bmp_efficiency'}
+        result = list(iter_retained_evaluations(out))[0]
         tn = result['values']['TN_export']['A']
         assert 0 < tn['scenario'] < tn['baseline']
         assert tn['change'] < 0
         assert result['total_cost_usd'] is None
+        assert result['diagnostics']['model'] == 'annual'
+        assert len(result['diagnostics']['tables']['parcels']) == 5
         # The factory declares its actual annual mass semantics independently.
         bad = yaml.safe_load(evaluation.read_text())
         bad['metrics'][0]['unit'] = 'tonnes/day'
         evaluation.write_text(yaml.safe_dump(bad))
         with pytest.raises(ValueError, match='incompatible unit'):
-            evaluate_ensemble(evaluation, inventory_dir, tmp_path / f'bad_{mode}')
+            stream_ensemble(inventory_dir, evaluation, tmp_path / f'bad_{mode}', source_kind='inventory', retention='detailed')
     assert not (tmp_path / 'outputs').exists()
 
 
@@ -237,7 +239,7 @@ def test_wetland_upstream_treatment_and_delivery(tmp_path):
     tmp_path : pathlib.Path
         Isolated temporary directory provided by pytest.
     """
-    shared, cfg, _ = _case('statistical_multi', tmp_path)
+    shared, cfg, _ = _case('statistical_multi')
     shared.update(parcel_ids=['P1', 'P2'], pid_to_index={'P1': 0, 'P2': 1},
                   parcel_area_ha=np.array([1., 2.]), parcel_perim_m=np.array([100., 120.]),
                   parcel_up_idxs=[[1], []], parcel_out_oids=[['O1'], ['O1']],
@@ -276,7 +278,8 @@ def test_afo_factory_through_ensemble_runner(inputs, tmp_path):
     import pandas as pd
     import yaml
     from basin_bmp_sim.execution.generate_inventory import generate_inventories
-    from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
+    from basin_bmp_sim.execution.stream_inventory import stream_ensemble
+    from basin_bmp_sim.outputs.streaming import iter_retained_evaluations
     from test_afo_mass import _mass_package
     from test_afo_manure_bmp_coupling import _with_recovery
 
@@ -290,9 +293,8 @@ def test_afo_factory_through_ensemble_runner(inputs, tmp_path):
         {'pollutant': pol, 'value': 15.} for pol in cfg['pollutants']])
     pd.DataFrame([{'cps': 340, 'pollutant': pol, 'pathway': 'surface', 'value': .5}
                   for pol in cfg['pollutants']]).to_csv(cfg['bmp_efficiency'], index=False)
-    # Fixed-inventory recovery is scientific; native dimensions and cost inputs are not.
+    # Unrelated physical cost tables do not enter scientific recovery calculations.
     write_tables(afo, afo_feedlot_bmp_cost_dimensions=[{'invalid_column': 'ignored'}])
-    cfg.update(bmp_cost='missing_cost.csv', bmp_sel='missing_selection.csv')
     model = tmp_path / 'afo_model.yaml'
     model.write_text(yaml.safe_dump(cfg), encoding='utf-8')
     assets = {'model_config': str(model), **{key: cfg[key] for key in (
@@ -313,7 +315,7 @@ def test_afo_factory_through_ensemble_runner(inputs, tmp_path):
     generate_inventories(strategy, inventory_dir)
     evaluation = tmp_path / 'evaluation.yaml'
     evaluation.write_text(yaml.safe_dump({
-        'schema_version': 1, 'evaluation_base_seed': 123,
+        'schema_version': 1, 'evaluation_base_seed': 123, 'diagnostics': True,
         'factory': 'basin_bmp_sim.science.annual.evaluator:create_evaluator',
         'input_files': {'model_config': str(model)}, 'parameters': {'feedlot_practice_codes': [340]},
         'metrics': [{'name': f'{p}_export', 'unit': 'kg/yr', 'spatial_support': 'outlet',
@@ -321,18 +323,18 @@ def test_afo_factory_through_ensemble_runner(inputs, tmp_path):
                     for p in cfg['pollutants']],
     }), encoding='utf-8')
     out = tmp_path / 'evaluated'
-    manifest = evaluate_ensemble(evaluation, inventory_dir, out)
+    manifest = stream_ensemble(inventory_dir, evaluation, out, source_kind='inventory', retention='detailed', workers=2)
     assert json.loads(manifest.read_text())['status'] == 'complete'
-    result = json.loads((out / 'evaluation_1.json').read_text())
+    result = list(iter_retained_evaluations(out))[0]
     assert result['total_cost_usd'] == 123.
-    assert 'animal_operations' in json.loads(manifest.read_text())['input_files']
+    assert 'animal_operations' in json.loads(manifest.read_text())['provenance']['assets']
     from basin_bmp_sim.execution.stream_inventory import stream_ensemble
     from basin_bmp_sim.outputs.streaming import iter_retained_evaluations
     stream = tmp_path / 'stream'
     stream_ensemble(strategy, evaluation, stream, retention='detailed')
     assert list(iter_retained_evaluations(stream)) == [result]
     with pytest.raises(ValueError, match='overlap'):
-        stream_ensemble(strategy, evaluation, cfg['bmp_efficiency'])
+        stream_ensemble(strategy, evaluation, cfg['bmp_efficiency'], retention='detailed')
     efficiency = Path(cfg['bmp_efficiency'])
     efficiency.write_bytes(efficiency.read_bytes() + b'\n')
     with pytest.raises(ValueError, match='differ'):

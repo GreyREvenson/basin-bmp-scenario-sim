@@ -2,9 +2,8 @@
 
 Owns baseline state, sequential BMP response, manure-induced source changes,
 mass accounting, and delivery to outlets. It has no IO, configuration parsing,
-or stochastic BMP placement policy; the driver coordinates those concerns.
-The independent evaluator and native annual coordinator use this same
-scientific state; execution policy remains outside the formulation.
+or stochastic BMP placement policy. The inventory evaluator owns this state
+for one scientific evaluation of a fixed physical inventory.
 """
 from __future__ import annotations
 from basin_bmp_sim.domain.practices import practice_report_name
@@ -24,7 +23,7 @@ from basin_bmp_sim.domain.placement import (
     OUTPUT_WETLAND_AREA,
     OUTPUT_CATCHMENT_RATIO,
 )
-from basin_bmp_sim.outputs.annual_records import OUTPUT_BMP_FAILED
+from basin_bmp_sim.science.accounting.records import OUTPUT_BMP_FAILED
 from basin_bmp_sim.science.annual.parameters import CURRENT_TIMESTEP_YEARS as _CURRENT_TIMESTEP_YEARS
 from basin_bmp_sim.science.accounting.bmp_mass import (
     _bmp_impacted_parcel_indices, _baseline_mass_before_bmp_kg,
@@ -43,7 +42,6 @@ class PendingPlacementResponse:
     mass_rate_outputs: Dict[str, np.ndarray]
     direct_removed_mass_rate: np.ndarray
     manure_changes: list[dict]
-    recovery_gains: tuple[float, ...]
     parcel_index: int
 
 
@@ -93,9 +91,7 @@ class AnnualModelRealization:
         return cls(ctx, baseline, baseline.copy(), load_state, afo, ledger, methods, response_state)
 
     def apply_placement(self, placement_plan: BMPResponseInputs, sid: int) -> PendingPlacementResponse:
-        """Apply physical treatment and AFO recovery, preserving RNG ordering.
-
-        Cost is intentionally sampled *after* this call by the generator.
+        """Apply physical treatment and AFO recovery to the current scientific state.
 
         Parameters
         ----------
@@ -168,19 +164,11 @@ class AnnualModelRealization:
         # and therefore *increase* loading at different parcels. Count
         # those signed changes in both net BMP mass and outlet impacts.
         direct_bmp_removed = np.asarray(bmp_mass_rate_outputs[OUTPUT_REMOVED], dtype=float).copy()
-        # AFO gains are sampled after BMP response in the original
-        # model. Record them so replay avoids any recovery resampling.
-        previous_afo_effects = len(self.response_state.afo.effect_records)
         manure_changes = (
             apply_afo_feedlot_manure_effect(
                 ctx, str(pid), cps, load_rates,
                 response_state=self.response_state, bmp_effect_scale=recovery_effect_scale,
-                realized_recovery_gains=placement_plan.recovery_gains,
             ) if targets_feedlot else []
-        )
-        recovery_gains = tuple(
-            float(effect["recovery_fraction"])
-            for effect in self.response_state.afo.effect_records[previous_afo_effects:]
         )
         for change in manure_changes:
             bmp_mass_rate_outputs[OUTPUT_REMOVED][change["pol_idx"]] -= change["added_export_kg"]
@@ -200,7 +188,7 @@ class AnnualModelRealization:
 
         return PendingPlacementResponse(
             bmp_rec, pre_bmp_load_rates, bmp_mass_rate_outputs, direct_bmp_removed,
-            manure_changes, recovery_gains, parcel_idx,
+            manure_changes, parcel_idx,
         )
 
     def complete_placement(self, response: PendingPlacementResponse) -> dict:

@@ -49,7 +49,7 @@ def test_annual_discovery_keeps_explicit_asset_labels(tmp_path):
 
 
 def test_discovery_does_not_load_science_or_execute_unknown_factory(tmp_path):
-    """Native input discovery is configuration work, not model preparation.
+    """Input discovery reads configuration without preparing scientific models.
 
     Parameters
     ----------
@@ -106,7 +106,8 @@ def test_canonical_factory_repeats_evaluations(inputs, tmp_path, mode):
     mode : str
         Scientific or execution mode selected for this test case.
     """
-    from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
+    from basin_bmp_sim.execution.stream_inventory import stream_ensemble
+    from basin_bmp_sim.outputs.streaming import iter_retained_evaluations
     from basin_bmp_sim.execution.generate_inventory import generate_inventories
 
     cfg, paths, _, _ = inputs
@@ -137,9 +138,12 @@ def test_canonical_factory_repeats_evaluations(inputs, tmp_path, mode):
         evaluation = tmp_path / f'evaluation_{index}.yaml'
         evaluation.write_text(yaml.safe_dump({**spec, 'factory': ANNUAL_EVALUATOR}), encoding='utf-8')
         out = tmp_path / f'evaluated_{index}'
-        manifest = json.loads(evaluate_ensemble(evaluation, inventory_dir, out).read_text())
+        manifest_path = stream_ensemble(inventory_dir, evaluation, out,
+                                        source_kind='inventory', retention='detailed')
+        manifest = json.loads(manifest_path.read_text())
         assert manifest['status'] == 'complete'
-        outputs.append((manifest['input_files'],
-                        [(out / f'evaluation_{i}.json').read_bytes() for i in (1, 2)],
-                        (out / 'summary.json').read_bytes()))
+        rows = list(iter_retained_evaluations(out))
+        assert [row['realization_id'] for row in rows] == [1, 2]
+        outputs.append((manifest['provenance']['assets'], rows,
+                        json.loads((out / 'summary.json').read_text())['metrics']))
     assert outputs[0] == outputs[1]

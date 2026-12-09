@@ -267,7 +267,7 @@ def test_standalone_source_uses_resolved_snapshot_after_external_costs_removed(t
     del physical['practices'][0]['cost_components']
     physical['cost_table'] = 'costs.csv'
     costs = tmp_path / 'costs.csv'
-    costs.write_text('cps,unit,value\n340,usd/project,321\n', encoding='utf-8')
+    costs.write_text('cps,cost_component,unit,value\n340,installation,usd/project,321\n', encoding='utf-8')
     strategy_path.write_text(yaml.safe_dump(physical), encoding='utf-8')
     output, relocated = tmp_path / 'original', tmp_path / 'relocated'
     generate_inventories(strategy_path, output)

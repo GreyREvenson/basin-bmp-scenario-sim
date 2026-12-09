@@ -14,10 +14,9 @@ baseline load generation.
 
 Use [fixed-inventory evaluation](annual_execution.md) to evaluate the same
 physical inventory under alternative formulations, parameter sets and scientific
-replicates. The native annual workflow instead constructs a sequential BMP
-trajectory within each scenario. Its placement, design and scientific draws
-are part of that scenario, so native scenario variation need not represent
-replicates of one fixed inventory.
+replicates. The evaluator applies each inventory in its recorded order,
+retaining current loads so interacting treatments act on what remains. Optional
+diagnostics expose those actual intermediate outlet states.
 
 ## Quantities and interpretation
 
@@ -91,15 +90,9 @@ efficiencies become zero and are logged. See the
 ### Annual equations and units
 
 Let `d = rain_days × runoff_day_fraction`, the corrected number of runoff days.
-Event rainfall `P`, in inches, has two supported input forms.
-
-| Forcing | Required inputs | Event rainfall |
-|---|---|---|
-| Direct PLET | `avg_rain_in`, `rain_days`, `runoff_day_fraction` | `P = avg_rain_in` |
-| Derived | `annual_precip_in`, `rain_correction_fraction`, `rain_days`, `runoff_day_fraction` | `P = annual_precip_in × rain_correction_fraction / d`, for `d > 0` |
-
-Direct `avg_rain_in` takes precedence when supplied. It represents the PLET
-`AVG_RAIN` event-rainfall quantity. Curve-number runoff uses
+The required `avg_rain_in` supplies event rainfall `P` in inches, corresponding
+to PLET's `AVG_RAIN` quantity. The required `rain_days` supplies annual frequency.
+Curve-number runoff uses
 
 ```text
 S = 1000 / CN - 10
@@ -110,9 +103,8 @@ annual_runoff_in = Q × d × runoff_multiplier
 ```
 
 The implementation returns zero for a zero denominator and zero annual runoff
-when corrected runoff days are zero. Corrected annual precipitation is `P × d`
-for direct forcing or `annual_precip_in × rain_correction_fraction` for derived
-forcing. Annual infiltration equals this precipitation multiplied by
+when corrected runoff days are zero. The annualized precipitation used by
+these equations is `P × d`. Annual infiltration equals this amount multiplied by
 `infiltration_fraction × groundwater_multiplier`. Infiltration is an empirical
 estimate computed separately from runoff, so these equations do not close a
 water balance.
@@ -194,9 +186,9 @@ fractions, stacking, failure and accounting equations.
 
 ### HUC12 forcing and assignments
 
-PLET utilities produce a spatial `huc12` layer containing geometry and metadata,
-with variables in separate `input_*` tables keyed by 12-character text `huc12`.
-The parcel package stores `parcel_huc12(pid, huc12, area_fraction)`. Each parcel
+PLET utilities produce a spatial `hucs` layer containing geometry and metadata,
+with variables in separate `input_*` tables keyed by 12-character text `huc_id`.
+The parcel package stores `parcel_huc(pid, huc_id, area_fraction)`. Each parcel
 has one dominant HUC12, without blending across boundaries. Numeric HUC12
 distributions share one draw per source row per scenario. Land-cover-indexed
 RUSLE and concentration rows match the effective parcel classification. Required
@@ -216,10 +208,10 @@ HUC12s and drop rows for HUC12s no longer retained. Back up edited inputs before
 refreshing. The default `--area-fraction-threshold 0.75` retains a HUC12 when at
 least one parcel has that share of its area inside it. Every parcel must remain
 covered. The utility reports assignments below the chosen threshold, while the
-model logs assignments below its fixed 0.75 threshold to `log.txt`.
+model also reports assignments below its fixed 0.75 threshold.
 
-`utils/create_parcel_huc12.py` creates assignments from existing HUC12 polygons.
-For other supported HUC levels use `utils/create_parcel_huc.py`. The general
+`utils/create_parcel_huc.py` creates assignments from existing HUC polygons,
+including HUC12s and the other supported levels. The general
 [scope reference](input_output_reference.md#parcel-to-huc-assignment) explains
 stored and in-memory assignments.
 

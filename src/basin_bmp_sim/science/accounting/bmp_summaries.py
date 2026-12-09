@@ -1,7 +1,6 @@
-"""Build native annual output summary statistics from BMP records.
+"""Summarize annual scientific mass accounting for evaluated BMPs.
 
-This module aggregates BMP placement records into the native annual format's
-scenario-level summary rows and rollups. Pollutant-performance summaries are
+This module aggregates BMP placement records into evaluation-level summary rows and rollups. Pollutant-performance summaries are
 mass based: masses are summed
 first, then dimensionless ratios are calculated from those totals. This avoids
 averaging efficiencies across BMPs or future timesteps with very different
@@ -25,7 +24,7 @@ from basin_bmp_sim.domain.placement import (
     OUTPUT_WETLAND_AREA,
 )
 from basin_bmp_sim.domain.practices import practice_report_name
-from basin_bmp_sim.outputs.annual_records import (
+from basin_bmp_sim.science.accounting.records import (
     OUTPUT_COST_USD,
     OUTPUT_TOTAL_COST_USD,
     OUTPUT_BMP_FAILED,
@@ -51,7 +50,7 @@ def _compute_statistics(values: np.ndarray) -> Dict[str, float]:
         -------
         Dict[str, float]
             Descriptive statistics for finite input values.
-        
+
     """
     if values.size == 0:
         return {
@@ -104,7 +103,7 @@ def _mass_col(prefix: str, pollutant: str) -> str:
         -------
         str
             Mass-summary column name.
-        
+
     """
     return f"{prefix}{pollutant}{MASS_SUFFIX}"
 
@@ -123,7 +122,7 @@ def _finite_record_values(records: Sequence[Dict[str, Any]], column: str) -> Lis
         -------
         List[float]
             Finite numeric values found in the requested record field.
-        
+
     """
     values: List[float] = []
     for rec in records:
@@ -151,7 +150,7 @@ def _add_pollutant_mass_summary(
             Model records to summarize.
         pollutants : Sequence[str]
             Pollutant names in model order.
-        
+
     """
     for pol in pollutants:
         baseline_col = _mass_col(BASELINE_MASS_PREFIX, pol)
@@ -199,7 +198,7 @@ class BMPSummaryCollector:
                     Pollutant names in model order.
                 scenario_id : int
                     Scenario identifier.
-                
+
         """
         self.pollutants = pollutants
         self.scenario_id = scenario_id
@@ -220,7 +219,7 @@ class BMPSummaryCollector:
                 ----------
                 bmp_record : Dict[str, Any]
                     BMP record to append to the scenario summary.
-                
+
         """
         cps = int(bmp_record["cps"])
         group = self.bmp_by_cps[cps]
@@ -255,7 +254,7 @@ class BMPSummaryCollector:
                     Mutable summary mapping to update.
                 attrs : Dict[str, List[float]]
                     BMP attributes to aggregate into the summary.
-                
+
         """
         for attr_name in ("wetland_area_ha", "catchment_ratio", "buffer_area_ha", "linear_length_m"):
             values = attrs[attr_name] if attr_name in attrs else []
@@ -274,15 +273,17 @@ class BMPSummaryCollector:
                     Mutable summary mapping to update.
                 records : Sequence[Dict[str, Any]]
                     Model records to summarize.
-                
+
         """
         costs = _finite_record_values(records, OUTPUT_COST_USD)
+        summary["known_cost_count"] = len(costs)
+        summary["unknown_cost_count"] = len(records) - len(costs)
+        summary[OUTPUT_TOTAL_COST_USD] = float(np.sum(costs)) if len(costs) == len(records) else None
         if not costs:
             return
         stats = _compute_statistics(np.asarray(costs, dtype=float))
         for stat_name, stat_val in stats.items():
             summary[f"{OUTPUT_COST_USD}_{stat_name}"] = stat_val
-        summary[OUTPUT_TOTAL_COST_USD] = float(np.sum(costs))
 
     def generate_summary_dataframe(self) -> pd.DataFrame:
         """Generate one summary row per BMP type used in the scenario.
@@ -291,7 +292,7 @@ class BMPSummaryCollector:
                 -------
                 pd.DataFrame
                     One summary row per BMP type used in the scenario.
-                
+
         """
         summaries: List[Dict[str, Any]] = []
         for cps in sorted(self.bmp_by_cps.keys()):
@@ -320,7 +321,7 @@ class BMPSummaryCollector:
                 -------
                 Dict[str, Any]
                     Combined summary metrics across all BMP types.
-                
+
         """
         all_records: List[Dict[str, Any]] = []
         all_attrs: Dict[str, List[float]] = defaultdict(list)

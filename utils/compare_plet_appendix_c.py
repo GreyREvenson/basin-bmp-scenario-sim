@@ -1,27 +1,11 @@
 #!/usr/bin/env python3
-"""Compare model outputs against a raw PLET/RUSLE baseline using canonical repo equations.
+"""Compare annual evaluator diagnostics with canonical PLET/RUSLE equations.
 
-This script builds one scenario per BMP (CPS) where exactly one BMP is placed on
-one selected parcel, then compares:
-
-- model parcel loads from parcels/s1.parquet
-- baseline pathway loads computed with the repo's canonical
-  calculate_plet_pathway_load_rates(...)
-- final loads reconstructed by subtracting canonical realized BMP removed mass
-  from bmps/s1.parquet after converting BMP mass to parcel load-rate basis
-
-Why this version
-----------------
-The repo snapshot shows the canonical PLET/RUSLE pathway implementation in
-calculate_plet_pathway_load_rates(...). That function computes:
-
-- surface nutrient load = runoff concentration * annual runoff volume
-  + sediment-bound nutrient contribution
-- subsurface nutrient load = groundwater concentration * annual infiltration volume
-- TSS surface load = RUSLE sediment load when RUSLE is available
-
-Using that function avoids residual mismatch from hand-coded runoff formulas.
-See the canonical implementation and tests in the snapshot.  
+For each practice, generate a fixed one-BMP inventory on the selected parcel,
+evaluate it with the annual scientific evaluator, and compare its initial and
+final parcel loads with explicit pathway and BMP mass-accounting calculations.
+The diagnostic tables come from the same scientific realization as its metric
+values and are written as CSV files for inspection.
 
 Usage
 -----
@@ -49,7 +33,9 @@ if str(ROOT) not in sys.path:
 from basin_bmp_sim.config.annual.inputs import load_and_validate_all
 from basin_bmp_sim.config.annual.settings import normalize_config, resolve_config_paths
 from basin_bmp_sim.common.logging import make_logger
-from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner
+from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
+from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
+from basin_bmp_sim.science.annual.evaluator import evaluate_annual_inventory
 from basin_bmp_sim.science.formulations.plet_rusle.diagnostics import calculate_load_diagnostics
 from basin_bmp_sim.science.formulations.plet_rusle.pathway_loads import calculate_plet_pathway_load_rates
 
@@ -203,8 +189,7 @@ def _select_pid(data: Mapping[str, Any], requested_pid: Optional[str]) -> str:
     Returns
     -------
     str
-        Normalized requested ID, or the first eligible parcel ID when no ID
-        was requested.
+        Normalized requested ID, or the first model parcel when no ID was requested.
     """
     parcels = data["parcels"]
     parcel_ids = {_normalize_pid(pid) for pid in parcels["pid"].tolist()}
@@ -215,11 +200,9 @@ def _select_pid(data: Mapping[str, Any], requested_pid: Optional[str]) -> str:
         if pid not in parcel_ids:
             raise ValueError(f"Parcel pid={pid} is not present in the validated parcels input")
         return pid
-    selection = data["parcel_p"]
-    eligible = selection.loc[selection["probability"] > 0, "pid"]
-    if eligible.empty:
-        raise ValueError("The validated parcel selection has no positive-probability parcels")
-    return _normalize_pid(eligible.iloc[0])
+    if parcels.empty:
+        raise ValueError("The validated scientific domain contains no parcels")
+    return _normalize_pid(parcels.iloc[0]["pid"])
 
 
 def _as_float(value: Any, default: float = 0.0) -> float:
@@ -322,7 +305,6 @@ def _runtime_concentrations(
 def _single_cps_config(
     base_cfg: Mapping[str, Any],
     cps: int,
-    scenario_out: Path,
 ) -> Dict[str, Any]:
     """Copy the annual configuration for one isolated practice run.
 
@@ -333,25 +315,15 @@ def _single_cps_config(
         run.
     cps : int
         Conservation practice code evaluated in this comparison.
-    scenario_out : Path
-        Output directory for the isolated annual comparison run.
 
     Returns
     -------
     dict
-        Copied configuration restricted to the requested practice and output
-        directory.
+        Copied scientific configuration restricted to the requested practice.
     """
     cfg = dict(base_cfg)
     cfg["cps"] = [int(cps)]
-    cfg["n_scenarios"] = 1
-    cfg["bmp_limit_n"] = 1
-    cfg.pop("bmp_limit_usd", None)
     cfg["bmp_fail_rate"] = 0.0
-    cfg["random_seed"] = 42
-    cfg["verbose"] = False
-    cfg["parallel"] = {"n_jobs": 1}
-    cfg["outputs"] = str(scenario_out)
     return cfg
 
 
@@ -595,7 +567,7 @@ def _run_one_cps(
     scenario_out = root_out / f"pid_{_safe_token(pid)}" / f"cps_{int(cps)}"
     scenario_out.mkdir(parents=True, exist_ok=True)
 
-    cfg = _single_cps_config(base_cfg, cps, scenario_out)
+    cfg = _single_cps_config(base_cfg, cps)
 
     logger, _ = make_logger(scenario_out, verbose=False, console=False)
     data = load_and_validate_all(cfg, logger)
@@ -606,22 +578,27 @@ def _run_one_cps(
     ):
         raise ValueError("This comparison requires load_generation.mode = 'plet_rusle'.")
 
-    data["parcel_p"] = pd.DataFrame(
-        [{"pid": int(pid), "probability": 1.0}]
+    prepared = PreparedAnnualInputs.from_loaded(cfg, data, logger)
+    parcels = []
+    for _, row in data["parcels"].iterrows():
+        parcel_id = _normalize_pid(row["pid"])
+        parcels.append({"pid": parcel_id, "area_ha": float(row["area_ha"]),
+                        "perim_m": float(row["perim_m"]),
+                        "downstream_pid": data["parcel_down_map"].get(parcel_id),
+                        "weight": float(parcel_id == str(pid)),
+                        "eligible_cps": [int(cps)] if parcel_id == str(pid) else []})
+    strategy = BMPStrategy({"schema_version": 1, "base_seed": 42,
+                            "n_realizations": 1, "max_placements": 1,
+                            "complete_landscape": True, "deterministic_design": True,
+                            "practices": [{"cps": int(cps), "weight": 1}], "parcels": parcels})
+    inventory = strategy.generate(1, strategy.worker_seed(1))
+    _, _, diagnostics = evaluate_annual_inventory(
+        cfg, prepared, inventory, np.random.default_rng(42), logger, diagnostics=True,
     )
-    model = AnnualEnsembleRunner(cfg, data, logger)
-    model.run_all_scenarios()
-
-    bmps_path = scenario_out / "bmps" / "s1.parquet"
-    parcels_path = scenario_out / "parcels" / "s1.parquet"
-    lp_path = scenario_out / "load_parameters" / "s1.parquet"
-
-    if not bmps_path.exists() or not parcels_path.exists() or not lp_path.exists():
-        raise RuntimeError(f"Expected output files not found for cps={cps} in {scenario_out}")
-
-    bmps = pd.read_parquet(bmps_path)
-    parcels = pd.read_parquet(parcels_path)
-    lp = pd.read_parquet(lp_path)
+    tables = {name: pd.DataFrame(rows) for name, rows in diagnostics["tables"].items()}
+    for name, table in tables.items():
+        table.to_csv(scenario_out / f"{name}.csv", index=False)
+    bmps, parcels, lp = (tables[name] for name in ("bmps", "parcels", "load_parameters"))
 
     if bmps.empty:
         raise RuntimeError(f"No BMP records found for cps={cps}")
@@ -798,19 +775,18 @@ def main() -> None:
     base_cfg["cps"] = [c for c in base_cfg["cps"] if c not in feedlot_codes]
     base_cfg.pop("animal_operations", None)
     base_cfg.pop("manure_loading", None)
-    base_cfg.pop("bmp_sel", None)
 
     out_dir = Path(args.out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
 
     logger, _ = make_logger(out_dir, verbose=False, console=False)
-    selection_data = load_and_validate_all(base_cfg, logger)
+    scientific_data = load_and_validate_all(base_cfg, logger)
     if (
-        str(selection_data.get("load_generation", {}).get("mode", "")).strip().lower()
+        str(scientific_data.get("load_generation", {}).get("mode", "")).strip().lower()
         != "plet_rusle"
     ):
         raise ValueError("This comparison requires load_generation.mode = 'plet_rusle'.")
-    pid = _select_pid(selection_data, args.pid)
+    pid = _select_pid(scientific_data, args.pid)
 
     cps_values = [int(x) for x in base_cfg.get("cps", [])]
     if not cps_values:

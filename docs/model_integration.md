@@ -2,9 +2,9 @@
 
 [README](../readme.md) · [Inventory generation](standalone_generation.md) · [Study execution](study_execution.md)
 
-An evaluator maps a complete physical BMP inventory to declared scalar environmental responses. It can use Python calculations, external executables or another model-specific mechanism. Responses may describe pollutant loads, recharge, flood extent, habitat, carbon or other quantities at specified spatial and temporal supports. The model determines how practice designs, overlapping treatments, stochastic performance and environmental conditions affect them.
+An **evaluator** is a Python function, or an object called like a function, that runs a scientific model for one complete physical BMP inventory and returns numerical environmental responses. It can use Python calculations, an external program or another model implementation. Each returned quantity has declared units, locations and a time period, such as annual nitrogen export at a watershed outlet. The model determines how designs, overlapping treatments, stochastic performance and environmental conditions affect those quantities.
 
-The primary study interface uses a Python callable. It requires no framework base class, BMI interface, model clock or incremental BMP operation. Generate physical inventories once and evaluate them under different formulations and their parameter sets. Each study uses one evaluation definition. See [study execution](study_execution.md#reuse-identical-inventories) for retaining and reusing identical inventories, and [uncertainty analysis](uncertainty_analysis.md) for the relationship between parameter sets and replicates.
+A preparation function, called a **factory**, reads the scientific inputs and parameters and returns the configured evaluator. Preparing once allows many evaluations to reuse the same input arrays. The interface accepts whole inventories and requires no framework-specific parent class or step-by-step BMP operation. Each study uses one evaluation definition. Generate or retain inventories once and evaluate them under other formulations and their parameter sets; see [inventory reuse](study_execution.md#reuse-identical-inventories) and [uncertainty analysis](uncertainty_analysis.md).
 
 ## Evaluation configuration
 
@@ -35,9 +35,9 @@ metrics:
 
 The demonstration converts area and depth to volume (1 mm over 1 ha = 10 m³). Its treated-area proxy uses each parcel's maximum treatment fraction. A nonnegative, clamped normal increment is sampled once per realization when `increment_sd_mm` is positive. Setting it to zero makes the calculation deterministic. These assumptions demonstrate the interface and do not constitute a calibrated hydrologic model or a geometric union of treatment footprints.
 
-Required fields are `schema_version: 1`, uint64 `evaluation_base_seed`, importable `factory` in `module:callable` form, and nonempty `metrics`. Optional fields are `parameters`, `input_files`, `experiment`, `targets` and `trajectory`. Parameters pass unchanged as a mapping. Input labels resolve to file/directory `Path` objects relative to the evaluation YAML. Unknown keys and duplicate YAML keys are rejected. Generic keys, IDs and parameter names are case-sensitive. Use trusted factories because importing them executes Python in the current process.
+Required fields are `schema_version: 1`, uint64 `evaluation_base_seed`, importable `factory` in `module:callable` form, and nonempty `metrics`. Optional fields are `parameters`, `input_files`, `experiment`, `targets`, `trajectory` and `diagnostics`. Parameters pass unchanged as a mapping. Input labels resolve to file/directory `Path` objects relative to the evaluation YAML. Unknown keys and duplicate YAML keys are rejected. Generic keys, IDs and parameter names are case-sensitive. Use trusted factories because importing them executes Python in the current process.
 
-Configure [scientific experiments and targets](uncertainty_analysis.md#configure-a-crossed-and-nested-experiment) under `experiment` and `targets`, and optional [BMP attribution](ensemble_analysis.md#attributed-trajectories-and-budget-curves) under `trajectory`. Include the evaluation YAML in a [study](study_execution.md) with generated strategies or saved `inventory_source` entries. To evaluate saved inventories directly with streaming, use `basin-bmp-stream INVENTORY_DIR EVALUATION_YAML OUTPUT_DIR --source-kind inventory`; this accepts completed standalone ensembles or streaming runs with retained full inventories. The serial `basin-bmp-evaluate EVALUATION_YAML INVENTORY_DIR OUTPUT_DIR` command continues to accept completed standalone inventory ensembles.
+Configure [scientific experiments and targets](uncertainty_analysis.md#configure-a-crossed-and-nested-experiment) under `experiment` and `targets`, and optional [BMP attribution](ensemble_analysis.md#attributed-trajectories-and-budget-curves) under `trajectory`. Include the evaluation YAML in a [study](study_execution.md) with generated strategies or saved `inventory_source` entries. To evaluate saved inventories directly through the common batch engine, use `basin-bmp-stream INVENTORY_DIR EVALUATION_YAML OUTPUT_DIR --source-kind inventory`; this accepts completed standalone ensembles or completed runs with retained full inventories. A study's `execution` settings select workers, batch size and retention independently of the source.
 
 ### Metric declarations
 
@@ -99,7 +99,7 @@ The framework computes `change = scenario - baseline`. It infers neither percent
 
 ### Resource ownership and state
 
-The shared `execution.evaluation.open_evaluator` context manager prepares, validates and closes evaluator resources. The decoupled runner prepares once per parameter set and processes inventories and replicates. Streaming prepares once per parameter set per worker session and reuses evaluators across batches. Each call must reset mutable scientific state. Immutable inputs may be cached. Importable factories and isolated working directories are required for safe parallel use.
+The shared `execution.evaluation.open_evaluator` context manager prepares, validates and closes evaluator resources. The common execution engine prepares one evaluator per parameter set in each worker process and reuses them across batches. All of those evaluators can coexist, so prepared-input memory scales with both parameter-set count and worker count. Each call must start with fresh mutable scientific state, such as the remaining loads being updated during BMP treatment; unchanged input arrays may be reused. Factories must be importable, and external model runs need isolated working directories for safe parallel use.
 
 Resource-owning evaluators should provide `close()`. The framework calls it after success or failure, including failed validation after a factory returns. A factory that raises before returning must release its own partial allocations. Cleanup should tolerate a failed evaluation. If evaluation and cleanup both fail, the evaluation error is preserved and the cleanup error reported separately. Cleanup failure after successful evaluation fails the run. Normally exiting worker sessions close before completion is published.
 
@@ -120,7 +120,7 @@ with open_evaluator(create_evaluator, parameters, input_files, metrics) as evalu
 
 Here `declarations` contains metric dictionaries and `inventory` is a version-1 physical inventory. The lower-level `evaluate_inventory` function does not close a caller-owned evaluator. Use the context manager for its full lifetime.
 
-For a plan selected with producers, GIS planning tools or an optimizer, translate placements into the [inventory schema](standalone_generation.md#inventory-format-and-provenance). Preserve host/feature identities, practice codes, designs, treated fractions, order and known costs. The [validator](../src/basin_bmp_sim/domain/inventory.py) defines consistency checks. Prepare each formulation/parameter set and evaluate distinct reproducible replicates while keeping the inventory fixed. The Python API accepts `seed_override` for an explicit uint64 evaluation seed. Repeating an ordinary call with unchanged base seed and inventory ID reproduces the same evaluation. The file-based CLI requires a completed ensemble directory with manifest and hashes.
+For a plan selected with producers, GIS planning tools or an optimizer, translate placements into the [inventory schema](standalone_generation.md#inventory-format-and-provenance). Preserve host/feature identities, practice codes, designs, treated fractions, order and known costs. The [validator](../src/basin_bmp_sim/domain/inventory.py) defines consistency checks. Prepare each formulation/parameter set and evaluate distinct reproducible replicates while keeping the inventory fixed. The Python API accepts `seed_override` for an explicit uint64 evaluation seed. Repeating an ordinary call with unchanged base seed and inventory ID reproduces the same evaluation. The saved-source command requires a completed ensemble directory with its manifest and hashes.
 
 ### Optional individual BMP impacts
 
@@ -136,6 +136,18 @@ An evaluator can expose `evaluate_with_impacts(inventory, rng)`, returning `(met
 Contributions are finite scenario-minus-baseline changes in canonical metric units and must sum to overall change within the cancellation-aware numerical tolerance. Ordinary and attributed calls should use the same scientific assumptions and RNG policy. The framework validates reconciliation and rejects unsupported requests; the evaluator author establishes the attribution's scientific meaning. Aggregate responses alone cannot identify individual effects.
 
 An attribution method may use valid incremental calculations or evaluate a baseline and every cumulative BMP prefix, requiring up to `N + 1` model simulations for `N` placements. Document the method and ordering because interacting BMPs may change their marginal contributions with order. Order does not imply an installation schedule. Attributed cumulative changes need not equal independently simulated partial-inventory responses. See [ensemble analysis and figures](ensemble_analysis.md).
+
+### Optional scientific diagnostics
+
+Set `diagnostics: true` in the evaluation YAML when the evaluator supports `evaluate_with_diagnostics(inventory, rng)`. This method returns `(metric_values, impacts, diagnostics)` from the same scientific evaluation. It must preserve the ordinary call's scientific assumptions and random-number policy. The runner still validates the declared responses and signed BMP contributions.
+
+Diagnostics can contain scientific tables, actual modeled outlet states after each original-order BMP, and positive reference values for interpreting responses. They do not replace the declared scalar metric contract. The bundled annual implementation returns parcel and BMP tables, PLET loading parameters where applicable, and AFO accounting tables when available. See its [diagnostic contents and interpretation](bundled_models/annual_execution.md#scientific-diagnostics).
+
+The required diagnostic envelope is `{"schema_version": 1, "model": "model_name", "tables": {...}}`. Each named table contains a list of mapping rows with finite JSON values; use null for undefined cells. Optional `reference_values` maps metric, location and a reference name to a positive value in the metric's units. For example, `{"TN_export": {"O1": {"outlet_mean": 10000.0}}}` supplies an annual outlet reference.
+
+An optional `sequence` contains exactly one `{"placement_id": id, "scenario": {metric: {location: value}}}` entry for each original-order placement, covering every declared metric/location. Its endpoint must equal the final response, and paired increments must agree with the returned BMP impacts. The evaluator author establishes that these are actual modeled intermediate states; merely relabeling a partition of the final change does not create that scientific capability. The framework validates numerical consistency and records the stated semantics.
+
+When diagnostics are enabled, execution requires `execution.retention: detailed` or a nonempty `execution.detail_ids` selection. Summary and compact scalar retention alone cannot preserve these tables. Diagnostic detail can be large, particularly when every evaluation includes parcel tables. Request it for the evaluations needed for inspection or subsequent analysis.
 
 ## Inputs and reproducibility
 
@@ -153,15 +165,18 @@ For ordinary evaluations, RNG seeds derive from `evaluation_base_seed` and inven
 
 ## Output contract
 
-Outputs must be new or empty and must not overlap known inputs. The ordinary decoupled evaluator writes the following files.
+Outputs must be new or empty and must not overlap known inputs. Every scientific run uses a SQLite database with the [configured retention policy](study_execution.md#streaming-storage-and-recovery).
 
-| File | Contents |
+| Artifact | Contents |
 |---|---|
-| `evaluation.yaml` | Exact submitted configuration. |
-| `run_manifest.json` | Completion status, input-manifest digest, configuration/assets/software hashes, factory, metrics, seed policy and result hashes. |
-| `evaluation_<id>.json` | Inventory ID/hash/seed, evaluation seed, BMP count, total cost and metric/location values, including paired baseline/change where requested. |
-| `summary.json` | Counts, means, sample SDs and empirical 5th/50th/95th percentiles, plus implementation and known/unknown-cost summaries. SD is null for one observation. |
+| `strategy.yaml`, `resolved_strategy.yaml` | Submitted physical specification and resolved physical domain; saved sources preserve their original definitions. |
+| `evaluation.yaml` | Exact submitted scientific configuration. |
+| `run_manifest.json` | Completion status, input identities, configuration/assets/software hashes, factory, metrics, seed policy, retention and output hashes. |
+| `stream.sqlite` | Transactional checkpoint state and optional retained inventories and evaluations. Each evaluation identifies its inventory, parameter set, replicate and seeds; full records also hold requested impacts and diagnostics. |
+| `summary.json` | Online implementation, scientific, target and cost summaries, plus requested distribution samples and trajectories. |
 
-Cost summaries condition on known costs. Ordinary summaries are descriptive, without formal uncertainty decomposition. Experiment outputs add the crossed design described in [uncertainty analysis](uncertainty_analysis.md#summaries-and-finite-grid-variance-partition). This disk workflow runs serially, retains scalar results for exact percentiles, and supports no resume or overwrite. [Streaming](study_execution.md#streaming-storage-and-recovery) supports parallel workers, configurable retention and checkpoint resume.
+Cost summaries condition on known costs. Means, sample standard deviations and target frequencies summarize the evaluated population; standard deviation is null for one observation. Online percentiles use a recorded bounded sample and are approximate if observations exceed its capacity. Crossed experiments add the conditional and finite-grid summaries described in [uncertainty analysis](uncertainty_analysis.md#summaries-and-finite-grid-variance-partition).
 
-Only completed, verified ensembles enter evaluation and analysis. Inventory strategies, manifests, records, assets and discoverable software are checked for persistent changes. Failures leave incomplete manifests. Undeclared dependencies and changes reversed between checks are outside this protection. See [run integrity](study_execution.md#run-integrity-and-provenance) and [development and migration](development.md). Historical pollutant-specific annual result-v2 analysis uses its own [bundled analysis tools](bundled_models/ensemble_analysis.md).
+For later analysis, set `analysis_mode: records` and a `results_dir` in a new analysis YAML. This calculates new targets, whole-inventory budget attainment and cost-effectiveness without running the evaluator again. Every originally selected inventory/parameter-set/replicate combination must be present. A uniformly retained metric subset is usable, but requesting an omitted metric is an error. Detailed records support reconstruction of requested curves when they include the required inventories and impacts or actual sequence states. Exact record analysis materializes records in memory. Default summary analysis uses the saved aggregates and original decision settings. See [completed-run analysis](ensemble_analysis.md#analyze-completed-runs).
+
+Only completed, verified ensembles enter evaluation and analysis. Strategies, manifests, records, assets and discoverable software are checked for persistent changes. Failures leave incomplete manifests. Undeclared dependencies and changes reversed between checks are outside this protection. See [run integrity](study_execution.md#run-integrity-and-provenance) and the [architecture guide](development.md).

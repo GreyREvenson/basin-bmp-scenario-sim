@@ -9,66 +9,12 @@ import yaml
 
 from basin_bmp_sim.common import io
 from basin_bmp_sim.common.logging import make_logger
-from basin_bmp_sim.execution import cli, stream_inventory
+from basin_bmp_sim.execution import stream_inventory
 from basin_bmp_sim.execution.stream_workers import InventoryWorker
 from basin_bmp_sim.config.annual.assets import scientific_input_manifest
-from basin_bmp_sim.outputs.native_annual import validate_native_output
-from model_test_cases import make_statistical_case
 from test_streaming_ensemble import _write
 
 
-def test_file_initialized_native_run_with_real_logger(tmp_path, monkeypatch):
-    """Verify file initialized native run with real logger.
-
-    Parameters
-    ----------
-    tmp_path : pathlib.Path
-        Isolated temporary directory provided by pytest.
-    monkeypatch : pytest.MonkeyPatch
-        Fixture for temporarily replacing attributes, paths or environment values.
-    """
-    from basin_bmp_sim.config.annual import inputs, settings
-    output = tmp_path / 'out'
-    cfg, data = make_statistical_case(output, n_jobs=1, n_scenarios=1,
-                                      random_seed=42, bmp_limit_n=1)
-    config = tmp_path / 'model.yaml'
-    config.write_text('outputs: out\n', encoding='utf-8')
-    # Use real driver, logger, reservation, and scientific kernels;
-    # inject validated synthetic data and capture Parquet writes.
-    for module in (settings, cli):
-        monkeypatch.setattr(module, 'normalize_config', lambda _: dict(cfg))
-        monkeypatch.setattr(module, 'validate_config', lambda _: None)
-    for module in (inputs, cli):
-        monkeypatch.setattr(module, 'load_and_validate_all', lambda *_: data)
-    def write(frame, path, *, logger):
-        """Write the placeholder table used to exercise publication callbacks.
-
-        Parameters
-        ----------
-        frame : pandas.DataFrame
-            Tabular fixture supplied to the transformation or validator.
-        path : pathlib.Path
-            Filesystem location read or written by the helper.
-        logger : object
-            Logger or logger double used to record diagnostic messages.
-        """
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('captured table', encoding='utf-8')
-    monkeypatch.setattr(io, '_write_parquet_atomic', write)
-    try:
-        assert cli.run_from_config(config, console=False, make_plots=False) == output
-        manifest = json.loads((output / 'run_manifest.json').read_text())
-        assert manifest['status'] == 'complete'
-        assert manifest['completed_scenarios'] == 1
-        assert 'log.txt' in manifest['files']
-        assert 'logs/s1.txt' in manifest['files']
-        assert 'scenario_metrics/s1.parquet' in manifest['files']
-    finally:
-        for name in ('bmp-sim', 'bmp-sim-s1'):
-            logger = logging.getLogger(name)
-            for handler in list(logger.handlers):
-                logger.removeHandler(handler)
-                handler.close()
 
 
 def test_driver_logger_does_not_create_worker_directory(tmp_path):
@@ -178,8 +124,11 @@ def test_output_preflight_protects_sqlite_companion_names(tmp_path, suffix):
     source = tmp_path / 'data.gpkg'
     source.touch()
     target = source.with_name(source.name + suffix)
+    strategy, evaluation, cfg = _write(tmp_path)
+    cfg['input_files'] = {'scientific_source': str(source)}
+    evaluation.write_text(yaml.safe_dump(cfg), encoding='utf-8')
     with pytest.raises(ValueError, match='must not overwrite'):
-        validate_native_output({'outputs': target, 'parcels': source})
+        stream_inventory.stream_ensemble(strategy, evaluation, target)
     assert not target.exists()
 
 

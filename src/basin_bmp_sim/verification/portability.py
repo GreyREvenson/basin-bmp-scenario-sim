@@ -204,7 +204,7 @@ def verify_portability(study_path, *, workers=2) -> dict:
     system = platform.system()
     if system not in {'Windows', 'Linux'}:
         raise ValueError('Release portability evidence is collected on Windows or Linux')
-    prepared = prepare_verification_study(study_path, require_streaming=True)
+    prepared = prepare_verification_study(study_path, require_parallel_batches=True)
     before = source_identity(prepared.source)
     # Reporting is part of the requested verification; fail before simulations
     # if its optional dependency is unavailable.
@@ -276,7 +276,7 @@ def main(argv=None):
     parser.add_argument('report_json')
     parser.add_argument('--workers', type=int, default=2)
     args = parser.parse_args(argv)
-    prepared = prepare_verification_study(args.study_yaml, require_streaming=True)
+    prepared = prepare_verification_study(args.study_yaml, require_parallel_batches=True)
     from basin_bmp_sim.common.paths import validate_output_paths
     validate_output_paths([args.report_json], prepared.protected)
     report = verify_portability(prepared.source, workers=args.workers)

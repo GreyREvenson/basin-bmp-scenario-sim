@@ -1,17 +1,16 @@
-"""Sample outer parameters and evaluate cells of a fixed-inventory experiment.
+"""Evaluate cells of a fixed-inventory experiment.
 
 Callers own evaluator preparation, resource cleanup, scheduling and persistence.
-The shared replicate iterator preserves seed and result identities for both
-decoupled evaluation and streaming workers.
+The shared replicate iterator assigns seed and result identities to every
+scientific cell evaluated by ensemble workers.
 """
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 
-from basin_bmp_sim.common.validation import finite, integer
-from basin_bmp_sim.common.random_streams import experiment_evaluation_seed, scoped_rng
+from basin_bmp_sim.common.validation import integer
+from basin_bmp_sim.common.random_streams import experiment_evaluation_seed
 from basin_bmp_sim.config.evaluation import EvaluationPlan
-from basin_bmp_sim.config.experiments import ExperimentSpec
 from basin_bmp_sim.execution.evaluation import evaluate_inventory
 
 
@@ -67,43 +66,9 @@ def iter_evaluation_replicates(
         result = evaluate_inventory(
             inventory, evaluator, plan.metrics, plan.base_seed,
             seed_override=seed, attributed_impacts=plan.trajectory is not None,
+            diagnostics=plan.diagnostics,
         )
         if experiment:
             result.update(parameter_set_id=parameter_set_id, replicate_id=replicate_id)
         result["inventory_sha256"] = inventory_sha256
         yield result
-
-
-def draw_parameter_set(spec: ExperimentSpec, base_seed: int, parameter_set_id: int) -> dict:
-    """Sample independent named epistemic parameters, shared by every inner run.
-
-    Parameters
-    ----------
-    spec : ExperimentSpec
-        Validated outer parameter distributions and requested experiment
-        dimensions.
-    base_seed : int
-        Unsigned 64-bit base seed used to derive reproducible scientific
-        streams.
-    parameter_set_id : int
-        Positive one-based outer scientific parameter-set identifier.
-
-    Returns
-    -------
-    dict of str to float
-        Finite sampled parameter values shared across all inventories and
-        replicates of this outer set.
-    """
-    integer(parameter_set_id, "parameter_set_id", 1, spec.parameter_sets)
-    values = {}
-    for name, row in sorted(spec.parameter_draws.items()):
-        rng = scoped_rng(base_seed, "parameter_set", parameter_set_id, name)
-        kind = row["distribution"]
-        if kind == "uniform":
-            value = rng.uniform(row["low"], row["high"])
-        elif kind == "normal":
-            value = rng.normal(row["mean"], row["sd"])
-        else:
-            value = rng.choice(row["values"])
-        values[name] = finite(value, name)
-    return values

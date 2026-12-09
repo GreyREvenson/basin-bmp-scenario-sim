@@ -32,8 +32,8 @@ class InventoryEvaluator(Protocol):
 
     The supplied RNG is owned by the framework. The evaluator resets mutable
     scientific state for every call and owns matched conditions for paired
-    baseline/scenario calculations. Optional evaluate_with_impacts and close
-    methods are deliberately not requirements of this protocol.
+    baseline/scenario calculations. Optional attribution, diagnostic and close
+    methods are requested explicitly rather than required of every model.
     """
 
     metric_specs: Sequence[MetricSpec] | list[dict]
@@ -161,7 +161,7 @@ def evaluator_rng_policy(evaluator) -> str | None:
     return policy
 
 
-def validate_evaluator(evaluator, metrics, *, attributed_impacts=False) -> None:
+def validate_evaluator(evaluator, metrics, *, attributed_impacts=False, diagnostics=False) -> None:
     """Check the callable and the capabilities required by this evaluation.
 
     Parameters
@@ -175,12 +175,17 @@ def validate_evaluator(evaluator, metrics, *, attributed_impacts=False) -> None:
     attributed_impacts : bool, optional
         Whether evaluation must return signed per-placement impacts for every
         paired metric.
+    diagnostics : bool, optional
+        Whether the model must provide detailed scientific tables or sequences
+        through its ``evaluate_with_diagnostics`` method.
     """
     if not callable(evaluator):
         raise ValueError("Evaluator factory must return a callable")
     validate_evaluator_metrics(evaluator, metrics)
     evaluator_rng_policy(evaluator)
-    if attributed_impacts and not callable(getattr(evaluator, "evaluate_with_impacts", None)):
+    if diagnostics and not callable(getattr(evaluator, 'evaluate_with_diagnostics', None)):
+        raise ValueError('Evaluator does not support scientific diagnostics')
+    if attributed_impacts and not diagnostics and not callable(getattr(evaluator, "evaluate_with_impacts", None)):
         raise ValueError("Evaluator does not support BMP impact attribution")
 
 
@@ -267,4 +272,121 @@ def validate_impacts(impacts, inventory, metrics, values):
             tolerance = 1e-9 + 1e-12 * max(abs(entry['baseline']), abs(entry['scenario']))
             if not math.isclose(summed, entry['change'], rel_tol=1e-9, abs_tol=tolerance):
                 raise ValueError(f'BMP impacts do not reconcile with paired change: {name}/{loc}')
+    return clean
+
+
+def _diagnostic_json(value, label):
+    """Copy a scientific table value while requiring finite, portable JSON types.
+
+    Parameters
+    ----------
+    value : object
+        Scientific table value, row or nested structure to validate.
+    label : str
+        Diagnostic label used in errors.
+
+    Returns
+    -------
+    object
+        Independent structure containing JSON scalars, lists and string keys.
+    """
+    if value is None or type(value) in (str, bool, int):
+        return value
+    if type(value) is float:
+        return finite(value, label)
+    if isinstance(value, list):
+        return [_diagnostic_json(item, label) for item in value]
+    if isinstance(value, dict):
+        return {text(key, 'diagnostic column'): _diagnostic_json(item, label)
+                for key, item in value.items()}
+    raise ValueError(f'{label} must contain only finite JSON values')
+
+
+def validate_diagnostics(details, inventory, metrics, values, impacts=None):
+    """Validate scientific tables, actual ordered states and reference quantities.
+
+    Parameters
+    ----------
+    details : dict
+        Diagnostic schema with a model label, named tables, optional original-
+        order sequence and optional positive external reference values.
+    inventory : dict
+        Validated physical inventory defining placement IDs and order.
+    metrics : sequence of MetricSpec
+        Environmental response declarations with units and locations.
+    values : dict
+        Validated final metric values, including paired baselines where declared.
+    impacts : list of dict or None, optional
+        Validated signed per-placement impacts. When present, each sequence
+        increment must agree with the corresponding paired impact.
+
+    Returns
+    -------
+    dict
+        Independent finite diagnostic payload. A sequence records actual model
+        states in the original inventory order; it does not predict reordered
+        or otherwise altered inventories.
+    """
+    import math
+
+    fields(details, {'schema_version', 'model', 'tables'},
+           {'sequence', 'reference_values'}, 'scientific diagnostics')
+    if integer(details['schema_version'], 'diagnostic schema', 1) != 1:
+        raise ValueError('Unsupported scientific diagnostic schema')
+    clean = {'schema_version': 1, 'model': text(details['model'], 'diagnostic model'), 'tables': {}}
+    if not isinstance(details['tables'], dict):
+        raise ValueError('Diagnostic tables must be a mapping')
+    for name, rows in details['tables'].items():
+        name = text(name, 'diagnostic table')
+        rows = list_value(rows, f'diagnostic table {name}')
+        if any(not isinstance(row, dict) for row in rows):
+            raise ValueError('Each diagnostic table row must be a mapping')
+        clean['tables'][name] = _diagnostic_json(rows, f'diagnostic table {name}')
+    by_name = {metric.name: metric for metric in metrics}
+    if 'reference_values' in details:
+        references = details['reference_values']
+        fields(references, set(), set(by_name), 'diagnostic reference metrics')
+        clean['reference_values'] = {}
+        for name, locations in references.items():
+            fields(locations, set(), set(by_name[name].location_ids), 'diagnostic reference locations')
+            target = clean['reference_values'][name] = {}
+            for location, named_values in locations.items():
+                if not isinstance(named_values, dict):
+                    raise ValueError('Diagnostic reference values must be named')
+                target[location] = {}
+                for reference, value in named_values.items():
+                    number = finite(value, 'diagnostic reference value')
+                    if number <= 0:
+                        raise ValueError('Diagnostic reference value must be positive')
+                    target[location][text(reference, 'diagnostic reference name')] = number
+    if 'sequence' in details:
+        sequence = list_value(details['sequence'], 'diagnostic sequence')
+        if len(sequence) != len(inventory['placements']):
+            raise ValueError('Diagnostic sequence must cover every placement')
+        clean['sequence'] = []
+        previous = {name: {loc: row.get('baseline', row['scenario']) for loc, row in locations.items()}
+                    for name, locations in values.items()}
+        for index, (step, placement) in enumerate(zip(sequence, inventory['placements'])):
+            fields(step, {'placement_id', 'scenario'}, set(), 'diagnostic sequence step')
+            if integer(step['placement_id'], 'diagnostic placement ID', 1) != placement['placement_id']:
+                raise ValueError('Diagnostic sequence placement order mismatch')
+            fields(step['scenario'], set(by_name), set(), 'diagnostic sequence metrics')
+            scenario = {}
+            for name, spec in by_name.items():
+                locations = fields(step['scenario'][name], set(spec.location_ids), set(), 'diagnostic sequence locations')
+                scenario[name] = {loc: finite(value, 'diagnostic sequence response') for loc, value in locations.items()}
+                if impacts is not None and spec.paired_baseline:
+                    for loc in spec.location_ids:
+                        delta = scenario[name][loc] - previous[name][loc]
+                        tolerance = 1e-9 + 1e-12 * max(abs(scenario[name][loc]), abs(previous[name][loc]))
+                        if not math.isclose(delta, impacts[index]['changes'][name][loc], rel_tol=1e-9, abs_tol=tolerance):
+                            raise ValueError('Diagnostic sequence does not reconcile with BMP impacts')
+            clean['sequence'].append({'placement_id': placement['placement_id'], 'scenario': scenario})
+            previous = scenario
+        for name, spec in by_name.items():
+            for loc in spec.location_ids:
+                endpoint = values[name][loc]['scenario']
+                tolerance = 1e-9 + 1e-12 * max(abs(endpoint), abs(previous[name][loc]))
+                if not math.isclose(previous[name][loc], endpoint, rel_tol=1e-9, abs_tol=tolerance):
+                    raise ValueError('Diagnostic sequence endpoint differs from final evaluation')
     return clean

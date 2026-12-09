@@ -103,7 +103,7 @@ class _Batch:
             if detail:
                 payload = row
             else:
-                payload = {key: value for key, value in row.items() if key != 'bmp_impacts'}
+                payload = {key: value for key, value in row.items() if key not in ('bmp_impacts', 'diagnostics')}
                 payload['values'] = {key: value for key, value in row['values'].items()
                                      if key in self._retained_metrics}
             self._database.execute('INSERT INTO evaluations VALUES (?,?,?,?)', (

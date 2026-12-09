@@ -229,7 +229,8 @@ def test_distributed_management_fraction_and_count(tmp_path):
 
 
 @pytest.mark.parametrize("domain_default", [True, False])
-def test_statistical_huc_hydrology_inheritance(tmp_path, domain_default):
+@pytest.mark.parametrize("huc", ["05090000", "050900000001"])
+def test_statistical_huc_hydrology_inheritance(tmp_path, domain_default, huc):
     """Verify statistical HUC hydrology inheritance.
 
     Parameters
@@ -238,22 +239,24 @@ def test_statistical_huc_hydrology_inheritance(tmp_path, domain_default):
         Isolated temporary directory provided by pytest.
     domain_default : bool
         Domain default selected by the parameterized test.
+    huc : str
+        Canonical HUC identifier at either eight- or twelve-digit resolution.
     """
     package = _mass_package(tmp_path)
     with sqlite3.connect(package) as conn:
         conn.execute('DROP TABLE afo_hydrology')
         pd.DataFrame([
-            dict(pid=None, huc12=None, annual_runoff_mm=100., annual_precip_mm=800.),
-            dict(pid=None, huc12='050900000001', annual_runoff_mm=250., annual_precip_mm=1100.),
-            dict(pid=3, huc12=None, annual_runoff_mm=400., annual_precip_mm=1200.),
+            dict(pid=None, huc_id=None, annual_runoff_mm=100., annual_precip_mm=800.),
+            dict(pid=None, huc_id=huc, annual_runoff_mm=250., annual_precip_mm=1100.),
+            dict(pid=3, huc_id=None, annual_runoff_mm=400., annual_precip_mm=1200.),
         ]).to_sql('afo_hydrology', conn, index=False)
         if not domain_default:
-            conn.execute("DELETE FROM afo_hydrology WHERE pid IS NULL AND huc12 IS NULL")
+            conn.execute("DELETE FROM afo_hydrology WHERE pid IS NULL AND huc_id IS NULL")
     parcel_package = tmp_path / 'parcels.gpkg'
     with sqlite3.connect(parcel_package) as conn:
-        pd.DataFrame([dict(pid=1,huc_id='050900000001'),dict(pid=2,huc_id='050900000001'),
-                      dict(pid=3,huc_id='050900000001'),dict(pid=4,huc_id='050900000002')]
-                    ).to_sql('parcel_huc12',conn,index=False)
+        pd.DataFrame([dict(pid=1,huc_id=huc),dict(pid=2,huc_id=huc),
+                      dict(pid=3,huc_id=huc),dict(pid=4,huc_id=huc[:-1] + '2')]
+                    ).to_sql('parcel_huc',conn,index=False)
     # Parcel 2 inherits HUC hydrology even though it is ineligible. Parcel 4
     # has no HUC hydrology, so it appears only when a domain default exists.
     parcels = _parcels().iloc[[3, 1, 2, 0]]

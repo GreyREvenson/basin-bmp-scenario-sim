@@ -9,7 +9,6 @@ from basin_bmp_sim.execution.study import run_study
 from test_inventory_evaluation import config, strategy
 
 
-@pytest.mark.parametrize("workflow", ["streaming", "decoupled"])
 @pytest.mark.parametrize("mutation", [
     lambda value: value.update(schema_version=99),
     lambda value: value.update(evaluation_base_seed=True),
@@ -17,15 +16,13 @@ from test_inventory_evaluation import config, strategy
     lambda value: value.update(factory="invalid factory"),
     lambda value: value["metrics"][0].update(location_ids=[]),
 ])
-def test_invalid_evaluation_does_not_reserve_study_output(tmp_path, workflow, mutation):
+def test_invalid_evaluation_does_not_reserve_study_output(tmp_path, mutation):
     """Verify invalid evaluation does not reserve study output.
 
     Parameters
     ----------
     tmp_path : pathlib.Path
         Isolated temporary directory provided by pytest.
-    workflow : str
-        Execution workflow selected for the comparison.
     mutation : object
         Mutation applied to the otherwise valid test input.
     """
@@ -35,7 +32,7 @@ def test_invalid_evaluation_does_not_reserve_study_output(tmp_path, workflow, mu
     (tmp_path / "strategy.yaml").write_text(yaml.safe_dump(strategy()), encoding="utf-8")
     study = tmp_path / "study.yaml"
     study.write_text(yaml.safe_dump({
-        "schema_version": 1, "workflow": workflow, "evaluation": "evaluation.yaml",
+        "schema_version": 1, "evaluation": "evaluation.yaml",
         "strategies": [{"name": "one", "strategy": "strategy.yaml"}],
     }), encoding="utf-8")
     output = tmp_path / "output"

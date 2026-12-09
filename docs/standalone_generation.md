@@ -2,7 +2,7 @@
 
 [README](../readme.md) · [Study execution](study_execution.md) · [Model integration](model_integration.md)
 
-The standalone generator samples physical BMP inventories from an implementation strategy. Inputs describe parcels, eligible practices, selection weights, designs and costs. Scientific evaluators subsequently assign environmental responses and stochastic performance through the [evaluation contract](model_integration.md). See [uncertainty analysis](uncertainty_analysis.md) for the interpretation of inventory ensembles and response replicates.
+The standalone generator samples **physical BMP inventories** from an **implementation strategy**: the rules specifying eligible practices and sites, relative selection weights, designs, costs and when to stop adding BMPs. Each inventory records one resulting collection of BMPs. A scientific **evaluator** subsequently runs a selected model on that inventory to calculate environmental responses, including any modeled stochastic performance; see [model integration](model_integration.md). See [uncertainty analysis](uncertainty_analysis.md) for the interpretation of inventory ensembles and response replicates.
 
 Parcels are identifier-addressable modeled spatial units and need not be legal cadastral parcels. A feature identifies an implementation site within a host parcel without creating another hydrologic parcel. Treatment may affect parcels beyond the host.
 
@@ -38,7 +38,7 @@ parcels:
 
 Run `basin-bmp-generate strategy.yaml outputs/inventories` in a new or empty output directory. Add `--gis-tables` for placement and treatment CSVs, or use a [study](study_execution.md) to combine generation and evaluation.
 
-Reuse that completed directory with `basin-bmp-stream outputs/inventories evaluation.yaml outputs/evaluation --source-kind inventory`, or a study entry containing `inventory_source: outputs/inventories`. Saved inventories receive the same parallel execution, checkpointing and retention choices as generated ones. Placements, designs, costs, seeds and IDs remain unchanged. See the [reuse examples](study_execution.md#reuse-identical-inventories). The serial `basin-bmp-evaluate` command remains available for separate evaluation files.
+Reuse that completed directory with `basin-bmp-stream outputs/inventories evaluation.yaml outputs/evaluation --source-kind inventory`, or a study entry containing `inventory_source: outputs/inventories`. Saved inventories receive the same parallel execution, checkpointing and retention choices as generated ones. Placements, designs, costs, seeds and IDs remain unchanged. See the [reuse examples](study_execution.md#reuse-identical-inventories).
 
 Required keys are `schema_version: 1`, `base_seed` (integer 0 through 2^64−1), positive integer `n_realizations`, nonnegative integer `max_placements`, `practices`, and exactly one of `parcels` or `parcel_source`. Optional keys are `cost_table`, nonnegative `budget_usd`, positive `buffer_depth_ft` (default 35), boolean `deterministic_design` and `complete_landscape` (both default false), and `features`. Unknown keys, duplicate YAML keys and nonfinite quantities are rejected. Areas use hectares, lengths metres and costs USD.
 
@@ -60,7 +60,7 @@ Components are additive. Canonical units are `usd/ha`, `usd/project`, and `usd/m
 
 Omitted `cost_components` means unknown cost, exported as `null`. An explicitly empty list means zero cost. Any unknown placement cost makes the inventory total unknown. A generation budget requires defined costs for every selectable practice.
 
-For file-backed inputs, `cost_table: bmp_cost.csv` replaces inline components. The CSV contains `cps`, `cost_component`, `unit`, and fixed `value` or distribution columns such as `min,p05,p50,p95,max`. Supported units convert to canonical USD/ha, USD/m or USD/project. Components are sampled in table row order. Optional metadata columns can record sources. A missing practice row means unknown cost. Mixing `cost_table` with inline components is rejected. Paths resolve relative to the strategy YAML, or the study for inline strategies. The resolved strategy records normalized costs, and source-change checks cover the CSV.
+For file-backed inputs, `cost_table: bmp_cost.csv` replaces inline components. The CSV contains `cps`, `cost_component`, `unit`, and fixed `value` or distribution columns such as `min,p05,p50,p95,max`. Every component needs a nonblank name, including a practice with only one component. Supported units convert to canonical USD/ha, USD/m or USD/project. Components are sampled in table row order. Optional metadata columns can record sources. A missing practice row means unknown cost. Mixing `cost_table` with inline components is rejected. Paths resolve relative to the strategy YAML, or the study for inline strategies. The resolved strategy records normalized costs, and source-change checks cover the CSV.
 
 ## Sub-parcel implementation features
 
@@ -114,7 +114,7 @@ Attribute ingestion uses standard-library SQLite, including for spatial layers w
 
 ### Polygon measurements and complete landscapes
 
-To derive dimensions from valid polygons/multipolygons, add `geometry_crs: 'EPSG:26916'` using a projected CRS appropriate to the region with metre units. Existing dimension columns are then ignored. Install Fiona, `shapely>=2.1` and pyproj, or `.[native]`. The loader projects from the declared source CRS and measures planar hectares and metres. It rejects geographic/non-metre targets and invalid geometry rather than repairing them.
+To derive dimensions from valid polygons/multipolygons, add `geometry_crs: 'EPSG:26916'` using a projected CRS appropriate to the region with metre units. Existing dimension columns are then ignored. Install Fiona, `shapely>=2.1` and pyproj, or `.[annual]`. The loader projects from the declared source CRS and measures planar hectares and metres. It rejects geographic/non-metre targets and invalid geometry rather than repairing them.
 
 For clipping and alignment with a bundled scientific domain, use the shared preparation path.
 
@@ -126,13 +126,13 @@ parcel_source:
   default_eligible_cps: [340]
 ```
 
-This mode requires `.[native]`, including GeoPandas. The boundary uses its `domain` layer when present, otherwise the default spatial layer. Preparation uses the domain's metric analysis CRS, clips parcels, measures the resulting polygons and drops edges leaving the clipped domain. Source IDs and references are checked before clipping. An explicit downstream table is required even if empty. Omit `geometry_crs` when using `domain_path`. Eligibility and weights still come from the parcel source.
+This mode requires `.[annual]`, including GeoPandas. The boundary uses its `domain` layer when present, otherwise the default spatial layer. Preparation uses the domain's metric analysis CRS, clips parcels, measures the resulting polygons and drops edges leaving the clipped domain. Source IDs and references are checked before clipping. An explicit downstream table is required even if empty. Omit `geometry_crs` when using `domain_path`. Eligibility and weights still come from the parcel source.
 
 The resolved strategy declares `complete_landscape: true`. Inventories receive an order-independent `landscape_sha256` covering normalized IDs, exact numeric areas/perimeters and immediate drainage links. The bundled evaluator checks it before preparing response state. It fingerprints prepared attributes/connectivity, so projection or GIS-library changes affecting dimensions may require regeneration. Inventories without it receive placement-level checks but make no complete-domain assertion. Preserve source GIS for map joins and model inputs.
 
 ### GIS exports
 
-`--gis-tables`, or a decoupled study's `gis_tables: true`, writes normalized UTF-8 CSVs alongside authoritative JSON.
+Standalone generation with `--gis-tables` writes normalized UTF-8 CSVs alongside the authoritative inventory JSON. Studies use `execution.retention: detailed` to retain full inventories in SQLite; `--gis-tables` belongs to the standalone generator.
 
 | File | Row and columns |
 |---|---|
@@ -147,7 +147,7 @@ An inventory has `kind: bmp_inventory`, `schema_version: 1`, `realization_id`, `
 
 The CLI writes exact `strategy.yaml`, `inventory_<id>.json`, and `run_manifest.json`. File-backed sources also produce self-contained `resolved_strategy.yaml`. Manifests record requested/completed counts, configuration and source hashes, optional prepared-landscape fingerprint, inventory/CSV hashes, seeds, RNG policies and software identity. Failure leaves the run incomplete. Generation is serial, one inventory at a time, without overwrite or resume.
 
-Each realization receives a uint64 seed from NumPy SeedSequence, with separate physical selection/design and cost streams. Changing costs preserves physical draws when no budget applies. A budget can change accepted placements. This RNG policy is independent of native coupled ordering.
+Each realization receives a uint64 seed from NumPy SeedSequence, with separate physical selection/design and cost streams. Changing costs preserves physical draws when no budget applies. A budget can change accepted placements.
 
 Source databases are checked before/after preparation and before completion. Active WAL/rollback journals are rejected. Domain sources and SQLite companion paths are protected from output collisions. Resolved strategies reproduce inventories with the same environment and seeds without the original GIS database, although evaluation may need GIS as a separately declared scientific asset. Keep sources/software immutable. Hash checks cannot detect a change made and reversed between checks. See [run integrity](study_execution.md#run-integrity-and-provenance).
 
@@ -169,4 +169,4 @@ for realization_id, seed in enumerate(strategy.worker_seeds(), 1):
     validate_inventory(inventory)
 ```
 
-The API validates strategy inputs once and creates fresh state per realization. Direct callers own file immutability and provenance. Use the CLI for its source-change checks. The core installation supports generation, attribute-only GeoPackage ingestion and independent evaluation. Scientific integrations may require their own dependencies. Native annual replay carries additional model-specific responses and recovery information in a separate format. See [model integration](model_integration.md), [bundled model overview](bundled_models/model_overview.md), and the [independent tutorial](../examples/independent/readme.md).
+The API validates strategy inputs once and creates fresh state per realization. Direct callers own file immutability and provenance. Use the CLI for its source-change checks. The core installation supports generation, attribute-only GeoPackage ingestion and independent evaluation. Scientific integrations may require their own dependencies. See [model integration](model_integration.md), [bundled model overview](bundled_models/model_overview.md), and the [independent tutorial](../examples/independent/readme.md).

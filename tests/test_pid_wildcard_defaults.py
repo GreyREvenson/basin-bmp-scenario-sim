@@ -1,7 +1,6 @@
 """Regression tests for PID wildcard defaults."""
 
 from __future__ import annotations
-from basin_bmp_sim.config.annual import strategy, tables
 
 import pandas as pd
 import pytest
@@ -12,7 +11,6 @@ from basin_bmp_sim.common.columns import (
     COL_OID,
     COL_PID,
     COL_PID_DOWN,
-    COL_PROBABILITY,
     COL_SDR_F_TO_S,
     COL_SDR_S_TO_O,
 )
@@ -53,34 +51,8 @@ class RecordingLogger:
         pass
 
 
-def test_selection_weight_table_is_normalized(monkeypatch) -> None:
-    """Verify selection weight table is normalized.
-
-    Parameters
-    ----------
-    monkeypatch : pytest.MonkeyPatch
-        Fixture for temporarily replacing attributes, paths or environment values.
-    """
-    parcels = pd.DataFrame({COL_PID: [1, 2, 3]})
-    weights = pd.DataFrame({COL_PID: [1, 2, 3], "value": [1.0, 2.0, 1.0]})
-    monkeypatch.setattr(tables, "_load_fixed_numeric_variable_table", lambda *args, **kwargs: weights)
-    loaded = strategy._load_parcel_selection({}, parcels, RecordingLogger())
-    assert loaded[COL_PID].tolist() == [1, 2, 3]
-    assert loaded[COL_PROBABILITY].tolist() == pytest.approx([0.25, 0.50, 0.25])
 
 
-def test_missing_selection_weight_means_equal_weights(monkeypatch) -> None:
-    """Verify missing selection weight means equal weights.
-
-    Parameters
-    ----------
-    monkeypatch : pytest.MonkeyPatch
-        Fixture for temporarily replacing attributes, paths or environment values.
-    """
-    parcels = pd.DataFrame({COL_PID: [1, 2, 3]})
-    monkeypatch.setattr(tables, "_load_fixed_numeric_variable_table", lambda *args, **kwargs: None)
-    loaded = strategy._load_parcel_selection({}, parcels, RecordingLogger())
-    assert loaded[COL_PROBABILITY].tolist() == pytest.approx([1 / 3, 1 / 3, 1 / 3])
 
 
 def test_parcel_down_has_one_downstream_per_source():

@@ -1,4 +1,4 @@
-"""Named scientific streams for independent evaluation; native annual calls are unchanged."""
+"""Independently addressed random streams for annual scientific processes."""
 from contextlib import contextmanager
 
 from basin_bmp_sim.common.random_streams import scoped_rng
@@ -8,7 +8,7 @@ POLICY = "annual-named-science-v1"
 
 @contextmanager
 def scientific_stream(ctx, process, *keys):
-    """Temporarily select a named stream; preserve original native annual draw order.
+    """Temporarily select a process stream addressed by stable scientific identities.
 
     Parameters
     ----------
@@ -31,14 +31,12 @@ def scientific_stream(ctx, process, *keys):
 
     Notes
     -----
-    When a named scientific seed exists, ``ctx.rng`` is temporarily replaced and restored even if the body raises. Without that seed, the current generator and native draw order are retained.
+    The context must declare ``scientific_seed``. Its current generator is
+    restored even if the process raises; physical generation and cost sampling
+    do not participate in these scientific streams.
     """
-    root = getattr(ctx, "scientific_seed", None)
-    if root is None:
-        yield
-        return
     previous = ctx.rng
-    ctx.rng = scoped_rng(root, "realization", POLICY, process, *keys)
+    ctx.rng = scoped_rng(ctx.scientific_seed, "realization", POLICY, process, *keys)
     try:
         yield
     finally:

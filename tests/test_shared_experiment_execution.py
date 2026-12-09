@@ -6,15 +6,12 @@ import json
 
 import numpy as np
 import pytest
-import yaml
 
 from basin_bmp_sim.common import json_io
 from basin_bmp_sim.common.random_streams import evaluation_seed, experiment_evaluation_seed
 from basin_bmp_sim.config.evaluation import parse_evaluation
-from basin_bmp_sim.execution import evaluate_inventory as decoupled
 from basin_bmp_sim.execution.evaluation import evaluate_inventory, open_evaluator
 from basin_bmp_sim.execution.experiments import iter_evaluation_replicates
-from basin_bmp_sim.execution.generate_inventory import generate_inventories
 
 
 METRICS = [{"name": "export", "unit": "kg/yr", "spatial_support": "study_area",
@@ -285,104 +282,3 @@ def test_artifact_encoder_and_writer_reject_nonfinite_values(tmp_path, nonfinite
         json_io.artifact_json_bytes({"value": nonfinite})
     with pytest.raises(ValueError):
         json_io.write_json(tmp_path / "invalid.json", {"value": nonfinite})
-
-
-def test_decoupled_execution_preserves_single_evaluator_and_trajectory_order(tmp_path, monkeypatch):
-    """Keep outer-set lifetimes and per-result trajectory updates before persistence.
-
-    Parameters
-    ----------
-    tmp_path : pathlib.Path
-        Workspace for two generated inventories and the evaluation artifacts.
-    monkeypatch : pytest.MonkeyPatch
-        Observes evaluator lifetimes, trajectory updates and result publication.
-    """
-    strategy = {"schema_version": 1, "base_seed": 42, "n_realizations": 2,
-                "max_placements": 1, "practices": [{"cps": 340, "weight": 1}],
-                "parcels": [{"pid": "field-A", "area_ha": 2, "perim_m": 400,
-                             "weight": 1, "eligible_cps": [340]}]}
-    source = tmp_path / "strategy.yaml"
-    source.write_text(yaml.safe_dump(strategy), encoding="utf-8")
-    inventories = tmp_path / "inventories"
-    generate_inventories(source, inventories)
-    evaluation = tmp_path / "evaluation.yaml"
-    evaluation.write_text(yaml.safe_dump(_configuration(
-        parameter_sets=2, replicates=2, attributed=True,
-    )), encoding="utf-8")
-    events, models = [], []
-
-    def factory(parameters, input_files):
-        """Open an observable evaluator after the previous outer setting has closed.
-
-        Parameters
-        ----------
-        parameters : dict
-            Sampled outer parameter mapping supplied by the decoupled runner.
-        input_files : dict
-            Resolved scientific assets; this test has no external assets.
-
-        Returns
-        -------
-        _PreparedEvaluator
-            Instrumented model with a numbered outer-setting lifetime.
-        """
-        assert all(model.closed == 1 for model in models)
-        assert set(parameters) == {"gain"} and not input_files
-        outer = len(models) + 1
-        events.append(("open", outer))
-        model = _PreparedEvaluator(events=events, parameter_set_id=outer)
-        models.append(model)
-        return model
-
-    original_update = decoupled.attributed_trajectories.update
-    original_write = decoupled.EvaluationWriter.write_result
-
-    def update(state, config, inventory, row, targets):
-        """Observe trajectory accumulation without replacing its calculation.
-
-        Parameters
-        ----------
-        state : dict
-            Caller-owned online trajectory accumulators.
-        config : dict
-            Parsed trajectory options.
-        inventory : dict
-            Original physical inventory supplying the placement order.
-        row : dict
-            Just-completed scientific replicate with its experiment identity.
-        targets : list
-            Declared attainment targets; empty for this test.
-        """
-        events.append(("trajectory", row["parameter_set_id"], row["realization_id"], row["replicate_id"]))
-        original_update(state, config, inventory, row, targets)
-
-    def write_result(writer, row):
-        """Observe result persistence after trajectory accumulation.
-
-        Parameters
-        ----------
-        writer : EvaluationWriter
-            Actual decoupled artifact writer owned by the runner.
-        row : dict
-            Validated scientific result ready for publication.
-        """
-        events.append(("write", row["parameter_set_id"], row["realization_id"], row["replicate_id"]))
-        original_write(writer, row)
-
-    monkeypatch.setattr(decoupled, "load_evaluator_factory", lambda name: factory)
-    monkeypatch.setattr(decoupled.attributed_trajectories, "update", update)
-    monkeypatch.setattr(decoupled.EvaluationWriter, "write_result", write_result)
-    manifest = decoupled.evaluate_ensemble(evaluation, inventories, tmp_path / "results")
-    expected = []
-    for outer in (1, 2):
-        expected.append(("open", outer))
-        for inventory_id in (1, 2):
-            for replicate_id in (1, 2):
-                expected.extend([
-                    ("evaluate", outer, inventory_id),
-                    ("trajectory", outer, inventory_id, replicate_id),
-                    ("write", outer, inventory_id, replicate_id),
-                ])
-        expected.append(("close", outer))
-    assert events == expected
-    assert json_io.decode_json(manifest.read_bytes())["completed_evaluations"] == 8

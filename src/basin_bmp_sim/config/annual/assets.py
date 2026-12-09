@@ -12,7 +12,7 @@ from typing import Any, Iterable
 from basin_bmp_sim.common.provenance import _files_for_path, _require_stable_database, _file_content_sha256
 
 from basin_bmp_sim.common.io import read_config
-from basin_bmp_sim.config.keys import CONFIG_PATH_KEYS, LOAD_GENERATION_PATH_KEYS, ci_get
+from basin_bmp_sim.config.keys import CONFIG_PATH_KEYS, ci_get
 
 _INPUT_PATH_KEYS = tuple(key for key in CONFIG_PATH_KEYS if key != "outputs")
 
@@ -29,12 +29,12 @@ def bundled_excretion_reference():
 
 
 def _path_values(value: Any, label: str) -> Iterable[tuple[str, str]]:
-    """Yield scalar/list native path references; inline mappings are not files.
+    """Yield scalar/list scientific path references; inline mappings are not files.
 
     Parameters
     ----------
     value : str, pathlib.Path, sequence, mapping or None
-        Declared native input path or nested path list; mappings represent
+        Declared scientific input path or nested path list; mappings represent
         inline inputs and produce no file reference.
     label : str
         Logical configuration key, extended with list indices for nested path
@@ -64,7 +64,7 @@ def scientific_input_references(cfg: dict, base: Path,
     Parameters
     ----------
     cfg : mapping
-        Native annual model configuration with resolved input paths and the
+        Annual scientific configuration with resolved input paths and the
         scientific settings required by this loader or evaluator.
     base : Path
         Base directory used to resolve relative input paths.
@@ -83,11 +83,6 @@ def scientific_input_references(cfg: dict, base: Path,
     for key in _INPUT_PATH_KEYS:
         for label, raw in _path_values(ci_get(cfg, key), key):
             references.append((label, (base / Path(raw).expanduser()).resolve()))
-    generation = ci_get(cfg, "load_generation")
-    if isinstance(generation, dict):
-        for key in LOAD_GENERATION_PATH_KEYS:
-            for label, raw in _path_values(ci_get(generation, key), f"load_generation.{key}"):
-                references.append((label, (base / Path(raw).expanduser()).resolve()))
     manure = ci_get(cfg, "manure_loading")
     if isinstance(manure, dict):
         for label, raw in _path_values(ci_get(manure, "excretion_factors"),
@@ -121,15 +116,15 @@ def discover_evaluation_assets(assets: dict[str, Path]) -> dict[str, Path]:
     -------
     dict of str to pathlib.Path
         Explicit asset declarations combined with resolved nested assets
-        referenced by the native annual model configuration.
+        referenced by the annual scientific configuration.
     """
-    from basin_bmp_sim.config.annual.settings import scientific_config
+    from basin_bmp_sim.config.annual.settings import normalize_config
 
     assets = assets.copy()
     if 'model_config' not in assets:
         raise ValueError('Annual evaluator requires input_files.model_config (formulation YAML)')
     source = assets['model_config']
-    cfg = scientific_config(read_config(source))
+    cfg = normalize_config(read_config(source))
     for label, path in scientific_input_references(cfg, source.parent):
         if label == 'bundled_afo_excretion_factors':
             continue  # covered by the framework software/data fingerprint
@@ -165,7 +160,7 @@ def scientific_input_manifest(model_config: Path,
     -------
     dict
         Asset records containing relative labels, file sizes, and SHA-256
-        content identities for the complete native scientific input set.
+        content identities for the complete annual scientific input set.
     """
     model_config = model_config.resolve()
     from basin_bmp_sim.config.annual.settings import normalize_config

@@ -12,8 +12,7 @@ from basin_bmp_sim.science.afo.feedlot_recovery import apply_afo_feedlot_manure_
 from basin_bmp_sim.config.annual.afo import load_afo_inputs
 from basin_bmp_sim.science.afo.mass_balance import initialize_mass_balance
 from basin_bmp_sim.science.bmp_response.pathway_efficiency import _apply_pathway_reduction
-from basin_bmp_sim.execution.annual.runner import _run_one_scenario
-from annual_input_fixtures import native_inputs
+from annual_input_fixtures import evaluate_payload
 from test_afo import _ctx, _parcels
 from test_afo_mass import _mass_package, _load
 from test_plet_end_to_end_regression import _config, _single_mass_afo_payload
@@ -187,19 +186,17 @@ def test_scenario_recovery_offsets_feedlot_removal_and_updates_budgets(
     statistical : bool
         Whether the fixture selects the statistical formulation.
     """
-    written = {}
-    monkeypatch.setattr('basin_bmp_sim.common.io._write_parquet_atomic',
-                        lambda df, path, logger: written.setdefault((path.parent.name, path.name), df.copy()))
     payload = _single_mass_afo_payload(statistical=statistical)
     payload['afo_inputs']['management'][0]['collection_fraction'] = 0.5
     payload['afo_inputs']['feedlot_manure_effects'] = [
         {'afo_id': 'demo', 'cps': 340, 'additional_collection_fraction': 0.5}]
-    result = _run_one_scenario(native_inputs(payload), _config(tmp_path), 0, 1234, tmp_path)
-    budget = written[('afo_operation_budgets', 's1.parquet')].iloc[0]
-    source = written[('afo_load_components', 's1.parquet')]
+    values, impacts, diagnostics = evaluate_payload(payload, _config(), 1234)
+    tables = {name: pd.DataFrame(rows) for name, rows in diagnostics["tables"].items()}
+    budget = tables["afo_operation_budgets"].iloc[0]
+    source = tables["afo_load_components"]
     tn = source[source.pollutant == 'TN'].iloc[0]
-    bmp = written[('bmps', 's1.parquet')].iloc[0]
-    effect = written[('afo_manure_bmp_effects', 's1.parquet')].iloc[0]
+    bmp = tables["bmps"].iloc[0]
+    effect = tables["afo_manure_bmp_effects"].iloc[0]
     assert budget.final_tn_available_kg == pytest.approx(1.5 * budget.tn_available_kg)
     assert budget.final_tp_available_kg == pytest.approx(1.5 * budget.tp_available_kg)
     assert budget.final_tn_available_kg == pytest.approx(budget.final_tn_applied_kg)
@@ -209,7 +206,7 @@ def test_scenario_recovery_offsets_feedlot_removal_and_updates_budgets(
         tn.final_manure_field_surface_kg_yr - tn.baseline_manure_field_surface_kg_yr)
     assert effect.collection_before == pytest.approx(0.5)
     assert effect.collection_after == pytest.approx(0.75)
-    assert result[('TN', 'O1', 'count', 'total')][0][2] == pytest.approx(
+    assert -impacts[0]["changes"]["TN_export"]["O1"] == pytest.approx(
         tn.baseline_direct_feedlot_surface_kg_yr - tn.final_direct_feedlot_surface_kg_yr
         - bmp.induced_manure_tn_kg_yr)
 
@@ -231,9 +228,6 @@ def test_recovery_field_load_is_delivered_from_receiver_not_host(tmp_path, monke
         COL_SDR_F_TO_S,
         COL_SDR_S_TO_O,
     )
-    written = {}
-    monkeypatch.setattr('basin_bmp_sim.common.io._write_parquet_atomic',
-                        lambda df, path, logger: written.setdefault((path.parent.name, path.name), df.copy()))
     payload = _single_mass_afo_payload(statistical=True)
     payload['afo_inputs']['management'][0]['collection_fraction'] = 0.5
     payload['afo_inputs']['feedlot_manure_effects'] = [
@@ -255,13 +249,14 @@ def test_recovery_field_load_is_delivered_from_receiver_not_host(tmp_path, monke
     payload['delivery_coeffs'][('P2', 'O2')] = {
         COL_NDR_F_TO_S: 1., COL_NDR_S_TO_O: 1.,
         COL_SDR_F_TO_S: 1., COL_SDR_S_TO_O: 1.}
-    records = _run_one_scenario(native_inputs(payload), _config(tmp_path), 0, 1234, tmp_path)
-    source = written[('afo_load_components', 's1.parquet')]
+    values, impacts, diagnostics = evaluate_payload(payload, _config(), 1234)
+    tables = {name: pd.DataFrame(rows) for name, rows in diagnostics["tables"].items()}
+    source = tables["afo_load_components"]
     field = source[(source.pid == 'P2') & (source.pollutant == 'TN')].iloc[0]
     assert field.final_manure_field_surface_kg_yr > field.baseline_manure_field_surface_kg_yr
     induced = field.final_manure_field_surface_kg_yr - field.baseline_manure_field_surface_kg_yr
-    assert records[('TN', 'O2', 'count', 'total')][0][2] == pytest.approx(-induced)
-    assert records[('TN', 'O1', 'count', 'total')][0][2] > 0
+    assert -impacts[0]["changes"]["TN_export"]["O2"] == pytest.approx(-induced)
+    assert -impacts[0]["changes"]["TN_export"]["O1"] > 0
 
 
 def test_sequential_capture_is_bounded_and_failure_scales_gain(tmp_path):

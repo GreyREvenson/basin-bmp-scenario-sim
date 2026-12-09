@@ -35,8 +35,8 @@ def artifact_json_bytes(payload: Any) -> bytes:
     -------
     bytes
         UTF-8 JSON with two-space indentation, one final newline, and the
-        host's native line endings. This matches the original text-mode
-        artifact writer; it is distinct from compact canonical stream JSON.
+        host's native line endings, matching the atomic artifact writer.
+        Compact canonical JSON is used separately inside the run database.
 
     Raises
     ------

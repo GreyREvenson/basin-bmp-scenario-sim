@@ -8,7 +8,6 @@ formulations normalize and validate settings in
 from __future__ import annotations
 
 from contextlib import closing
-import logging
 import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Sequence, Union, TYPE_CHECKING
@@ -17,9 +16,6 @@ if TYPE_CHECKING:
     import geopandas as gpd
 import pandas as pd
 import yaml
-
-from basin_bmp_sim.common.paths import replace_with_windows_retry
-
 
 class MissingInputTableError(ValueError):
     """Raised when a requested GeoPackage attribute table does not exist."""
@@ -344,55 +340,3 @@ def read_geopackage_table_info(path: Union[str, Path], table: str) -> List[Dict[
         }
         for row in rows
     ]
-
-
-def read_parquet_table(path: Union[str, Path]) -> pd.DataFrame:
-    """Deserialize a Parquet table without model-specific validation.
-
-        Parameters
-        ----------
-        path : Union[str, Path]
-            Path to the Parquet file.
-
-        Returns
-        -------
-        pd.DataFrame
-            Deserialized Parquet table.
-        
-    """
-    return pd.read_parquet(Path(path))
-
-
-def _write_parquet_atomic(
-    df: pd.DataFrame, path: Path, *, logger: logging.Logger
-) -> None:
-    """Write a parquet file atomically.
-
-        Parameters
-        ----------
-        df : pd.DataFrame
-            Table to serialize.
-        path : Path
-            Destination path for the Parquet file.
-        logger : logging.Logger
-            Logger used for diagnostic and progress messages.
-
-        Raises
-        ------
-        RuntimeError
-            If no supported Parquet engine is installed.
-        
-    """
-    del logger
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_name(f"{path.name}.tmp")
-    try:
-        df.to_parquet(tmp_path, index=False)
-        replace_with_windows_retry(tmp_path, path)
-    except (ImportError, ModuleNotFoundError) as ex:
-        if tmp_path.exists():
-            tmp_path.unlink()
-        raise RuntimeError(
-            "Parquet output is required but no parquet engine is installed. "
-            "Install pyarrow or fastparquet in the active environment."
-        ) from ex

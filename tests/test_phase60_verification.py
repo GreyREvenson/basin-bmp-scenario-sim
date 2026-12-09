@@ -59,9 +59,9 @@ def _study(root, *, retention='detailed', fixture=False, options=None):
             {'name': 'treated_area_proxy', 'unit': 'ha', 'spatial_support': 'parcel',
              'location_ids': ['A', 'B'], 'temporal_support': 'implementation snapshot'}],
     }
-    study = {'schema_version': 1, 'workflow': 'streaming', 'evaluation': 'evaluation.yaml',
+    study = {'schema_version': 1, 'evaluation': 'evaluation.yaml',
              'strategies': [{'name': 'first', 'strategy': 'strategy.yaml'}],
-             'streaming': {'retention': retention, 'batch_size': 2, 'quantile_sample_size': 10},
+             'execution': {'retention': retention, 'batch_size': 2, 'quantile_sample_size': 10},
              'plots': {'kinds': ['distribution'], 'metric': 'recharge_volume', 'location': 'basin'}}
     # Use LF fixtures so the portability test can make a genuine CRLF copy on any OS.
     for name, data in [('study', study), ('strategy', strategy), ('evaluation', evaluation)]:
@@ -315,7 +315,7 @@ def test_single_inventory_batches_cannot_claim_multiple_worker_execution(tmp_pat
     """
     study = _study(tmp_path / 'inputs')
     data = yaml.safe_load(study.read_text())
-    data['streaming']['batch_size'] = 1
+    data['execution']['batch_size'] = 1
     study.write_text(yaml.safe_dump(data), encoding='utf-8')
     with pytest.raises(ValueError, match='multiple worker sessions'):
         portability.verify_portability(study)

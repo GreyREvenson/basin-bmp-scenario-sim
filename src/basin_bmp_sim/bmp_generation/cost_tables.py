@@ -1,4 +1,4 @@
-"""Shared component-cost table loading for both execution workflows."""
+"""Read explicitly named additive components for physical inventory costing."""
 from pathlib import Path
 from typing import List
 import pandas as pd
@@ -40,19 +40,16 @@ def load_cost_table(path, cps, logger):
     """
     # BMP cost tables allow more than one row per CPS. Each row represents an
     # additive cost component (for example seed + establishment + termination).
-    # Single-row-per-CPS files remain valid: when ``cost_component`` is
-    # absent, the loader assigns the component name ``total``.
     paths = [path] if isinstance(path, (str, Path)) else list(path)
     frames: List[pd.DataFrame] = []
     for p in paths:
         logger.verbose(f"Reading {CFG_BMP_COST} from {p}")
         frame = normalize_columns(read_csv_table(p))
-        require_columns(frame, [COL_CPS, COL_UNIT], f"{CFG_BMP_COST} ({p})", logger)
-        if COL_COST_COMPONENT not in frame.columns:
-            frame[COL_COST_COMPONENT] = "total"
-        else:
-            component = frame[COL_COST_COMPONENT].astype("string").str.strip()
-            frame[COL_COST_COMPONENT] = component.mask(component.isna() | (component == ""), "total")
+        require_columns(frame, [COL_CPS, COL_COST_COMPONENT, COL_UNIT], f"{CFG_BMP_COST} ({p})", logger)
+        component = frame[COL_COST_COMPONENT].astype("string").str.strip()
+        if component.isna().any() or (component == "").any():
+            raise ValueError("cost_component must be explicitly named and nonblank")
+        frame[COL_COST_COMPONENT] = component
         frames.append(frame)
 
     df = pd.concat(frames, ignore_index=True)

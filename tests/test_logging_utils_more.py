@@ -84,20 +84,6 @@ def test_make_logger_reconfiguration_does_not_accumulate_handlers(tmp_path) -> N
     assert len(logger2.handlers) == 2
 
 
-def test_make_logger_scenario_id_uses_scenario_log_path_and_creates_logs_dir(tmp_path) -> None:
-    """Verify make logger scenario id uses scenario log path and creates logs dir.
-
-    Parameters
-    ----------
-    tmp_path : pathlib.Path
-        Isolated temporary directory provided by pytest.
-    """
-    logger, log_path = make_logger(tmp_path, verbose=False, scenario_id=11, console=False)
-
-    assert log_path == tmp_path / "logs" / "s11.txt"
-    assert (tmp_path / "logs").exists()
-    for handler in logger.handlers:
-        handler.flush()
 
 
 def test_make_logger_writes_verbose_message_to_file_when_verbose_enabled(tmp_path) -> None:

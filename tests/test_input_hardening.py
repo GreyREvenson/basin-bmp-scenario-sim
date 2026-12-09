@@ -8,6 +8,7 @@ import sqlite3
 from pathlib import Path
 
 import geopandas as gpd
+import numpy as np
 import pandas as pd
 import pytest
 from shapely.geometry import Point, box
@@ -307,7 +308,7 @@ def test_validate_config_rejects_unknown_load_generation_keys() -> None:
     from basin_bmp_sim.config.annual.settings import validate_config
 
     cfg = normalize_config(
-        {"n_scenarios": 1, "load_generation": {"mode": "plet_rusle", "mdoe": "x"}}
+        {"load_generation": {"mode": "plet_rusle", "mdoe": "x"}}
     )
     with pytest.raises(ValueError, match="Unknown load_generation key.*mdoe"):
         validate_config(cfg)
@@ -454,7 +455,10 @@ def test_plet_concentration_sampling_applies_null_defaults_to_integer_pids() -> 
     from basin_bmp_sim.science.formulations.plet_rusle.sampling import _sample_concentrations
 
     class FixedContext:
-        """Test double implementing Fixed Context."""
+        """Scientific context with explicit replicate identity and fixed inputs."""
+        scientific_seed = 7
+        rng = np.random.default_rng(7)
+
         @staticmethod
         def _sample_from_stats(stats, kind=None):
             """Sample from stats for this regression.

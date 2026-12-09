@@ -44,7 +44,7 @@ def test_interleaved_realizations_keep_pathways_and_recovery_separate(statistica
         design=BMPDesign("infield", (), ((0, 1.0),), float(ctx.parcel_area_ha[0])),
         efficiency_by_pollutant=tuple(tuple((path, 0.5) for path in ctx.pathway_names)
                                       for _ in ctx.pollutants),
-        failed=False, recovery_effect_scale=1.0, recovery_gains=(0.5,),
+        failed=False, recovery_effect_scale=1.0,
     )
     first.complete_placement(first.apply_placement(request, sid=1))
     assert first_state.afo.operations["demo"]["current_collection"] == pytest.approx(0.75)

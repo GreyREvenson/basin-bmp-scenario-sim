@@ -1,5 +1,7 @@
 """Independent strategy analysis with physical and scientific denominators."""
 import json
+import sqlite3
+from contextlib import closing
 from hashlib import sha256
 
 import pytest
@@ -9,7 +11,6 @@ from basin_bmp_sim.analysis.decision_support import implementation_summary, deci
 from basin_bmp_sim.analysis.pareto import pareto_flags
 from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
-from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.execution.stream_inventory import stream_ensemble
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from test_inventory_evaluation import strategy, config
@@ -168,8 +169,8 @@ def runs(tmp_path):
     c['experiment']={'parameter_sets':2,'replicates':3,'inventory_ids':[1,3],
                      'parameter_draws':{'increment_mm':{'classification':'epistemic','distribution':'uniform','low':5,'high':15}}}
     generate_inventories(dump(tmp_path/'s.yaml',s),tmp_path/'inv')
-    evaluate_ensemble(dump(tmp_path/'e.yaml',c),tmp_path/'inv',tmp_path/'ev')
-    analysis = {'schema_version':1,'strategies':[{'name':'one','inventory_dir':'inv','evaluation_dir':'ev'}],
+    stream_ensemble(tmp_path/'inv',dump(tmp_path/'e.yaml',c),tmp_path/'ev', source_kind='inventory',retention='detailed')
+    analysis = {'schema_version':1,'analysis_mode':'records','strategies':[{'name':'one','results_dir':'ev'}],
                 'targets':[target()],'budget_usd':50,'cost_effectiveness':objective()}
     return analysis
 
@@ -186,7 +187,6 @@ def test_crossed_report_counts_and_conditional_decisions(tmp_path,runs):
     """
     out = analyze_strategies(dump(tmp_path/'a.yaml',runs),tmp_path/'report.json')
     row = read(out)['strategies'][0]
-    assert row['implementation']['n_inventories']==3
     assert row['evaluated_implementation']['n_inventories']==2
     assert row['evaluated_inventory_ids']==[1,3]
     assert row['decisions']['n_evaluations']==12
@@ -196,20 +196,24 @@ def test_crossed_report_counts_and_conditional_decisions(tmp_path,runs):
     assert row['decisions']['cost_effectiveness']['cost_per_beneficial_unit']['n']==12
 
 
-def test_spatial_only_report(tmp_path,runs):
-    """Verify spatial only report.
+@pytest.mark.parametrize('old_source', [dict(inventory_dir='inv'), dict(stream_dir='ev'),
+                                       dict(inventory_dir='inv', evaluation_dir='ev')])
+def test_analysis_requires_current_results_source(tmp_path, runs, old_source):
+    """Reject removed source aliases instead of interpreting old result layouts.
 
     Parameters
     ----------
     tmp_path : pathlib.Path
-        Isolated temporary directory provided by pytest.
-    runs : object
-        Completed runs or run definitions used for the comparison.
+        Completed shared-engine results directory.
+    runs : dict
+        Current records-analysis configuration.
+    old_source : dict
+        Removed source shape rejected before any output is published.
     """
-    a={'schema_version':1,'strategies':[{'name':'physical','inventory_dir':'inv'}]}
-    row=read(analyze_strategies(dump(tmp_path/'a.yaml',a),tmp_path/'report.json'))['strategies'][0]
-    assert row['implementation']['n_inventories']==3
-    assert 'decisions' not in row
+    runs['strategies'] = [dict(name='old', **old_source)]
+    with pytest.raises(ValueError, match='results_dir|unexpected'):
+        analyze_strategies(dump(tmp_path/'a.yaml', runs), tmp_path/'report.json')
+    assert not (tmp_path/'report.json').exists()
 
 
 def test_strategy_comparison(tmp_path,runs):
@@ -225,8 +229,8 @@ def test_strategy_comparison(tmp_path,runs):
     s=strategy()
     s['practices'][0]['cost_components']=[{'unit':'usd/project','statistics':{'value':100}}]
     generate_inventories(dump(tmp_path/'s2.yaml',s),tmp_path/'inv2')
-    evaluate_ensemble(tmp_path/'e.yaml',tmp_path/'inv2',tmp_path/'ev2')
-    runs['strategies'].append({'name':'two','inventory_dir':'inv2','evaluation_dir':'ev2'})
+    stream_ensemble(tmp_path/'inv2',tmp_path/'e.yaml',tmp_path/'ev2',source_kind='inventory',retention='detailed')
+    runs['strategies'].append({'name':'two','results_dir':'ev2'})
     runs['objectives']=[objective()]
     runs['scientific_comparability_confirmed']=True
     report=read(analyze_strategies(dump(tmp_path/'a.yaml',runs),tmp_path/'report.json'))
@@ -259,18 +263,21 @@ def test_pareto_near_tie_preserves_unrounded_objective_means(tmp_path):
         evaluation['targets'] = targets
         evaluation['parameters']['baseline_recharge_mm'] = baseline_mm
         path = dump(tmp_path / f'{name}.yaml', evaluation)
-        evaluate_ensemble(path, inventories, tmp_path / name)
+        stream_ensemble(inventories, path, tmp_path / name, source_kind='inventory', retention='detailed')
     stream_ensemble(source, tmp_path / 'low.yaml', tmp_path / 'stream', retention='summary')
 
-    high = dict(name='high', inventory_dir='inventories', evaluation_dir='high')
-    low = dict(name='low', inventory_dir='inventories', evaluation_dir='low')
+    high = dict(name='high', results_dir='high')
+    low = dict(name='low', results_dir='low')
     cases = [
-        ('retained', low, None, False),
-        ('mixed', dict(name='low', stream_dir='stream'), 12, True),
+        ('default', 'records', low, None, 12, True),
+        ('precise', 'records', low, 17, 17, False),
+        ('summary', 'summary', dict(name='low', results_dir='stream'), None, 12, True),
     ]
-    for label, low_source, digits, low_nondominated in cases:
-        options = dict(schema_version=1, strategies=[low_source, high], targets=targets,
+    for label, mode, low_source, requested_digits, digits, low_nondominated in cases:
+        options = dict(schema_version=1, analysis_mode=mode, strategies=[low_source, high], targets=targets,
                        scientific_comparability_confirmed=True, objectives=[untreated, selector, untreated])
+        if requested_digits is not None:
+            options['pareto_significant_digits'] = requested_digits
         plan = dump(tmp_path / 'analysis.yaml', options)
         report = read(analyze_strategies(plan, tmp_path / f'{label}.json'))
         lower, higher = report['strategies']
@@ -283,7 +290,7 @@ def test_pareto_near_tie_preserves_unrounded_objective_means(tmp_path):
         assert report['pareto_nondominated'] == {'low': low_nondominated, 'high': True}
 
 
-@pytest.mark.parametrize('filename',['evaluation_1_1_1.json','evaluation.yaml','summary.json'])
+@pytest.mark.parametrize('filename',['stream.sqlite','evaluation.yaml','summary.json'])
 def test_tampered_evaluation_rejected(tmp_path,runs,filename):
     """Verify tampered evaluation rejected.
 
@@ -298,14 +305,19 @@ def test_tampered_evaluation_rejected(tmp_path,runs,filename):
     """
     p=tmp_path/'ev'/filename
     p.write_bytes(p.read_bytes()+b' ')
-    with pytest.raises(ValueError,match='hash mismatch'):
+    expected = {
+        'stream.sqlite': 'verified complete',
+        'evaluation.yaml': 'snapshot differs',
+        'summary.json': 'Artifact hash mismatch: .*summary[.]json',
+    }
+    with pytest.raises(ValueError,match=expected[filename]):
         analyze_strategies(dump(tmp_path/'a.yaml',runs),tmp_path/'report.json')
     assert not (tmp_path/'report.json').exists()
 
 
 @pytest.mark.parametrize('changed', [
-    'analysis.yaml', 'inv/strategy.yaml', 'ev/evaluation_1_1_1.json',
-    'ev/evaluation_99.json', 'stream/run_manifest.json',
+    'analysis.yaml', 'ev/resolved_strategy.yaml', 'ev/stream.sqlite',
+    'ev/summary.json', 'ev/run_manifest.json',
 ])
 def test_analysis_rechecks_sources_before_publishing(tmp_path, runs, monkeypatch, changed):
     """Verify analysis rechecks sources before publishing.
@@ -323,9 +335,6 @@ def test_analysis_rechecks_sources_before_publishing(tmp_path, runs, monkeypatch
     """
     from basin_bmp_sim.execution import analyze_inventory
 
-    if changed.startswith('stream/'):
-        stream_ensemble(tmp_path / 's.yaml', tmp_path / 'e.yaml', tmp_path / 'stream', retention='summary')
-        runs = {'schema_version': 1, 'strategies': [{'name': 'saved', 'stream_dir': 'stream'}]}
     analysis = dump(tmp_path / 'analysis.yaml', runs)
     changed_path = tmp_path / changed
     compare = analyze_inventory.pareto_comparison
@@ -346,36 +355,41 @@ def test_analysis_rechecks_sources_before_publishing(tmp_path, runs, monkeypatch
             Constructed or selected ``frontier`` fixture value.
         """
         frontier = compare(*args, **kwargs)
-        # Preserve existing JSON/YAML semantics, or add an unexpected evaluation file.
+        # Alter a consumed artifact only after the report has been computed.
         with changed_path.open('ab') as file:
             file.write(b'\n')
         return frontier
 
     monkeypatch.setattr(analyze_inventory, 'pareto_comparison', change_after_reading)
     report = tmp_path / 'report.json'
-    with pytest.raises(ValueError, match='hash mismatch|changed during analysis'):
+    with pytest.raises(ValueError, match='hash mismatch|changed during analysis|verified complete|snapshot differs'):
         analyze_strategies(analysis, report)
     assert not report.exists()
 
 
-def test_wrong_identity_even_with_updated_hash(tmp_path,runs):
-    """Verify wrong identity even with updated hash.
+def test_wrong_identity_even_with_updated_hash(tmp_path, runs):
+    """Reject a physical identity mismatch even after its database is rehashed.
 
     Parameters
     ----------
     tmp_path : pathlib.Path
-        Isolated temporary directory provided by pytest.
-    runs : object
-        Completed runs or run definitions used for the comparison.
+        Completed result database and report destination.
+    runs : dict
+        Current records-analysis configuration.
     """
-    p=tmp_path/'ev'/'evaluation_1_1_1.json'
-    row=read(p); row['total_cost_usd']=0
-    p.write_text(json.dumps(row),encoding='utf-8')
-    manifest=tmp_path/'ev'/'run_manifest.json'
-    m=read(manifest); m['evaluation_sha256'][p.name]=sha256(p.read_bytes()).hexdigest()
-    manifest.write_text(json.dumps(m),encoding='utf-8')
-    with pytest.raises(ValueError,match='inventory mismatch'):
-        analyze_strategies(dump(tmp_path/'a.yaml',runs),tmp_path/'report.json')
+    path = tmp_path/'ev'/'stream.sqlite'
+    with closing(sqlite3.connect(path)) as database, database:
+        payload = database.execute('SELECT payload FROM evaluations WHERE inventory_id=1 AND parameter_set_id=1 AND replicate_id=1').fetchone()[0]
+        row = json.loads(payload)
+        row['total_cost_usd'] = 0
+        database.execute('UPDATE evaluations SET payload=? WHERE inventory_id=1 AND parameter_set_id=1 AND replicate_id=1', (json.dumps(row),))
+    manifest = tmp_path/'ev'/'run_manifest.json'
+    value = read(manifest)
+    value['database_sha256'] = sha256(path.read_bytes()).hexdigest()
+    manifest.write_text(json.dumps(value), encoding='utf-8')
+    with pytest.raises(ValueError, match='Evaluation identity or inventory mismatch'):
+        analyze_strategies(dump(tmp_path/'a.yaml', runs), tmp_path/'report.json')
+    assert not (tmp_path/'report.json').exists()
 
 
 def test_overlapping_report_rejected(tmp_path,runs):
@@ -389,37 +403,43 @@ def test_overlapping_report_rejected(tmp_path,runs):
         Completed runs or run definitions used for the comparison.
     """
     with pytest.raises(ValueError,match='overlap'):
-        analyze_strategies(dump(tmp_path/'a.yaml',runs),tmp_path/'inv'/'report.json')
+        analyze_strategies(dump(tmp_path/'a.yaml',runs),tmp_path/'ev'/'report.json')
 
 
-def test_physical_budget_without_evaluation(tmp_path,runs):
-    """Verify physical budget without evaluation.
-
-    Parameters
-    ----------
-    tmp_path : pathlib.Path
-        Isolated temporary directory provided by pytest.
-    runs : object
-        Completed runs or run definitions used for the comparison.
-    """
-    a={'schema_version':1,'budget_usd':49,'strategies':[{'name':'physical','inventory_dir':'inv'}]}
-    row=read(analyze_strategies(dump(tmp_path/'a.yaml',a),tmp_path/'report.json'))['strategies'][0]
-    assert row['implementation_budget']['fraction_upper']==0
-
-
-def test_incomplete_grid_rejected(tmp_path,runs):
-    """Verify incomplete grid rejected.
+def test_whole_inventory_budget_in_record_analysis(tmp_path, runs):
+    """Count affordability over the evaluated physical population.
 
     Parameters
     ----------
     tmp_path : pathlib.Path
-        Isolated temporary directory provided by pytest.
-    runs : object
-        Completed runs or run definitions used for the comparison.
+        Completed results and report destination.
+    runs : dict
+        Current records-analysis configuration.
     """
-    (tmp_path/'ev'/'evaluation_1_1_1.json').unlink()
-    with pytest.raises(ValueError,match='file set'):
-        analyze_strategies(dump(tmp_path/'a.yaml',runs),tmp_path/'report.json')
+    runs['budget_usd'] = 49
+    row = read(analyze_strategies(dump(tmp_path/'a.yaml', runs), tmp_path/'report.json'))['strategies'][0]
+    assert row['decisions']['within_budget']['fraction_upper'] == 0
+
+
+def test_incomplete_grid_rejected(tmp_path, runs):
+    """Reject a rehashed database with a missing scientific grid coordinate.
+
+    Parameters
+    ----------
+    tmp_path : pathlib.Path
+        Completed result database and report destination.
+    runs : dict
+        Current records-analysis configuration.
+    """
+    path = tmp_path/'ev'/'stream.sqlite'
+    with closing(sqlite3.connect(path)) as database, database:
+        database.execute('DELETE FROM evaluations WHERE inventory_id=1 AND parameter_set_id=1 AND replicate_id=1')
+    manifest = tmp_path/'ev'/'run_manifest.json'
+    value = read(manifest)
+    value['database_sha256'] = sha256(path.read_bytes()).hexdigest()
+    manifest.write_text(json.dumps(value), encoding='utf-8')
+    with pytest.raises(ValueError, match='grid is incomplete'):
+        analyze_strategies(dump(tmp_path/'a.yaml', runs), tmp_path/'report.json')
 
 
 def test_unknown_cost_precludes_frontier(tmp_path,runs):
@@ -433,8 +453,8 @@ def test_unknown_cost_precludes_frontier(tmp_path,runs):
         Completed runs or run definitions used for the comparison.
     """
     generate_inventories(dump(tmp_path/'s2.yaml',strategy()),tmp_path/'inv2')
-    evaluate_ensemble(tmp_path/'e.yaml',tmp_path/'inv2',tmp_path/'ev2')
-    runs['strategies'].append({'name':'two','inventory_dir':'inv2','evaluation_dir':'ev2'})
+    stream_ensemble(tmp_path/'inv2',tmp_path/'e.yaml',tmp_path/'ev2',source_kind='inventory',retention='detailed')
+    runs['strategies'].append({'name':'two','results_dir':'ev2'})
     runs['objectives']=[objective()]
     runs['scientific_comparability_confirmed']=True
     with pytest.raises(ValueError,match='known costs'):
@@ -451,8 +471,8 @@ def test_ordinary_evaluation_and_report_settings(tmp_path,runs):
     runs : object
         Completed runs or run definitions used for the comparison.
     """
-    evaluate_ensemble(dump(tmp_path/'ordinary.yaml',config()),tmp_path/'inv',tmp_path/'ordinary')
-    runs['strategies'][0]['evaluation_dir']='ordinary'
+    stream_ensemble(tmp_path/'inv',dump(tmp_path/'ordinary.yaml',config()),tmp_path/'ordinary',source_kind='inventory',retention='detailed')
+    runs['strategies'][0]['results_dir']='ordinary'
     report=read(analyze_strategies(dump(tmp_path/'a.yaml',runs),tmp_path/'report.json'))
     assert report['targets']==[target()] and report['budget_usd']==50
     assert report['cost_effectiveness']==objective()

@@ -41,7 +41,6 @@ class BlockNative(importlib.abc.MetaPathFinder):
             raise AssertionError('Unexpected native import: ' + fullname)
 sys.meta_path.insert(0, BlockNative())
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
-from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
 from basin_bmp_sim.execution.stream_inventory import stream_ensemble
 from basin_bmp_sim.execution.study import run_study
@@ -69,23 +68,23 @@ with closing(sqlite3.connect(root / 'landscape.gpkg')) as db:
                      "INSERT INTO parcels VALUES ('a', 2, 100);")
     db.commit()
 cfg.pop('parcels')
-(root / 'cost.csv').write_text('cps,unit,value\\n8001,USD/project,5\\n')
+(root / 'cost.csv').write_text('cps,cost_component,unit,value\\n8001,installation,USD/project,5\\n')
 cfg['cost_table'] = 'cost.csv'
 cfg['parcel_source'] = {'path': 'landscape.gpkg', 'default_eligible_cps': [8001]}
 s.write_text(yaml.safe_dump(cfg))
 generate_inventories(s, root / 'inventories', gis_tables=True)
 validate_inventory(json.loads((root / 'inventories/inventory_1.json').read_text()))
-manifest = evaluate_ensemble(e, root / 'inventories', root / 'evaluations')
+manifest = stream_ensemble(root / 'inventories', e, root / 'evaluations', source_kind='inventory', retention='detailed')
 assert json.loads(manifest.read_text())['status'] == 'complete'
 a = root / 'analysis.yaml'
-a.write_text(yaml.safe_dump({'schema_version': 1, 'strategies': [{'name': 'one', 'inventory_dir': 'inventories', 'evaluation_dir': 'evaluations'}]}))
+a.write_text(yaml.safe_dump({'schema_version': 1, 'strategies': [{'name': 'one', 'results_dir': 'evaluations'}]}))
 report = analyze_strategies(a, root / 'report.json')
-assert json.loads(report.read_text())['strategies'][0]['implementation']['n_inventories'] == 2
+assert json.loads(report.read_text())['strategies'][0]['evaluated_implementation']['n_inventories'] == 2
 streamed = stream_ensemble(s, e, root / 'streamed', retention='summary')
 assert json.loads(streamed.read_text())['completed_evaluations'] == 2
 study = root / 'study.yaml'
 study.write_text(yaml.safe_dump({'schema_version': 1, 'evaluation': 'evaluation.yaml',
-    'strategies': [{'name': 'one', 'strategy': 'strategy.yaml'}], 'streaming': {'retention': 'summary'}}))
+    'strategies': [{'name': 'one', 'strategy': 'strategy.yaml'}], 'execution': {'retention': 'summary'}}))
 assert json.loads(run_study(study, root / 'study_output').read_text())['status'] == 'complete'
 assert all(sys.modules.get(name) is None for name in blocked)
 '''

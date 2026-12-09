@@ -1,15 +1,15 @@
-# Bundled annual evaluation and execution
+# Bundled annual evaluation and diagnostics
 
 [Repository guide](../../readme.md) | [Model formulations](model_overview.md) | [Model integration](../model_integration.md)
 
 The statistical and PLET/RUSLE formulations evaluate annual nutrient and
-sediment exports through shared scientific kernels. The primary study workflow
-supplies fixed physical inventories to
-`basin_bmp_sim.science.annual.evaluator:create_evaluator`. An optional native
-workflow generates placements while applying their scientific responses and
-retains detailed annual diagnostics and replay records.
+sediment exports through shared scientific kernels. The framework supplies a
+fixed physical inventory to
+`basin_bmp_sim.science.annual.evaluator:create_evaluator`, which applies its
+placements in order to the current scientific state. The same evaluation can
+return scalar outlet responses, BMP contributions and detailed scientific tables.
 
-Install the annual dependencies with `python -m pip install -e ".[native]"`.
+Install the annual dependencies with `python -m pip install -e ".[annual]"`.
 The [East Fork examples](../../examples/east_fork/readme.md) provide complete
 inputs for both formulations. Use [study execution](../study_execution.md) for
 `basin-bmp-run` and `basin-bmp-report`, and the
@@ -35,11 +35,11 @@ preparation and supported design families.
 The annual adapter validates known IDs, configured CPS codes, design families,
 treatment dimensions and upstream relationships. It accepts at most one
 placement per host parcel and CPS. An infield treatment covers its full host.
-Grassed and wetland designs require their native metadata and consistent
+Grassed and wetland designs require their required design metadata and consistent
 fractions, and wetland contributors must be upstream of the host. Wetland
 parcel IDs cannot contain commas or surrounding whitespace. Treatments follow
-inventory order. Native placement probabilities, budgets and stopping settings
-have no role in this evaluation.
+inventory order. The physical strategy determines placement probabilities,
+designs, costs and stopping settings before scientific evaluation.
 
 ### Evaluation configuration
 
@@ -48,8 +48,9 @@ The file-based runners discover scientific assets referenced by
 inputs, HUC tables and configured AFO inputs. Paths in the formulation YAML
 resolve relative to that file, while evaluation asset paths resolve relative
 to the evaluation YAML. Discovered and explicitly declared files are
-fingerprinted and protected against output overlap. Fixed-inventory evaluation
-omits native cost, selection and AFO cost-dimension tables. A direct Python call
+fingerprinted and protected against output overlap. Scientific evaluation
+loads response and environmental inputs; the inventory already specifies
+physical choices and costs. A direct Python call
 to `create_evaluator` must supply the resolved scientific assets itself.
 
 This example assumes a formulation with only TN and an outlet named `O1`.
@@ -93,7 +94,7 @@ establish equivalent physical forcing across different formulations.
 Each evaluator call creates a fresh scientific realization. Its baseline and
 scenario share sampled load-generation state. The adapter samples configured
 pathway efficiencies and failures, applies the supplied treatments to remaining
-loads, and performs native mass accounting. It retains the inventory's physical
+loads, and performs signed mass accounting. It retains the inventory's physical
 designs and cost, including unknown cost, without further placement, design or
 economic draws.
 
@@ -165,7 +166,7 @@ These are fixed source-targeting semantics. They must match the formulation
 and cannot be sampled as scientific uncertainty parameters. Omit the field or
 use an empty list when the formulation has no feedlot codes. Cross-model
 comparisons require agreement on this source targeting as well as the domain.
-Configured feedlot codes must belong to the native infield practice family.
+Configured feedlot codes must belong to the infield practice family.
 
 A physical `feature` design identifies a facility independently of its host.
 Set `feature_id` to its scientific `afo_id`, `pid` to its host parcel and
@@ -187,81 +188,79 @@ multiple operations share the host. Its whole-parcel footprint is unsuitable
 as a facility area for dimension-based costing. Receiving-field manure changes
 are scientific consequences and add no physical installations to the inventory.
 
-## Native sequential execution
+## Scientific diagnostics
 
-The optional native command uses selection and execution settings in its
-formulation YAML, including `n_scenarios`, `parallel`, `bmp_limit_n` and
-`bmp_limit_usd`.
+Set `diagnostics: true` in `evaluation.yaml` to request the scientific detail
+behind each response. Set `execution.retention: detailed` in the study to keep
+that detail for every evaluation, or use `execution.detail_ids` to retain full
+records for selected inventory IDs. This uses the same model realization and
+random draws that produced the declared metric values.
 
-```bash
-basin-bmp-sim formulation.yaml --outputs outputs/native_run --seed 42
+```yaml
+# evaluation.yaml
+schema_version: 1
+# Include the remaining required evaluation fields shown above.
+diagnostics: true
+trajectory:
+  history: all
+  response_grids:
+    - metric: TN_export
+      location: O1
+      direction: decrease
+      bmp_counts: [0, 5, 10, 20]
+      reference: outlet_mean
 ```
 
-It directly calls the native generator and annual realization. The YAML must
-include the native selection and economic inputs required by this route.
-`study.yaml` strategies and `evaluation.yaml` experiment definitions are
-expanded by the primary study workflow, independently of this command.
+The optional `reference: outlet_mean` requires a positive `mean` for this
+pollutant and outlet in the scientific `outlet_stats` table. Omit that field
+when no observed reference is available. It is a normalization reference,
+not a replacement for the paired modeled baseline. `history: all` retains all
+requested original-order paths and response-grid vectors; use the default
+`history: sample` for bounded path storage. See [trajectory interpretation and
+storage](../ensemble_analysis.md#attributed-trajectories-and-budget-curves).
 
-Native selection uses configured weights, eligibility and stopping limits.
-Weights do not adapt to preceding environmental responses. Count, cumulative
-cost and exhaustion checks stop further placement. The budget check precedes
-the next placement, so an applied BMP can take cumulative cost over the limit.
+Each full evaluation record contains `diagnostics` with `schema_version: 1`,
+`model: annual`, named `tables`, the actual modeled `sequence`, and any supplied
+`reference_values`.
 
-Native outputs include `run_manifest.json`, per-realization BMP and parcel
-Parquet tables, metrics, trajectories, applicable load/AFO diagnostics and
-`scenario_definitions/sN.json` replay files. The CLI renders summary plots after
-the scientific run. See the [output reference](input_output_reference.md).
-
-### Native operation order
-
-The native coordinator shares one sequential random generator between physical
-and scientific contexts. Preserving the order below preserves the historical
-meaning of its seeded draws.
-
-| Stage | Operation |
+| Diagnostic table | Scientific contents |
 |---|---|
-| Initialization | Validate domain, initialize baseline loads and AFO state, and check replay identity. |
-| Selection | Select an eligible host and practice. |
-| Scientific draws | Sample pathway efficiencies and failure state. |
-| Design | Sample physical dimensions and treatment fractions. |
-| Response | Apply the BMP to current loads and sample/apply relevant AFO recovery. |
-| Cost | Sample cost and complete the placement replay record. |
-| Accounting | Reconcile signed parcel mass changes, add cost to output and update delivered effects. |
+| `bmps` | One record per ordered placement, with physical identity/cost, signed removed mass, realized response and relevant source accounting. |
+| `parcels` | Parcel IDs and baseline/final annual load rates by pollutant, in kg/ha/year. |
+| `bmp_summary` | Practice-level summaries and a realization rollup. |
+| `load_parameters` | PLET/RUSLE hydrology, concentrations and process parameters when applicable. |
+| `afo_manure_assignments` | Manure receivers, allocation and source relationships when present. |
+| `afo_load_components` | Baseline/final feedlot and manure-field source loads. |
+| `afo_mass_ledger` | Per-receiver nutrient production, application and export accounting. |
+| `afo_operation_budgets` | Operation-level generated, available, allocated and exported nutrients. |
+| `afo_manure_bmp_effects` | Collection/recovery effects and induced receiving-field changes when present. |
 
-Accounting makes no second cost draw. A placement failure prevents advancement
-and publication of a completed replay. Restart with a fresh realization because
-partly mutated scientific state is not rolled back. Domain checks include
-ordered identities, geometry, selection alignment and probabilities, and
-acyclic upstream connectivity. Publication checks finite state and effects.
-Negative removal is retained when it represents a load increase.
+Tables appear when the relevant scientific calculation produces them. Undefined
+scientific table cells use JSON null. All rows retain the physical
+`realization_id`; the enclosing evaluation supplies its parameter-set and
+replicate identifiers. Avoid pooling replicated physical costs as independent
+installations. The [AFO guide](animal_feeding_operations.md#outputs-and-accounting)
+explains repeated operation quantities and signed source changes.
 
-### Native replay
+`sequence` records the actual outlet values after each original-order BMP.
+These values capture serial interactions and changing remaining loads. They
+are distinct from a generic attribution that merely partitions an overall
+change. Both depend on the original order. Neither supplies the result for an
+arbitrary reordered or selected subset; evaluate that inventory to obtain it.
 
-Replay requires the original formulation, parameterization, scientific inputs,
-base seed, realization count and stopping settings, with a fresh output path.
+Read full records using `iter_retained_evaluations` or export diagnostic CSVs
+through a records analysis:
 
 ```bash
-basin-bmp-sim formulation.yaml --outputs outputs/native_replay --seed 42 --scenario-replay-dir outputs/native_run/scenario_definitions
+basin-bmp-analyze analysis.yaml outputs/analysis/decision_report.json --diagnostics-dir outputs/analysis/diagnostics
 ```
 
-The runner loads every expected replay before launching workers. Loading and
-realization startup validate ordered domain, identity, seed, formulation mode
-and placement data. Missing records fail instead of silently generating
-replacements. Replays reuse
-recorded selection, design, efficiency, failure, recovery and cost values.
-Baseline scientific state is initialized again from the original inputs and
-worker seed. Saving or collecting replay records makes no random draws.
-
-`AnnualReplayRecord` and `PlacementReplayRecord` in `outputs.annual_replay`
-retain version-1 JSON fields, including `scenario_id`. The pending scientific
-request `science.bmp_response.records.BMPResponseInputs` has no cost and is
-separate from these completed records. Physical inventories omit scientific
-response draws, allowing evaluation under new assumptions. Replay compatibility
-is limited to its original scientific inputs and seed policy.
+The analysis YAML needs `analysis_mode: records` and a `results_dir` for the
+completed run. Diagnostic export requires complete diagnostic records across
+the evaluated grid. It writes table CSVs and an `index.json` with source
+identities and row counts; see [diagnostic exports](../ensemble_analysis.md#scientific-diagnostic-exports).
 
 ## Randomness and parallel execution
-
-### Independent evaluation streams
 
 The annual adapter records `annual-named-science-v1` as `evaluator_rng_policy`.
 It draws a root from the evaluation RNG and derives named streams for
@@ -281,150 +280,35 @@ streams also retain any dependence introduced by shared groups or equations.
 
 Matching roots requires the same realization, parameter-set and replicate
 identifiers and evaluation seed policy. The independent framework separates
-physical/economic seeds from scientific evaluation seeds. Standalone inventory
-evaluation is serial, while streaming studies use spawned workers and committed
-batches. Changing worker count preserves study identity and seeds. Consult
-[study execution](../study_execution.md) for scheduling and resume.
+physical/economic seeds from scientific evaluation seeds. Generated and saved
+inventories use the same batch engine, with worker count selected in the study's
+`execution` settings. Each worker prepares one evaluator per parameter set and
+starts a fresh scientific realization for every call. Changing worker count
+preserves study identity and seeds.
+Consult [study execution](../study_execution.md) for scheduling and resume.
 
-### Native seed policy
+## Source organization and validation
 
-The native runner derives 32-bit child-state seeds through `SeedSequence` and
-uses the sequential worker stream described above. Its `joblib` configuration
-controls realization-level parallelism.
-
-```yaml
-random_seed: 12345
-parallel:
-  n_jobs: -1
-  max_nbytes: "1M"
-  temp_folder: "/tmp/bmp-loky"
-```
-
-Choose a valid temporary directory for the platform. Archive code, scientific
-inputs, seed and runtime versions and verify reproducibility in that environment.
-Equal root seeds across native and independent routes do not imply equal
-physical inventories or scientific draws. Use fixed scientific inputs when
-checking equation-level equivalence between the routes.
-
-## Architecture and scientific state
-
-Both routes share prepared full-domain inputs and response equations. These
-are the main source boundaries, relative to `src/basin_bmp_sim/`.
-
-| Source | Responsibility |
+| Source area | Responsibility |
 |---|---|
-| `config/annual/` | YAML, scientific and optional native strategy inputs, validation, coverage, spatial preparation and asset discovery. |
-| `science/annual/inputs.py` | `PreparedAnnualInputs`, including routing, upstream indices and scientific lookups. |
-| `science/annual/context.py`, `state.py`, `realization.py` | Per-realization context, pathway/AFO state, baseline, sequential responses, accounting and delivery. |
-| `science/annual/evaluator.py` | Fixed-inventory interpretation, metrics and optional reconciled per-BMP attribution. |
-| `science/formulations/` and `science/bmp_response/` | Supported formulation/process registries, equation binding, baseline implementations and practice responses. |
-| `science/hydrology/`, `sediment/`, `afo/`, `routing/`, `accounting/` | Hydrology, sediment, manure dynamics, outlet delivery and scientific accounting. |
-| `bmp_generation/` and `execution/annual/` | Reusable physical algorithms, prepared native placement inputs, coordinator and native ensemble scheduling. |
-| `outputs/native_annual.py`, `annual_replay.py`, `annual_trajectories.py` | Native publication, completed replay and trajectory records. |
+| `config/annual/` | Scientific YAML and input validation, spatial preparation and scientific asset discovery. |
+| `science/annual/evaluator.py` | Prepares the bundled evaluator, validates fixed inventory meanings and returns metric values, impacts and optional diagnostics. |
+| `science/annual/context.py`, `inputs.py` | Reusable prepared scientific inputs and the complete hydrologic domain. |
+| `science/annual/realization.py` | Fresh baseline and changing scientific state for one evaluation; ordered treatment and mass accounting. |
+| `science/formulations/` | Statistical and PLET/RUSLE load generation and process methods. |
+| `science/bmp_response/`, `science/afo/`, `science/accounting/` | BMP response, animal/manure processes and scientific accounting. |
+| `science/annual/diagnostics.py` | JSON-safe scientific tables and actual ordered outlet states. |
+| `execution/stream_inventory.py` and `outputs/streaming.py` | The common execution engine, checkpointing and retained results used by all evaluators. |
 
-Prepared records have frozen fields, and workers treat their nested tables and
-lookups as read-only. Each realization owns sampled arrays, AFO ledgers and
-placement cursors. Native eligible hosts map into the full scientific parcel
-domain. Selection row order contributes to the meaning of seeded native draws.
+The complete scientific domain includes parcels that cannot host a BMP but
+contribute loads or drainage connections. Preparation validates geometry, IDs,
+coverage, distributions, units, parameter bounds and active AFO relationships.
+Prepared inputs can be reused, while each evaluation gets fresh load arrays,
+manure state and response records. Physical generation owns inventory selection
+and costs; scientific evaluation retains those supplied decisions.
 
-BMPs update one `AnnualResponseState` sequentially. PLET/RUSLE diagnostics
-reference its current pathway array and keep a separate baseline snapshot.
-Groundwater belongs to the subsurface pathway. Recovery can affect receiving
-parcels beyond the placement host. Registries enforce supported process and
-response combinations. Adding an arbitrary equation combination still requires
-scientific assessment and suitable inputs. External models use the general
-[whole-inventory evaluator contract](../model_integration.md).
-
-## Output integrity and provenance
-
-Native execution requires a new or empty output directory. The CLI checks it
-before opening its log. The runner reserves `run_manifest.json`, allowing only
-an already created driver `log.txt`. Failed execution leaves an incomplete
-manifest. Completion records the scientific file inventory after collecting
-all realizations and trajectories, excluding the manifest and later CLI plots.
-Native execution has no checkpoint resume or overwrite mode. Use a fresh path
-for each run or replay and avoid concurrent writers.
-
-Output paths cannot overlap declared scientific inputs, including protected
-SQLite/GeoPackage companion names. Checkpoint and close database writers before
-reading their files. A nonempty `-wal` or `-journal` may hold committed data
-absent from the main database. Readers use read-only connections and close them
-explicitly. Preserve these companions when resolving an integrity error.
-
-Primary streaming studies additionally fingerprint configuration, declared and
-discovered assets, discoverable evaluator source, installed framework source
-and data, selected runtime versions and committed artifacts. Resume verifies
-identity and committed batches. A detected input change invalidates the run
-even if the original file is restored. Fingerprints cannot comprehensively
-capture undeclared files, remote state, native-library contents or changes
-restored between checks. Declare external assets and retain an environment
-specification. See [study execution](../study_execution.md) for run ownership.
-
-Safe YAML loading rejects duplicate keys, including merged duplicates. Native
-case-insensitive normalization rejects equivalent spellings in its namespaces.
-Scientific identifiers follow their own case-sensitive contracts. Shared JSON
-publication uses unique same-directory temporary files and bounded retries for
-transient Windows replacement failures. Each file is published separately.
-
-## Scientific validation and interpretation
-
-A normal native run validates configurations, distributions, GeoPackages,
-foreign keys, physical domains and coverage before simulation. There is no
-`--validate-only` option. Coverage follows parcel > HUC > domain > parcel-default
-inheritance. A domain-derived metric analysis CRS is used for parcel/outlet
-geometry and physical quantities.
-
-Software tests check scientific execution, signed mass reconciliation, serial
-stacking, replay, delivery factors, nested/independent outlets and publication.
-Their scope is implementation consistency. Scientific validation must assess
-the assumptions used for the particular watershed.
-
-For the statistical formulation, justify parcel load rates, pathways and BMP
-response distributions from monitoring, other model results or documented
-elicitation. Compare implied baselines against observed or independent loads.
-For PLET/RUSLE, compare reference calculations, runoff, infiltration, sediment,
-concentrations, nutrient export and mass balance. Justify supplied land-cover/HSG
-hydrology tables and their Curve Number/infiltration distributions.
-
-The annual assumptions include multiplicative pathway efficiencies on remaining
-loads, serial BMP stacking, user-specified net BMP effects and delivery-factor
-routing. Statistical pathways have only their declared meaning. PLET/RUSLE
-supports surface and subsurface pathways, with groundwater concentration and
-lookup-derived infiltration determining subsurface loads. Delivery accounting
-uses parcel reductions and their respective outlet coefficients. Validation of
-that convention also requires checking actual drainage and outlet membership.
-
-The adapter returns annual outlet exports and optional per-BMP attribution.
-Detailed parcel, pathway, AFO and trajectory diagnostics belong to native output.
-Attributed prefix changes need careful interpretation because they need not
-represent independent simulations of each partial inventory. See
-[ensemble analysis](../ensemble_analysis.md).
-
-Outcome distributions are conditional on the included equations, distributions,
-physical inventories, routing and uncertainty design. Sampling does not quantify
-omitted processes automatically. Report the formulation, source version, input
-sources, pathway and failure assumptions, parameter sets, replicate counts,
-seeds, delivery/cost conventions, validation evidence and remaining limits.
-
-## Historical workflow migration
-
-The selected-backend producer, BMI adapters, startup manifests and array
-exchanges have been retired. New model integrations supply
-`evaluator(inventory, rng)` through a factory with declared metrics and any
-required resource cleanup. The former CLI sidecar/backend options report
-migration errors. See [development](../development.md) for source migration.
-
-Completed annual result-v2 JSON files remain readable through
-`outputs.annual_ensemble` and the [historical analysis tools](ensemble_analysis.md).
-The Python helper
-`outputs.annual_ensemble.export_ensemble_replays(result_file, output_dir)`
-extracts saved version-1 replays without overwriting existing files. It has no
-CLI. Historical selected ensembles used a 64-bit child-seed schedule and may
-have different providers and identities. Exporting replays does not convert
-them to the native 32-bit schedule.
-
-Partial selected-backend checkpoints cannot resume as studies. Source changes
-also change current workflow provenance. Finish partial work in its original
-environment or start a fresh directory. Preserve original identities for
-completed-result analysis and regenerate current software verification evidence
-as described in [development](../development.md).
+The shared engine fingerprints configurations, scientific assets and
+discoverable evaluator source, verifies them at batch boundaries and publishes
+completion after evaluator resources close. Keep inputs unchanged during
+execution. [Study recovery and provenance](../study_execution.md#run-integrity-and-provenance)
+describes resume, output protection and the limits of content hashing.

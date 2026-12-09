@@ -1,9 +1,9 @@
 """Prepare HUC12-scale PLET forcing and parcel assignments from USGS WBD.
 
 Downloads threshold-qualified USGS WBD HUC12 polygons, stores WBD geometry and
-metadata in the spatial ``huc12`` layer, stores each HUC12-scale PLET variable
+metadata in the spatial ``hucs`` layer, stores each HUC12-scale PLET variable
 in its own ``input_*`` attribute table using the same fixed/distribution schema
-as parcel inputs, and writes ``parcel_huc12`` assignments to the parcel GPKG.
+as parcel inputs, and writes ``parcel_huc`` assignments to the parcel GPKG.
 
 On initialization, ``--initial-plet-export`` can import AVG_RAIN, RAIN_DAYS,
 and ANNUAL_RAINFALL from an EPA PLET Excel export as fixed values. Subsequent
@@ -25,28 +25,19 @@ import geopandas as gpd
 import pandas as pd
 
 try:
-    # Import path when loaded as ``utils.download_wbd_huc12`` (tests/modules).
-    from utils.create_parcel_huc12 import (
-        PARCEL_LAYER,
-        _normalize_huc12,
-        _read_parcels,
-        assign_parcels_to_huc12,
-        write_parcel_huc12,
+    from utils.create_parcel_huc import (
+        PARCEL_LAYER, _read_parcels, assign_parcels_to_hucs, write_parcel_huc,
     )
 except ModuleNotFoundError:  # pragma: no cover - direct script execution
-    # ``python utils/download_wbd_huc12.py`` places ``utils`` on sys.path.
-    from create_parcel_huc12 import (
-        PARCEL_LAYER,
-        _normalize_huc12,
-        _read_parcels,
-        assign_parcels_to_huc12,
-        write_parcel_huc12,
+    from create_parcel_huc import (
+        PARCEL_LAYER, _read_parcels, assign_parcels_to_hucs, write_parcel_huc,
     )
+
 
 WBD_HUC12_QUERY_URL = (
     "https://hydro.nationalmap.gov/arcgis/rest/services/wbd/MapServer/6/query"
 )
-HUC12_LAYER = "huc12"
+HUC_LAYER = "hucs"
 DEFAULT_PAGE_SIZE = 2000
 DEFAULT_TIMEOUT_SECONDS = 60.0
 DEFAULT_AREA_FRACTION_THRESHOLD = 0.75
@@ -83,6 +74,32 @@ STAT_COLUMNS = (
     "value", "mean", "sd", "min", "p05", "p10", "p25", "p50",
     "p75", "p90", "p95", "max",
 )
+
+
+def _normalize_huc12(value: object) -> str:
+    """Validate the twelve-digit watershed IDs supplied by USGS WBD.
+
+    Parameters
+    ----------
+    value : object
+        Source identifier from the HUC12 service or PLET export.
+
+    Returns
+    -------
+    str
+        Twelve-digit watershed identifier with leading zeros preserved.
+
+    Raises
+    ------
+    ValueError
+        If the source identifier is null or not twelve decimal digits.
+    """
+    if value is None or pd.isna(value):
+        raise ValueError("HUC12 values must not be null")
+    text = str(value).strip()
+    if len(text) != 12 or not text.isdigit():
+        raise ValueError(f"Invalid HUC12 {value!r}; expected twelve-digit text")
+    return text
 
 
 def parcel_footprint_wgs84(
@@ -231,8 +248,9 @@ def download_wbd_huc12(
         raise RuntimeError(
             f"USGS WBD response is missing HUC12; returned fields: {list(hucs.columns)}"
         )
-    hucs["huc12"] = hucs["huc12"].map(_normalize_huc12)
-    hucs = hucs.drop_duplicates(subset=["huc12"], keep="last").copy()
+    hucs = hucs.rename(columns={"huc12": "huc_id"})
+    hucs["huc_id"] = hucs["huc_id"].map(_normalize_huc12)
+    hucs = hucs.drop_duplicates(subset=["huc_id"], keep="last").copy()
     if hucs.geometry.isna().any() or hucs.geometry.is_empty.any():
         raise ValueError("USGS WBD response contains null or empty HUC12 geometry")
     if (~hucs.geometry.is_valid).any():
@@ -251,7 +269,7 @@ def retain_hucs_by_parcel_overlap_threshold(
     """Retain HUC12s containing >= ``threshold`` of at least one parcel.
 
     ``threshold`` uses the same parcel-area fraction definition as
-    ``parcel_huc12.area_fraction``. Therefore a threshold of 0.75 keeps a
+    ``parcel_huc.area_fraction``. Therefore a threshold of 0.75 keeps a
     HUC12 only when at least one parcel has 75% or more of its area inside
     that HUC12.
 
@@ -280,7 +298,7 @@ def retain_hucs_by_parcel_overlap_threshold(
         raise ValueError("Could not determine a projected CRS for overlap calculations")
 
     parcels_m = parcels_wgs84[["pid", "geometry"]].to_crs(analysis_crs)
-    hucs_m = hucs[["huc12", "geometry"]].to_crs(analysis_crs)
+    hucs_m = hucs[["huc_id", "geometry"]].to_crs(analysis_crs)
     parcel_area = parcels_m.set_index("pid").geometry.area
 
     intersections = gpd.overlay(
@@ -301,7 +319,7 @@ def retain_hucs_by_parcel_overlap_threshold(
     ).clip(lower=0.0, upper=1.0)
 
     qualifying = intersections.loc[
-        intersections["area_fraction"] >= threshold, "huc12"
+        intersections["area_fraction"] >= threshold, "huc_id"
     ].astype(str)
     keep_hucs = set(qualifying)
     if not keep_hucs:
@@ -310,13 +328,13 @@ def retain_hucs_by_parcel_overlap_threshold(
             f"({threshold:.2f})"
         )
 
-    out = hucs[hucs["huc12"].isin(keep_hucs)].copy().reset_index(drop=True)
+    out = hucs[hucs["huc_id"].isin(keep_hucs)].copy().reset_index(drop=True)
 
     # Ensure every parcel still intersects at least one retained HUC. If not,
     # assignment would be incomplete and the forcing relationship invalid.
     covered = set(
         intersections.loc[
-            intersections["huc12"].isin(keep_hucs), "pid"
+            intersections["huc_id"].isin(keep_hucs), "pid"
         ].astype(int)
     )
     missing = sorted(set(parcels_m["pid"].astype(int)) - covered)
@@ -346,11 +364,11 @@ def _normalize_initial_export(table: pd.DataFrame, *, label: str) -> pd.DataFram
     """
     table = table.copy()
     table.columns = [str(column).strip().lower() for column in table.columns]
-    if "huc12" not in table.columns:
-        raise ValueError(f"{label} must contain a huc12 column")
-    table["huc12"] = table["huc12"].map(_normalize_huc12)
-    if table["huc12"].duplicated().any():
-        duplicated = table.loc[table["huc12"].duplicated(), "huc12"].tolist()
+    if "huc_id" not in table.columns:
+        raise ValueError(f"{label} must contain a huc_id column")
+    table["huc_id"] = table["huc_id"].map(_normalize_huc12)
+    if table["huc_id"].duplicated().any():
+        duplicated = table.loc[table["huc_id"].duplicated(), "huc_id"].tolist()
         raise ValueError(f"Duplicate HUC12 rows in {label}: {duplicated[:10]}")
     for field in PLET_FORCING_FIELDS:
         if field not in table.columns:
@@ -359,7 +377,7 @@ def _normalize_initial_export(table: pd.DataFrame, *, label: str) -> pd.DataFram
         converted = pd.to_numeric(table[field], errors="coerce")
         invalid = raw_nonnull & converted.isna()
         if invalid.any():
-            bad = table.loc[invalid, ["huc12", field]].head(10).to_dict(orient="records")
+            bad = table.loc[invalid, ["huc_id", field]].head(10).to_dict(orient="records")
             raise ValueError(f"{label}.{field} must be numeric or blank; invalid rows: {bad}")
         table[field] = converted
     return table
@@ -404,7 +422,7 @@ def read_initial_plet_export(path: Path) -> pd.DataFrame:
 
     out = pd.DataFrame(
         {
-            "huc12": huc12.map(_normalize_huc12),
+            "huc_id": huc12.map(_normalize_huc12),
             "avg_rain_in": table["AVG_RAIN"],
             "rain_days": table["RAIN_DAYS"],
             "annual_precip_in": table["ANNUAL_RAINFALL"],
@@ -428,7 +446,7 @@ def _parameter_keys(parameter: str) -> list[str]:
         HUC12 key followed by land-cover and pollutant keys when that
         parameter requires them.
     """
-    return ["huc12", *(["land_cover"] if parameter in LAND_COVER_PARAMETERS else []),
+    return ["huc_id", *(["land_cover"] if parameter in LAND_COVER_PARAMETERS else []),
             *(["pollutant"] if parameter in CONCENTRATION_PARAMETERS else [])]
 
 
@@ -478,7 +496,7 @@ def parameter_tables_from_initial_export(
     for parameter in ("avg_rain_in", "annual_precip_in", "rain_days"):
         if parameter not in export.columns:
             continue
-        rows = export[["huc12", parameter]].dropna(subset=[parameter]).copy()
+        rows = export[["huc_id", parameter]].dropna(subset=[parameter]).copy()
         rows = rows.rename(columns={parameter: "value"})
         rows["units"] = PLET_PARAMETER_UNITS[parameter]
         rows["notes"] = f"Initialized from EPA PLET Input Data Server export: {source_label}"
@@ -522,9 +540,9 @@ def read_existing_parameter_tables(package: Path) -> Dict[str, pd.DataFrame]:
                 continue
             table = pd.read_sql_query(f'SELECT * FROM "{table_name}" ORDER BY id', con)
             table = table.drop(columns=[c for c in ("id", "fid", "row_id") if c in table.columns])
-            if "huc12" not in table.columns:
-                raise ValueError(f"{package}:{table_name} must contain huc12")
-            table["huc12"] = table["huc12"].map(_normalize_huc12)
+            if "huc_id" not in table.columns:
+                raise ValueError(f"{package}:{table_name} must contain huc_id")
+            table["huc_id"] = table["huc_id"].map(_normalize_huc12)
             keys = _parameter_keys(parameter)
             if not set(keys).issubset(table):
                 raise ValueError(f"{package}:{table_name} must contain {keys}")
@@ -566,10 +584,10 @@ def _normalize_parameter_table_for_write(
         return base
     out = table.copy()
     out.columns = [str(column).strip().lower() for column in out.columns]
-    if "huc12" not in out.columns:
-        raise ValueError("HUC12 parameter table must contain huc12")
-    out["huc12"] = out["huc12"].map(_normalize_huc12)
-    out = out[out["huc12"].isin(valid_hucs)].copy()
+    if "huc_id" not in out.columns:
+        raise ValueError("HUC12 parameter table must contain huc_id")
+    out["huc_id"] = out["huc_id"].map(_normalize_huc12)
+    out = out[out["huc_id"].isin(valid_hucs)].copy()
     keys = _parameter_keys(parameter)
     missing = set(keys) - set(out)
     if missing:
@@ -614,7 +632,7 @@ def _create_parameter_table(
     sql = (
         f'CREATE TABLE "{table_name}" (\n'
         '                id INTEGER PRIMARY KEY AUTOINCREMENT,\n'
-        '                huc12 TEXT NOT NULL CHECK(length(huc12)=12),\n'
+        '                huc_id TEXT NOT NULL CHECK(length(huc_id)=12),\n'
         f'{other_keys}'
         f'                {stat_defs},\n'
         '                sample_group TEXT,\n'
@@ -647,7 +665,7 @@ def write_huc12_package(
     hucs: gpd.GeoDataFrame,
     parameter_tables: Dict[str, pd.DataFrame],
     *,
-    layer: str = HUC12_LAYER,
+    layer: str = HUC_LAYER,
 ) -> None:
     """Write WBD geometry plus HUC12 parameter tables as one GeoPackage.
 
@@ -672,7 +690,7 @@ def write_huc12_package(
         errors="ignore",
     )
     structural.to_file(temp, layer=layer, driver="GPKG")
-    valid_hucs = set(structural["huc12"].astype(str))
+    valid_hucs = set(structural["huc_id"].astype(str))
 
     # sqlite3.Connection's context manager commits/rolls back transactions but
     # does not close the connection.  Keeping ``con`` alive through the
@@ -699,7 +717,7 @@ def prepare_huc12_forcing(
     area_fraction_threshold: float = DEFAULT_AREA_FRACTION_THRESHOLD,
     initial_plet_export: Optional[Path] = None,
     parcel_layer: str = PARCEL_LAYER,
-    huc12_layer: str = HUC12_LAYER,
+    huc_layer: str = HUC_LAYER,
     service_url: str = WBD_HUC12_QUERY_URL,
     page_size: int = DEFAULT_PAGE_SIZE,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
@@ -718,7 +736,7 @@ def prepare_huc12_forcing(
         Optional EPA PLET workbook used to initialize forcing values.
     parcel_layer : str
         Name of the parcel feature layer in the GeoPackage.
-    huc12_layer : str
+    huc_layer : str
         Watershed polygon layer to read or write.
     service_url : str
         HTTP service or download URL contacted by the operation.
@@ -760,17 +778,13 @@ def prepare_huc12_forcing(
         hucs, parcels_wgs84, threshold=area_fraction_threshold
     )
     write_huc12_package(
-        plet_forcing_path, hucs, parameter_tables, layer=huc12_layer
+        plet_forcing_path, hucs, parameter_tables, layer=huc_layer
     )
 
-    assignments = assign_parcels_to_huc12(
-        parcel_path,
-        plet_forcing_path,
-        parcel_layer=parcel_layer,
-        huc_layer=huc12_layer,
-        huc12_field="huc12",
+    assignments = assign_parcels_to_hucs(
+        _read_parcels(parcel_path, parcel_layer), hucs,
     )
-    write_parcel_huc12(parcel_path, assignments)
+    write_parcel_huc(parcel_path, assignments)
     return hucs, assignments
 
 def main() -> None:
@@ -792,7 +806,7 @@ def main() -> None:
         ),
     )
     parser.add_argument("--parcel-layer", default=PARCEL_LAYER)
-    parser.add_argument("--huc12-layer", default=HUC12_LAYER)
+    parser.add_argument("--huc-layer", default=HUC_LAYER)
     parser.add_argument(
         "--service-url",
         default=WBD_HUC12_QUERY_URL,
@@ -823,7 +837,7 @@ def main() -> None:
         args.parcels,
         args.plet_forcing,
         parcel_layer=args.parcel_layer,
-        huc12_layer=args.huc12_layer,
+        huc_layer=args.huc_layer,
         service_url=args.service_url,
         page_size=args.page_size,
         timeout=args.timeout,
@@ -834,12 +848,12 @@ def main() -> None:
     low = assignments[assignments["area_fraction"] < args.area_fraction_threshold]
     print(
         f"Stored {len(hucs):,} threshold-qualified HUC12 polygon(s) in "
-        f"{args.plet_forcing}:{args.huc12_layer}"
+        f"{args.plet_forcing}:{args.huc_layer}"
     )
     tables = read_existing_parameter_tables(args.plet_forcing)
     counts = {PLET_PARAMETER_TABLES[p]: len(tables.get(p, ())) for p in PLET_PARAMETER_TABLES}
     print("HUC12 PLET input rows: " + ", ".join(f"{name}={count}" for name, count in counts.items()))
-    print(f"Wrote {len(assignments):,} parcel assignments to {args.parcels}:parcel_huc12")
+    print(f"Wrote {len(assignments):,} parcel assignments to {args.parcels}:parcel_huc")
     if not low.empty:
         print(
             f"Warning: {len(low):,} parcel(s) have dominant-HUC area_fraction "

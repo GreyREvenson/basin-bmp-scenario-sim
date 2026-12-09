@@ -27,10 +27,11 @@ from basin_bmp_sim.common.random_streams import EVALUATION_SEED_POLICY, EXPERIME
 from basin_bmp_sim.common.validation import finite, integer, text
 from basin_bmp_sim.config.evaluation import evaluation_input_paths, parse_evaluation
 from basin_bmp_sim.config.strategy import absolute_strategy_paths, resolve_strategy, strategy_sources
-from basin_bmp_sim.execution.experiments import draw_parameter_set
+from basin_bmp_sim.config.experiments import draw_parameter_set
 from basin_bmp_sim.execution.stream_workers import evaluation_workers
 from basin_bmp_sim.outputs.inventory_sources import load_inventory_source
 from basin_bmp_sim.outputs.stream_store import open_stream_store
+from basin_bmp_sim.outputs.streaming import STREAM_SCHEMA_VERSION
 
 
 def _read_yaml(path):
@@ -129,6 +130,8 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
         landscape_sources = ()
     config, evaluation_hash = _read_yaml(evaluation)
     plan = parse_evaluation(config)
+    if plan.diagnostics and retention != 'detailed' and not detail_ids:
+        raise ValueError('Scientific diagnostics require detailed retention or selected detail_ids')
     seed, metrics = plan.base_seed, plan.metrics
     targets, trajectory_config = plan.targets, plan.trajectory
     effectiveness = validate_objective(cost_effectiveness, metrics, effectiveness=True) if cost_effectiveness is not None else None
@@ -204,7 +207,7 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
     copy_hashes = {name: sha256(raw).hexdigest() for name,raw in copies.items()}
     if copy_hashes['strategy.yaml'] != strategy_hash or copy_hashes['evaluation.yaml'] != evaluation_hash:
         raise ValueError('Configuration changed during preparation')
-    identity = {'schema_version': 1, 'kind': 'bmp_streaming_ensemble', 'provenance': provenance,
+    identity = {'schema_version': STREAM_SCHEMA_VERSION, 'kind': 'bmp_streaming_ensemble', 'provenance': provenance,
                 'strategy_path': str(source), 'evaluation_path': str(evaluation),
                 'configuration_sha256': copy_hashes, 'landscape_sha256': landscape_sha256,
                 'retention': retention, 'detail_ids': detailed, 'spatial': spatial, 'budget_usd': budget,
@@ -213,6 +216,7 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
                 'metrics': [asdict(m) for m in metrics], 'targets': targets,
                 'inventory_seed_policy': seed_policy,
                 'evaluation_seed_policy': EXPERIMENT_SEED_POLICY if experiment else EVALUATION_SEED_POLICY,
+                'inventory_ids': list(ids),
                 'requested_inventories': len(ids),
                 'requested_evaluations': len(ids)*(experiment.parameter_sets*experiment.replicates if experiment else 1),
                 'experiment': asdict(experiment) if experiment else None,
@@ -220,7 +224,6 @@ def stream_ensemble(strategy_path, evaluation_path, output_dir, *, retention='co
                                        for o in range(1, experiment.parameter_sets+1)} if experiment else {}}
     if saved_source is not None:
         identity['inventory_source'] = {'path': str(source), **saved_source.identity}
-        identity['inventory_ids'] = list(ids)
 
     def inputs_unchanged():
         """Compare live input provenance with the captured run identity.

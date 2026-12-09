@@ -131,7 +131,7 @@ def resolve_parcel_source(config: dict, base: Path) -> dict:
     """Return an ordinary inline strategy with canonical, PID-sorted parcels.
 
     No database modifications, inferred eligibility, or pollutant data loading.
-    Optional domain clipping uses the same metric geometry operations as native science. The CLI handles source fingerprints and output protection.
+    Optional domain clipping uses the same metric geometry operations as the annual evaluator. The CLI handles source fingerprints and output protection.
 
     Parameters
     ----------

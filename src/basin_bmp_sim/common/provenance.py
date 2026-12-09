@@ -168,8 +168,8 @@ def _files_for_path(path: Path) -> tuple[Path, ...]:
 
 
 _RUNTIME_DISTRIBUTIONS = (
-    "basin-bmp-sim", "numpy", "pandas", "joblib", "geopandas", "shapely",
-    "pyproj", "pyyaml", "pyarrow", "python-calamine", "pyogrio", "fiona",
+    "basin-bmp-sim", "numpy", "pandas", "geopandas", "shapely",
+    "pyproj", "pyyaml", "python-calamine", "pyogrio", "fiona",
     "rasterio", "requests",
 )
 

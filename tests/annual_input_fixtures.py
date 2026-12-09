@@ -1,9 +1,14 @@
-"""Adapt the hand-built prepared values used by the historical annual golden cases."""
+"""Fixed-inventory scientific fixtures for the bundled annual evaluator."""
 from dataclasses import fields
+import logging
 
-from basin_bmp_sim.bmp_generation.annual_inputs import PreparedPlacementInputs, feedlot_cost_inputs_from_loaded
-from basin_bmp_sim.execution.annual.runner import NativeAnnualInputs
+import numpy as np
+
 from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
+from basin_bmp_sim.config.annual.settings import normalize_config
+from basin_bmp_sim.science.annual.evaluator import evaluate_annual_inventory
+from basin_bmp_sim.domain.inventory import validate_inventory
+from basin_bmp_sim.domain.practices import design_family
 
 
 def science_inputs(payload):
@@ -35,29 +40,107 @@ def science_inputs(payload):
     return PreparedAnnualInputs(**values)
 
 
-def native_inputs(payload):
-    """Combine the fixture science and placement inputs for native execution.
+def fixed_inventory(payload, *, codes=None, cost=50.0):
+    """Define fixed physical designs independently of scientific sampling.
 
     Parameters
     ----------
-    payload : object
-        Synthetic serialized or scientific payload used by the test.
+    payload : dict
+        Prepared scientific test domain containing parcel identities and areas.
+    codes : sequence of int or None, optional
+        Ordered practices placed on the first parcel; defaults to its first
+        configured practice.
+    cost : float or None, optional
+        Explicit implementation cost per placement, or unknown cost.
 
     Returns
     -------
-    NativeAnnualInputs
-        Result of the fixture call to ``NativeAnnualInputs``.
+    dict
+        Validated physical inventory with deterministic test designs.
     """
-    data = payload["data"]
-    placement = PreparedPlacementInputs(
-        parcel_selection_ids=tuple(payload["parcel_selection_ids"]),
-        parcel_selection_probs=tuple(payload["parcel_selection_probs"]),
-        selection_source_idxs=tuple(payload["selection_source_idxs"]),
-        bmp_cps=tuple(payload["bmp_cps"]),
-        bmp_selection_probs=tuple(payload["bmp_selection_probs"]),
-        bmp_cost=data.get("bmp_cost"),
-        avg_area_ha=data.get("avg_area_ha"),
-        avg_perim_m=data.get("avg_perim_m"),
-        afo_cost_inputs=feedlot_cost_inputs_from_loaded(payload.get("afo_inputs")),
+    pid = str(payload["parcel_ids"][0])
+    area = float(payload["parcel_area_ha"][0])
+    perimeter = float(payload["parcel_perim_m"][0])
+    placements = []
+    for cps in (payload["bmp_cps"][:1] if codes is None else codes):
+        family = design_family(cps)
+        metadata = {}
+        fraction = 1.0
+        quantity = area
+        if family == "wetland":
+            quantity = .2 * area
+            metadata = {"wetland_area_ha": quantity, "catchment_to_wetland_ratio": 4.,
+                        "impacted_pids": ""}
+        elif family == "grassed":
+            length = .25 * perimeter
+            quantity = length * 10. * .3048 / 10000.
+            fraction = .25
+            metadata = {"linear_length_m": length, "buffer_area_ha": quantity,
+                        "portion_treated": fraction}
+        placements.append({"placement_id": len(placements) + 1, "pid": pid, "cps": int(cps),
+                           "cost_usd": cost, "design": {"family": family, "metadata": metadata,
+                           "cost_quantity_ha": quantity,
+                           "treated": [{"pid": pid, "fraction": fraction}]}})
+    inventory = {"schema_version": 1, "kind": "bmp_inventory", "realization_id": 1,
+                 "seed": 7, "stop_reason": "placement_limit", "bmp_count": len(placements),
+                 "total_cost_usd": None if cost is None else cost * len(placements),
+                 "placements": placements}
+    validate_inventory(inventory)
+    return inventory
+
+
+def evaluate_payload(payload, cfg, seed=1234, *, inventory=None):
+    """Evaluate an explicit physical fixture and return scientific diagnostics.
+
+    Parameters
+    ----------
+    payload : dict
+        Hand-built scientific input values for this test.
+    cfg : dict
+        Scientific method and response configuration.
+    seed : int, optional
+        Scientific evaluation seed; independent of inventory generation.
+    inventory : dict or None, optional
+        Explicit fixed inventory, or the default single-placement fixture.
+
+    Returns
+    -------
+    tuple of dict, list and dict
+        Scientific values, signed BMP impacts and annual diagnostics.
+    """
+    inventory = fixed_inventory(payload) if inventory is None else inventory
+    return evaluate_annual_inventory(
+        cfg, science_inputs(payload), inventory, np.random.default_rng(seed),
+        logging.getLogger("annual-test"),
+        feedlot_practice_codes=list(payload.get("feedlot_bmp_cps", [])), diagnostics=True,
     )
-    return NativeAnnualInputs(science_inputs(payload), placement)
+
+
+def evaluate_loaded(cfg, data, seed=7, *, codes=None):
+    """Run the annual evaluator from validated scientific file-loader results.
+
+    Parameters
+    ----------
+    cfg : dict
+        Annual scientific configuration.
+    data : dict
+        Validated scientific tables returned by the annual loader.
+    seed : int, optional
+        Scientific evaluation seed.
+    codes : sequence of int or None, optional
+        Ordered practices to include in the explicit physical fixture.
+
+    Returns
+    -------
+    tuple of dict, list and dict
+        Scientific values, signed BMP impacts and annual diagnostics.
+    """
+    logger = logging.getLogger("annual-loaded-test")
+    cfg = normalize_config(cfg)
+    prepared = PreparedAnnualInputs.from_loaded(cfg, data, logger)
+    payload = {field.name: getattr(prepared, field.name) for field in fields(prepared)}
+    inventory = fixed_inventory(payload, codes=codes)
+    return evaluate_annual_inventory(
+        cfg, prepared, inventory, np.random.default_rng(seed), logger,
+        feedlot_practice_codes=list(prepared.feedlot_bmp_cps), diagnostics=True,
+    )

@@ -1,4 +1,4 @@
-"""Strict parcel_down schema, safe migration, and spatial validation tests."""
+"""Strict parcel_down schema and spatial validation tests."""
 from __future__ import annotations
 
 import json
@@ -16,7 +16,6 @@ from basin_bmp_sim.config.annual.spatial import _build_parcel_down_map, _load_pa
 from utils.parcel_down_graph import validate_direct_edges, write_gpkg_parcel_down
 from utils.drainage_validation import validate_dem_coverage, validate_parcel_overlaps
 from utils.drainage_manifest import write_drainage_manifest, parcel_geometry_sha256
-from utils.migrate_parcel_down import migrate
 from utils.whitebox_parcel_routing import select_acyclic_connections
 from utils.rasterio_compat import read_mask
 from test_create_parcel_down_table import write_gpkg
@@ -52,27 +51,6 @@ def test_strict_loader_rejects_legacy_only(tmp_path):
         _load_parcel_graph({'parcels': str(gpkg)},Logger())
 
 
-def test_migration_removes_legacy_and_enforces_single_destination(tmp_path):
-    """Verify migration removes legacy and enforces single destination.
-
-    Parameters
-    ----------
-    tmp_path : pathlib.Path
-        Isolated temporary directory provided by pytest.
-    """
-    gpkg=write_gpkg(tmp_path/'input.gpkg')
-    with sqlite3.connect(gpkg) as conn:
-        conn.execute('ALTER TABLE parcel_down RENAME TO parcel_up')
-        conn.execute("UPDATE gpkg_contents SET table_name='parcel_up',identifier='parcel_up' "
-                     "WHERE table_name='parcel_down'")
-    assert migrate(gpkg, [(11,22),(22,33)], backup=False)==2
-    with sqlite3.connect(gpkg) as conn:
-        assert conn.execute('SELECT pid,pid_down FROM parcel_down ORDER BY pid').fetchall()==[(11,22),(22,33)]
-        assert conn.execute("SELECT name FROM sqlite_master WHERE name='parcel_up'").fetchone() is None
-        assert conn.execute('PRAGMA foreign_key_check').fetchall()==[]
-        assert conn.execute("SELECT table_name FROM gpkg_contents WHERE table_name='parcel_down'").fetchone()
-        with pytest.raises(sqlite3.IntegrityError):
-            conn.execute('INSERT INTO parcel_down(pid,pid_down) VALUES(11,33)')
 
 
 def test_loader_one_downstream_many_sources_and_cycle_rejection():
@@ -252,7 +230,7 @@ def test_model_reverses_downstream_links_for_wetland_traversal(tmp_path):
     from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
     from basin_bmp_sim.science.annual.context import AnnualScientificContext
     from model_test_cases import make_statistical_case
-    cfg, data = make_statistical_case(tmp_path, n_scenarios=1)
+    cfg, data = make_statistical_case()
     # P1 and P2 converge to P3. The model has exactly one downstream per PID.
     data['parcel_down_map'] = {'P1':'P3','P2':'P3','P3':None}
     model = PreparedAnnualInputs.from_loaded(cfg,data,logging.getLogger('parcel.down.reverse.test'))

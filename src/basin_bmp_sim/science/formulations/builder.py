@@ -101,7 +101,7 @@ def build_method_plan(cfg: Mapping[str, Any], mode: str) -> ScientificMethodPlan
     Parameters
     ----------
     cfg : mapping
-        Native scientific configuration containing optional ``formulation`` and
+        Annual scientific configuration containing optional ``formulation`` and
         ``load_generation`` selections.
     mode : str
         Load-generation mode, normally ``statistical`` or ``plet_rusle``.

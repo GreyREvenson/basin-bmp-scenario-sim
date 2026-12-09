@@ -38,8 +38,6 @@ INPUT_SCHEMA_VERSION = 3
 GPKG_PARCELS_LAYER = "parcels"
 GPKG_PARCEL_DOWN_TABLE = "parcel_down"
 GPKG_PARCEL_OUTLETS_TABLE = "parcel_outlets"
-GPKG_PARCEL_HUC12_TABLE = "parcel_huc12"
-GPKG_PLET_HUC12_LAYER = "huc12"
 GPKG_OUTLETS_LAYER = "outlets"
 GPKG_OUTLET_STATS_TABLE = "outlet_stats"
 
@@ -76,27 +74,6 @@ GPKG_DELIVERY_RATIO_TABLES = {
     "ndr_f_to_s": "input_ndr_f_to_s",
     "ndr_s_to_o": "input_ndr_s_to_o",
 }
-
-# HUC12-scale PLET forcing uses the same one-variable-per-table pattern as
-# parcels.gpkg, but rows are keyed by huc12 instead of pid.  The spatial
-# ``huc12`` layer contains only WBD geometry/metadata; model forcing belongs in
-# these attribute tables so every value may be fixed or distributional.
-HUC12_PLET_PARAMETER_INPUT_TABLES = {
-    "avg_rain_in": "input_avg_rain_in",
-    "annual_precip_in": "input_annual_precip_in",
-    "rain_days": "input_rain_days",
-    "rain_correction_fraction": "input_rain_correction_fraction",
-    "runoff_day_fraction": "input_runoff_day_fraction",
-    "hsg": "input_hsg",
-    "r": "input_rusle_r",
-    "k": "input_rusle_k",
-    "ls": "input_rusle_ls",
-    "c": "input_rusle_c",
-    "p": "input_rusle_p",
-    "sediment_n_pct": "input_sediment_n_pct",
-    "sediment_p_pct": "input_sediment_p_pct",
-}
-
 
 # Consolidated input schema
 @dataclass(frozen=True)
@@ -247,14 +224,13 @@ def _matches_schema_version(value: Any) -> bool:
 def _validate_input_package_schema(
     cfg: Dict[str, Any], load_mode: str, logger: Any,
     *, input_tables: Optional[Mapping[str, Any]] = None,
-    include_strategy: bool = True,
 ) -> None:
     """Reject unknown input tables and require mode-specific tables.
 
     Parameters
     ----------
     cfg : mapping
-        Native annual model configuration with resolved input paths and the
+        Annual scientific configuration with resolved input paths and the
         scientific settings required by this loader or evaluator.
     load_mode : str
         Load-generation mode, normally ``statistical`` or ``plet_rusle``.
@@ -264,9 +240,6 @@ def _validate_input_package_schema(
     input_tables : Optional[Mapping[str, Any]]
         Already resolved input tables keyed by logical table name; absent
         tables may be read from configured sources.
-    include_strategy : bool
-        Whether to load placement-selection and economic inputs in addition to
-        the scientific inputs.
     """
     # Keep the declarative table registry usable without importing its I/O stack.
     from basin_bmp_sim.common.io import (
@@ -324,9 +297,8 @@ def _validate_input_package_schema(
                 "and does not use a separate fid column"
             )
 
-        editable_tables = (set(KNOWN_INPUT_TABLES) | {GPKG_PARCEL_DOWN_TABLE, GPKG_PARCEL_OUTLETS_TABLE, GPKG_PARCEL_HUC12_TABLE, "parcel_huc"}) & table_names
-        if not include_strategy:
-            editable_tables.discard("input_selection_weight")
+        editable_tables = (set(KNOWN_INPUT_TABLES) | {GPKG_PARCEL_DOWN_TABLE, GPKG_PARCEL_OUTLETS_TABLE, "parcel_huc"}) & table_names
+        editable_tables.discard("input_selection_weight")
         for table_name in sorted(editable_tables):
             info = read_geopackage_table_info(package, table_name)
             metadata = {row["name"].lower(): row for row in info}

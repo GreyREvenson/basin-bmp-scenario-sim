@@ -6,7 +6,6 @@ import pytest
 import yaml
 
 from basin_bmp_sim.common import paths
-from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.execution.stream_inventory import stream_ensemble
 from basin_bmp_sim.outputs.streaming import iter_retained_evaluations
@@ -75,7 +74,7 @@ def test_independent_manifest_publication_retries(tmp_path, monkeypatch, workflo
         if target == destination:
             attempts.append(source)
             if len(attempts) <= 2:
-                if workflow != 'streaming':
+                if workflow == 'generation':
                     assert json.loads(target.read_text(encoding='utf-8'))['status'] == 'incomplete'
                 else:
                     assert not target.exists()
@@ -87,7 +86,7 @@ def test_independent_manifest_publication_retries(tmp_path, monkeypatch, workflo
     if workflow == 'generation':
         manifest = generate_inventories(s, out)
     elif workflow == 'evaluation':
-        manifest = evaluate_ensemble(e, inv, out)
+        manifest = stream_ensemble(inv, e, out, source_kind='inventory')
     else:
         manifest = stream_ensemble(s, e, out, retention='compact')
         assert len(list(iter_retained_evaluations(out))) == 3
@@ -99,8 +98,8 @@ def test_independent_manifest_publication_retries(tmp_path, monkeypatch, workflo
 
 
 @pytest.mark.parametrize('code,expected_attempts', [(5, 7), (32, 7), (None, 1)])
-def test_failed_evaluation_publication_leaves_incomplete_manifest(tmp_path, monkeypatch, code, expected_attempts):
-    """Verify failed evaluation publication leaves incomplete manifest.
+def test_failed_evaluation_publication_cannot_publish_completion(tmp_path, monkeypatch, code, expected_attempts):
+    """Keep completion unpublished after permanent output replacement failure.
 
     Parameters
     ----------
@@ -139,7 +138,7 @@ def test_failed_evaluation_publication_leaves_incomplete_manifest(tmp_path, monk
         """
         if target == destination:
             calls.append(target)
-            assert json.loads(target.read_text(encoding='utf-8'))['status'] == 'incomplete'
+            assert not target.exists()
             if code is None:
                 raise PermissionError('ordinary permission denial')
             raise _windows_denial(code)
@@ -148,7 +147,7 @@ def test_failed_evaluation_publication_leaves_incomplete_manifest(tmp_path, monk
     monkeypatch.setattr(Path, 'replace', denied)
     monkeypatch.setattr(paths, 'sleep', delays.append)
     with pytest.raises(PermissionError):
-        evaluate_ensemble(e, inv, out)
+        stream_ensemble(inv, e, out, source_kind='inventory')
     assert len(calls) == expected_attempts
     assert len(delays) == expected_attempts - 1
-    assert json.loads(destination.read_text(encoding='utf-8'))['status'] == 'incomplete'
+    assert not destination.exists()

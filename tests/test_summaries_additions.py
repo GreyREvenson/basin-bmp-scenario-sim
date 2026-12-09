@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from basin_bmp_sim.analysis.annual.bmp_summaries import BMPSummaryCollector, _compute_statistics
+from basin_bmp_sim.science.accounting.bmp_summaries import BMPSummaryCollector, _compute_statistics
 
 
 def test_compute_statistics_returns_nan_summary_for_empty_input() -> None:

@@ -1,5 +1,6 @@
 """Optional BMP attribution and graphical reporting, including bounded streaming."""
 import copy
+from hashlib import sha256
 import json
 import logging
 
@@ -10,7 +11,6 @@ import yaml
 from basin_bmp_sim.analysis import attributed_trajectories
 from basin_bmp_sim.execution import stream_inventory as runner
 from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
-from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.analysis.reporting.inventory_figures import plot_report
 from basin_bmp_sim.contracts.evaluation import parse_metrics, validate_impacts, MetricSpec
@@ -22,7 +22,7 @@ from annual_input_fixtures import science_inputs
 from test_inventory_evaluation import config, strategy
 from test_streaming_ensemble import _write, _summary, _counts
 from test_inventory_decisions import objective
-from test_phase2_scenario_generation import _case
+from annual_case_fixtures import _case
 from test_annual_inventory_evaluator import _inventory
 from test_independent_afo_evaluation import _payload, _separate_receiver, _inventory as afo_inventory, _config
 
@@ -65,7 +65,7 @@ def test_optional_attribution_and_reconciliation():
         evaluate_inventory(inventory, without_impacts, metrics, 42, attributed_impacts=True)
 
 
-@pytest.mark.parametrize('case', ['mixed_budget', 'statistical_multi'])
+@pytest.mark.parametrize('case', ['mixed_plet', 'statistical_multi'])
 def test_native_annual_attribution(case, tmp_path):
     """Verify native annual attribution.
 
@@ -76,7 +76,7 @@ def test_native_annual_attribution(case, tmp_path):
     tmp_path : pathlib.Path
         Isolated temporary directory provided by pytest.
     """
-    shared, cfg, _ = _case(case, tmp_path)
+    shared, cfg, _ = _case(case)
     cfg.update(bmp_fail_rate=0.)
     inv = _inventory()
     prepared = science_inputs(shared)
@@ -134,7 +134,7 @@ def test_native_afo_attribution(mode, tmp_path):
     shared = _payload(mode)
     if mode == 'statistical':
         _separate_receiver(shared)
-    cfg = _config(tmp_path)
+    cfg = _config()
     inv = afo_inventory(shared)
     metrics = tuple(MetricSpec(f'{p}_export', 'kg/yr', 'outlet', tuple(shared['outlet_oids']), 'annual', True) for p in shared['pollutants'])
     prepared = science_inputs(shared)
@@ -197,8 +197,8 @@ def test_trajectory_signed_and_unknown_cost():
     assert all(r['unknown'] == 1 for r in result['budget_attainment']['target'])
 
 
-def test_summary_only_and_decoupled_reporting(tmp_path):
-    """Verify summary only and decoupled reporting.
+def test_saved_and_generated_sources_support_common_reporting(tmp_path):
+    """Verify one reporting surface for saved and generated inventory sources.
 
     Parameters
     ----------
@@ -213,15 +213,16 @@ def test_summary_only_and_decoupled_reporting(tmp_path):
     e.write_text(yaml.safe_dump(cfg), encoding='utf-8')
     inv,ev,stream = [tmp_path/p for p in ('inv','ev','stream')]
     generate_inventories(s,inv)
-    evaluate_ensemble(e,inv,ev)
+    runner.stream_ensemble(inv,e,ev,source_kind='inventory',retention='detailed',
+                           budget_usd=100,quantile_sample_size=5,cost_effectiveness=objective())
     runner.stream_ensemble(s,e,stream,retention='summary',workers=2,batch_size=2,
                            budget_usd=100,quantile_sample_size=5,cost_effectiveness=objective())
     assert _counts(stream) == (0,0)
     assert _summary(ev)['trajectories'] == _summary(stream)['trajectories']
     hist = _summary(stream)['distributions']['recharge_volume']['basin']['change']
     assert hist['method'] == 'uniform_reservoir_v1' and sum(hist['counts']) == 5
-    analysis = dict(schema_version=1, strategies=[dict(name='decoupled',inventory_dir='inv',evaluation_dir='ev'),
-                   dict(name='streaming',stream_dir='stream')], targets=cfg['targets'], budget_usd=100,
+    analysis = dict(schema_version=1, strategies=[dict(name='saved',results_dir='ev'),
+                   dict(name='generated',results_dir='stream')], targets=cfg['targets'], budget_usd=100,
                    objectives=[objective()], cost_effectiveness=objective(),scientific_comparability_confirmed=True)
     a = tmp_path/'analysis.yaml'
     a.write_text(yaml.safe_dump(analysis),encoding='utf-8')
@@ -322,6 +323,8 @@ def test_plot_index_explains_degenerate_and_small_sample_outputs(tmp_path):
     p.write_text(json.dumps(report),encoding='utf-8')
     result = json.loads(plot_report(p,tmp_path/'plots').read_text(encoding='utf-8'))
     assert len(result['plots']) == 1 and result['plots'][0]['quantity'] == 'change'
+    for entry in result['plots']:
+        assert entry['sha256'] == sha256((tmp_path/'plots'/entry['file']).read_bytes()).hexdigest()
     assert 'observations' in result['plots'][0]['title']
     assert {x['kind'] for x in result['skipped']} == {'distribution','variance','conditional','tradeoff','effectiveness'}
     assert next(x for x in result['skipped'] if x['kind']=='distribution')['value'] == 10.

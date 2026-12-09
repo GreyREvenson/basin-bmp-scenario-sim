@@ -31,7 +31,7 @@ class VerificationStudy:
     protected: tuple
 
 
-def prepare_verification_study(study_path, *, require_streaming=False):
+def prepare_verification_study(study_path, *, require_parallel_batches=False):
     """Use the actual study preparation without writing plans or executing models.
 
     The configured workload is never resized. Acceptance samples the first two
@@ -42,8 +42,8 @@ def prepare_verification_study(study_path, *, require_streaming=False):
     study_path : str or pathlib.Path
         Path to the study YAML declaring strategies, evaluation and analysis
         settings.
-    require_streaming : bool, optional
-        Whether to require streaming execution and batches of at least two
+    require_parallel_batches : bool, optional
+        Whether to require batches of at least two
         inventories for spawned-session probes.
 
     Returns
@@ -55,9 +55,7 @@ def prepare_verification_study(study_path, *, require_streaming=False):
     source = Path(study_path).expanduser().resolve(strict=True)
     with TemporaryDirectory(prefix="study-verification-plan-") as directory:
         _, _, plan, inputs, factory = prepare_study(source, Path(directory) / "study")
-    if require_streaming and plan['workflow'] != 'streaming':
-        raise ValueError('Portability verification requires a streaming study')
-    if require_streaming and plan['streaming'].get('batch_size', 16) < 2:
+    if require_parallel_batches and plan['execution'].get('batch_size', 16) < 2:
         raise ValueError('Portability verification requires batch_size at least two to exercise multiple worker sessions')
     evaluation = Path(plan['evaluation'])
     config = read_config(evaluation)

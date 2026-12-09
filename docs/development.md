@@ -2,316 +2,444 @@
 
 [README](../readme.md) | [Model integration](model_integration.md) | [Study execution](study_execution.md) | [Uncertainty analysis](uncertainty_analysis.md)
 
-The repository separates physical BMP inventories, scientific evaluations and
-ensemble analysis. Inventory sources can generate new implementations or read
-verified saved ones; the same streaming engine evaluates either source with
-independent choices for workers, batching and retention. This guide explains
-where those responsibilities live, how state and results move between them,
-and where to make and verify a change.
-The architecture supports model-agnostic uncertainty analysis while keeping the
-bundled annual formulations and their native execution path explicit.
+This guide explains how the framework turns descriptions of possible BMP
+implementation into scientific evaluations and ensemble analyses. It introduces
+the responsibilities shown in the architecture figure, then identifies the
+source files and checks relevant to changing them.
 
-![Framework architecture: A shows the generic inventory and evaluation workflow, B expands the selected scientific implementation, C shows native annual execution and historical readers, and D identifies shared contracts, random streams, provenance and verification.](figures/framework-architecture.svg)
+## Read the figure as one experiment
+
+An **inventory** is one collection of BMPs, including their types, locations,
+designs, treated parcels and costs. An **implementation strategy** supplies the
+rules for generating inventories: which practices are eligible where, how to
+choose among them, how to specify their designs and when to stop adding them.
+An **ensemble** is a collection of these alternative inventories or their
+scientific results; specify which is being counted.
+
+A scientific model calculates an inventory's environmental effects. The
+framework calls that model through an **evaluator**: a Python function or
+callable object that accepts an inventory and returns declared quantities such
+as annual nitrogen export at a watershed outlet. It can run calculations in
+Python or invoke another model. The framework handles the experiment's
+organization; the evaluator supplies its scientific meaning.
+
+A **study** connects named inventory ensembles to one scientific evaluation
+definition and the settings for execution and reporting. For example, a study
+could generate 12 inventories from a mixed-practice strategy, evaluate each
+with three scientific parameter sets and four replicates, and summarize 144
+responses. A **parameter set** fixes a particular set of model assumptions. A
+**replicate** repeats the calculation while the inventory, formulation and
+parameter set stay fixed, drawing new values for the stochastic quantities
+represented by the evaluator. Comparing formulations uses separate evaluation
+definitions with the same saved inventories.
+
+![Framework architecture: A shows inventory preparation, scientific evaluation, saved results and analysis; B explains the model implementation and diagnostics; C shows common validation and reproducibility services.](figures/framework-architecture.svg)
 
 [Open the full-size architecture figure](figures/framework-architecture.svg).
-The panel letters and node IDs below match the figure. Labeled arrows describe
-runtime data transfers, coordination or reuse; this is an ownership and execution
-map, not a complete Python import graph. Panel B expands A4. Panel C is a
-separate entry path that reuses the annual scientific engine. Panel D supports
-both paths. The scientific ensemble design is illustrated separately in
-[uncertainty analysis](uncertainty_analysis.md#framework-summary-figure).
+Read panel **A** as the main experiment, from input preparation through report
+publication. Panel **B** explains the scientific implementation and its optional
+diagnostics inside A4. Panel **C** identifies services used by the same engine. The letters
+and node IDs match the sections below. Arrows describe data transfers and calls;
+the figure does not attempt to show every Python import. The scientific
+experimental design has its own [framework summary figure](uncertainty_analysis.md#framework-summary-figure).
 
 ## A. Generic inventory and evaluation workflow
 
 ### A1–A2. Prepare inputs and obtain physical inventories
 
-[Study preparation](../src/basin_bmp_sim/config/study.py) validates configuration,
-resolves assets, expands inline strategies [Q: what is an inline strategy? can you say without jargon?] and captures the proposed run's
-identity [Q: do you mean its unique identifier?]. Strategy settings describe physical implementation [Q: can you link to the section of an documentation that specifies what and how strategy settings are specified by the user in the input files?]; evaluation
-settings select scientific assumptions and responses [Q: link to appropriate section of documentation?]; analysis settings define
-questions asked of the results [Q: link to appropriate section of the docs?]. Optional utilities, such as
-[PLET input preparation](../utils/create_plet_model_inputs.py) and
-[parcel connectivity preparation](../utils/create_parcel_down.py), produce input
-datasets before execution. They are not required stages of every study.
+#### What the user supplies
 
-Each study row [Q:what is a study row?] selects a strategy or an `inventory_source` directory. Generated
-and saved inventories enter the same scientific evaluation boundary [Q: I'm not sure what a scientific eval boundary is? Please be specific]. Source
-selection [Q: what is source selection?] determines where a physical record comes from; it does not determine
-the evaluator [Q: what is an evaluator? this would appear as jargon to first time reader], worker count, batch size or retained result detail.
+The main configuration files are readable YAML text files. Each has a distinct
+job; the filenames below are conventional examples.
 
-[`BMPStrategy`](../src/basin_bmp_sim/bmp_generation/strategy.py) prepares
-eligibility, selection, design and cost inputs, then generates each inventory
-with fresh placement state [Q: what is placement state?]. An inventory records practice types, locations,
-physical designs, treated parcels and costs. It does not contain the sampled
-scientific performance of those practices. That separation lets the same
-implementation be reevaluated under different scientific assumptions.
+| Input | What it specifies | Detailed instructions |
+|---|---|---|
+| `study.yaml` | Which named ensembles to evaluate, the shared evaluation definition, execution settings and requested reports. | [Study configuration](study_execution.md#configuration-roles) |
+| Strategy YAML | Eligible practices/sites, selection weights, designs, costs, inventory count and stopping conditions. | [Strategy configuration](standalone_generation.md#strategy-configuration) |
+| Saved inventory directory | Previously recorded physical inventories to evaluate again. | [Inventory reuse](study_execution.md#reuse-identical-inventories) |
+| `evaluation.yaml` | Which model implementation to prepare, scientific input files, parameters, response quantities, replicates and targets. | [Evaluation configuration](model_integration.md#evaluation-configuration) and [experiment settings](uncertainty_analysis.md#configure-a-crossed-and-nested-experiment) |
+| `formulation.yaml` | For a bundled annual model, its scientific methods and input datasets. Custom models can use their own input formats. | [Bundled configuration](bundled_models/input_output_reference.md#configuration) |
+| Analysis settings | Target and budget comparisons, cost effectiveness, strategy objectives and figures requested from completed results. | [Study analysis settings](study_execution.md#analysis-settings-before-execution) and [analysis configuration](ensemble_analysis.md#analyze-completed-runs) |
 
-[`domain.inventory`](../src/basin_bmp_sim/domain/inventory.py) validates the
-exchange format [Q: what is an exchange format?]. Landscape and parcel-connectivity contracts preserve the full
-modeled domain [Q: what does it mean to preserve the full domain?], including parcels ineligible for BMP placement. Selection
-eligibility must not silently remove hydrologically relevant parcels.
-[Standalone generation](standalone_generation.md) documents strategies,
-sub-parcel features, costs and the inventory schema; [model integration](model_integration.md#python-api-and-planner-defined-inventories)
-explains using inventories supplied by a planner or another method.
+The `strategies` list in a study contains a named entry for each inventory
+ensemble. For example, this part of a study selects one strategy file and one
+saved ensemble:
 
-[`SavedInventorySource`](../src/basin_bmp_sim/outputs/inventory_sources.py)
-opens a completed standalone inventory ensemble or the physical inventories
-retained in a completed streaming run. It verifies manifests, artifacts,
-physical records and their saved landscape snapshot. Its descriptor can be
-passed to spawned workers without carrying open files or database connections.
-Workers read original IDs, seeds, designs, costs and recorded inventory hashes;
-they never regenerate these inventories or reopen historical GIS/cost inputs.
-The new evaluator still requires its own declared scientific assets.
+```yaml
+strategies:
+  - name: cover_crop_ensemble
+    strategy: strategies/cover_crops.yaml
+  - name: saved_mixed_ensemble
+    inventory_source: inventories/mixed
+```
 
-A saved streaming source can contain only a retained subset. Selection defaults
-to every available physical inventory; explicit IDs must exist. IDs remain
-unchanged even when they have gaps. The new run records its selected original
-IDs and source identity, protecting scientific seed addressing and comparisons.
-See [inventory sources](study_execution.md) for configuration and command examples.
+A strategy's settings can also be written directly inside its named study entry
+instead of in a separate file. The configuration reference calls this an
+*inline strategy* and explains the shared `strategy_defaults` settings in
+[inline and file-backed strategies](study_execution.md#inline-and-file-backed-strategies).
+Choosing whether to generate inventories or read saved ones determines where
+the physical descriptions come from. The evaluation definition separately
+selects the model that will calculate their environmental effects.
 
-### A3–A4. Cross inventories with scientific parameter sets and replicates
+[Study preparation](../src/basin_bmp_sim/config/study.py) checks these settings,
+resolves relative filenames and records the inputs before execution. It records
+content **hashes**: fingerprints calculated from file contents to detect later
+changes. This input identity is more than the study's name or a unique label;
+it describes the configurations, datasets and discoverable software associated
+with the run. It supports reproducibility checks without establishing that the
+scientific assumptions are correct.
 
-[Evaluation configuration](../src/basin_bmp_sim/config/evaluation.py) identifies
-one trusted `module:factory` [Q: what is a factory and what is its purpose?], declared scientific assets, fixed parameters,
-metrics and an optional experiment [Q: briefly define before linking to the execution md file]. [Experiment execution](../src/basin_bmp_sim/execution/experiments.py)
-realizes parameter sets before scientific evaluation. For a complete experiment,
-workload is selected inventories × parameter sets × replicates.
+Optional utilities such as [PLET input preparation](../utils/create_plet_model_inputs.py)
+and [parcel-connectivity preparation](../utils/create_parcel_down.py) produce
+input datasets before a study. Applications that already have the required
+inputs do not need these preparation steps.
 
-The validated `EvaluationPlan` is passed from configuration to workers without
-reinterpreting raw evaluation YAML. Shared
+#### How physical inventories are obtained
+
+[`BMPStrategy`](../src/basin_bmp_sim/bmp_generation/strategy.py) reads the physical
+selection, design and cost settings. Each new inventory starts with fresh
+bookkeeping: eligible site/practice pairs, the placements accepted so far and
+the accumulated cost. The source code calls this **placement state**. It is
+updated as BMPs are accepted and discarded when that inventory is complete.
+Scientific performance, such as a realized failure or pollutant-removal rate,
+is calculated later by the evaluator.
+
+The **inventory format**, also called its schema, specifies the fields that
+generation, evaluation and storage agree to use. These include practice and
+parcel identifiers, dimensions, treatment fractions and costs.
+[`domain.inventory`](../src/basin_bmp_sim/domain/inventory.py) checks those rules.
+Other domain checks validate parcel IDs and drainage connections. The
+**landscape domain** is the complete collection of represented parcels,
+including parcels where no BMP can be placed. Such parcels can still contribute
+loads or upstream area to a wetland. Eligibility restricts placement while the
+full landscape remains available for the relevant scientific calculations.
+See [complete landscapes](standalone_generation.md#polygon-measurements-and-complete-landscapes)
+and the [inventory format](standalone_generation.md#inventory-format-and-provenance).
+
+[`SavedInventorySource`](../src/basin_bmp_sim/outputs/inventory_sources.py) reads
+existing inventories from a completed standalone ensemble or a completed run
+that retained them. It verifies the saved configuration, record contents and
+landscape description. Each worker receives filenames and verified metadata,
+then opens its own files or database connections. It reads the original IDs,
+seeds, designs, costs and recorded hashes. The original generation GIS and cost
+files need not be reopened; the new evaluator still needs its own scientific
+inputs.
+
+A saved source can contain a retained subset, such as inventory IDs 3 and 7.
+The new run evaluates those original IDs without renumbering them. It rejects a
+requested ID that is absent. Planner- or optimizer-defined BMP collections can
+also be translated into the same format; see [externally specified inventories](model_integration.md#python-api-and-planner-defined-inventories).
+
+### A3–A4. Evaluate inventories across parameter sets and replicates
+
+A **factory** is the preparation function that creates a configured evaluator.
+It can validate scientific parameters, read input tables and prepare reusable
+arrays before any inventory is evaluated. In the evaluation YAML,
+`factory: package.module:create_evaluator` gives Python the module and function
+to load. The model-integration guide provides a [complete configuration example](model_integration.md#evaluation-configuration)
+and explains [how to implement the preparation function and evaluator](model_integration.md#implement-an-evaluator).
+
+The two calls have different purposes:
+
+```python
+factory(parameters, input_files) -> evaluator
+evaluator(inventory, rng) -> metric_values
+```
+
+The first prepares the model for one parameter set. The second calculates one
+inventory's response. Here `rng` is a NumPy **random-number generator** initialized
+from an evaluation seed. The evaluator uses it for the stochastic processes it
+represents. A deterministic evaluator can ignore it. The framework supplies a
+fresh inventory copy to each call, so a model cannot change the inventory used
+by later evaluations.
+
+An optional **experiment** specifies how many parameter sets and replicates to
+run, which parameters vary between sets and which inventory IDs to include. For
+a complete design, the number of evaluations is selected inventories × parameter
+sets × replicates. Each sampled parameter set is shared across all selected
+inventories. The [experiment configuration](uncertainty_analysis.md#configure-a-crossed-and-nested-experiment)
+includes a worked YAML example and explains which distributions are supported.
+
+[Evaluation configuration](../src/basin_bmp_sim/config/evaluation.py) turns the
+validated settings into an `EvaluationPlan` used by execution. The shared
 [`iter_evaluation_replicates`](../src/basin_bmp_sim/execution/experiments.py)
-constructs replicate seeds and result identities for both streaming and
-decoupled execution. It receives a caller-owned evaluator and original inventory
-digest; scheduling, cleanup and publication stay with their existing owners.
+constructs the seeds and identifiers for each replicate. The
+[evaluation functions](../src/basin_bmp_sim/execution/evaluation.py) prepare the
+evaluator and check each returned result. This is the specific connection
+between general framework execution and model-specific science.
 
-The [execution gateway](../src/basin_bmp_sim/execution/evaluation.py) calls
-`factory(parameters, input_files)` and receives a prepared
-`evaluator(inventory, rng)`. Each invocation receives an isolated inventory copy
-and its scientific RNG. A parameter set is shared across its inventory/replicate
-combinations; a replicate reruns scientific evaluation while that parameter set
-and physical inventory remain fixed.
+The evaluator declares **metrics**: response names, units, locations and the
+spatial and time periods each value represents. These declarations form the
+[public evaluation rules](../src/basin_bmp_sim/contracts/evaluation.py). Every
+result must contain the declared finite values. A paired response supplies both
+the condition with the inventory and its corresponding reference condition;
+the framework calculates **change = scenario − baseline**. The analysis settings
+specify whether an increase or decrease is beneficial. Optional individual-BMP
+contributions must sum to the overall change. See [metric declarations](model_integration.md#metric-declarations)
+and [paired baselines](model_integration.md#paired-baseline-and-scenario).
 
-The [public contract](../src/basin_bmp_sim/contracts/evaluation.py) requires
-`metric_specs`: names, units, locations, spatial/temporal support and whether a
-paired baseline is returned. Results must match those declarations and contain
-finite values. Paired change is **scenario minus baseline**; an analysis
-objective determines whether an increase or decrease is beneficial. Optional
-`evaluate_with_impacts` contributions must reconcile with aggregate changes.
+Each study uses one evaluation definition. Reevaluate retained inventories in
+another run to compare a different formulation, using compatible response
+quantities and scientific conditions. A matching metric name or seed alone
+does not establish that two models represent the same experiment.
 
-Each study currently uses one evaluation definition. Compare formulations by
-reevaluating retained inventories in separate runs or by preparing separate
-studies; there is no automatic multiple-factory loop within a study. The
-[experimental-design guide](uncertainty_analysis.md) explains these crossed and
-nested dimensions and their interpretation.
+### A5–A6. Summarize responses and save results and progress
 
-### A5–A6. Accumulate summaries and persist coherent results
+Summary calculations consume the validated responses; they do not execute the
+scientific model. [Streaming summaries](../src/basin_bmp_sim/analysis/streaming_summary.py)
+update statistics as each inventory finishes. [Evaluation summaries](../src/basin_bmp_sim/analysis/evaluation_summaries.py)
+and [experiment analysis](../src/basin_bmp_sim/analysis/experiment_analysis.py)
+provide calculations over retained results.
 
-Summary calculations occur during execution as well as afterward.
-[Evaluation summaries](../src/basin_bmp_sim/analysis/evaluation_summaries.py) and
-[experiment analysis](../src/basin_bmp_sim/analysis/experiment_analysis.py)
-summarize decoupled results. [Streaming summaries](../src/basin_bmp_sim/analysis/streaming_summary.py)
-update online accumulators as inventories finish. Optional
+Both paths use [`decision_support`](../src/basin_bmp_sim/analysis/decision_support.py)
+for target attainment, whole-inventory affordability and cost effectiveness.
+It applies the same rules to each evaluation, including unknown-cost status,
+and produces counts and fractions for all evaluations or a particular parameter
+set. Live summaries update those counts as results arrive; record analysis
+calculates them from saved responses under its requested criteria. Physical
+cost and implementation summaries count each inventory once, independently of
+those repeated scientific evaluations.
+
+Optional
 [attributed trajectories](../src/basin_bmp_sim/analysis/attributed_trajectories.py)
-accumulate ordered BMP contributions. These calculations consume validated
-responses; they do not execute the scientific model.
+summarize actual modeled sequence states when supplied, or accumulate the
+reported individual BMP contributions in the inventory's specified order. The
+report labels those scientific meanings separately.
 
-Persistence belongs to `outputs`: [inventories](../src/basin_bmp_sim/outputs/inventories.py),
-[evaluations](../src/basin_bmp_sim/outputs/evaluations.py),
-[studies](../src/basin_bmp_sim/outputs/studies.py), and the
-[streaming store](../src/basin_bmp_sim/outputs/stream_store.py). Configuration
-snapshots, identities and manifests bind scientific records to their inputs.
-A completed manifest is published only after the workflow's completion checks.
-Incomplete work remains distinguishable from a completed ensemble.
+The `outputs` modules write standalone [inventories](../src/basin_bmp_sim/outputs/inventories.py),
+[studies](../src/basin_bmp_sim/outputs/studies.py) and the
+[streaming store](../src/basin_bmp_sim/outputs/stream_store.py).
+**Retention** means which information remains on disk after execution: summaries,
+individual response records, or full inventory and response details. Summaries
+cannot reconstruct individual records that were not retained.
 
-For streaming, one SQLite transaction commits retained records, accumulator
-state and inventory progress together. A failed batch rolls back; resume
-recomputes its uncommitted inventories. Changed inputs invalidate the checkpoint.
-Retention controls which individual records remain available; online summaries
-do not recreate omitted records. See [storage and recovery](study_execution.md#streaming-storage-and-recovery)
-for retention choices and recovery limits.
+A **manifest** is saved run metadata describing completion status, inputs,
+requested and completed counts, and recorded file hashes. A **checkpoint** is
+saved progress used to resume interrupted work. For streaming execution, a
+SQLite database transaction saves one completed batch's response records,
+summary state and inventory progress together. If the batch fails, those
+partial changes are rolled back. Resume starts from the last committed batch
+and recalculates the unfinished inventories with their original seeds. Changed
+inputs invalidate the checkpoint. See [storage and recovery](study_execution.md#streaming-storage-and-recovery).
 
-### A7–A8. Analyze completed runs and publish figures
+Completion metadata is published only after the required checks and worker
+cleanup succeed. This distinguishes a completed ensemble from the partial files
+an unsuccessful run may leave behind.
 
-[`analyze_strategies`](../src/basin_bmp_sim/execution/analyze_inventory.py)
-loads verified completed outputs and builds a descriptive report using
-[strategy comparisons](../src/basin_bmp_sim/analysis/strategy_comparison.py),
-metric objectives and ensemble summaries. It rechecks artifact identities before
-publication. Reporting can compare distributions, target attainment, costs,
-spatial implementation and declared strategy objectives without rerunning
-science. It does not infer scientific comparability from matching metric names
-or turn stochastic inventories into optimized plans.
+### A7–A8. Analyze completed runs and create figures
 
-Explicitly paired scientific comparisons use
+[`analyze_strategies`](../src/basin_bmp_sim/execution/analyze_inventory.py) reads
+verified completed results and combines [strategy comparisons](../src/basin_bmp_sim/analysis/strategy_comparison.py),
+metric objectives and ensemble summaries into a report. It can describe
+response distributions, target attainment, costs and spatial implementation
+without repeating the scientific evaluations.
+
+[`outputs.streaming`](../src/basin_bmp_sim/outputs/streaming.py) owns the shared
+completed-result reader. Its read session checks the manifest, published
+summary, saved configurations and SQLite checkpoint as parts of the same run.
+It opens the database read-only and rechecks artifact identities when reading
+finishes. Summary access, retained-record inspection, inventory reuse and exact
+analysis use this same verification boundary. Reading completed results does
+not prepare an evaluator or reopen its original scientific assets.
+
+The record iterators expose the rows that were actually retained, including
+partial details selected with `detail_ids`. They do not establish complete
+scientific coverage. The records analyzer adds checks for the expected
+inventory × parameter-set × replicate grid and the contents of each record.
+Code that stops iterating early must explicitly close the iterator so its
+database connection and final checks are completed; see the
+[Python reading example](study_execution.md#read-saved-results-from-python).
+
+For a standard database run, the default analysis reads the summaries saved
+during execution and uses their original target, budget and cost-effectiveness
+settings. Selecting
+`analysis_mode: records` asks it to calculate summaries again from the completed
+individual response records. This supports new targets, budgets and
+cost-effectiveness settings, and exact empirical statistics for retained responses.
+For a completed run, write those new criteria in a separate analysis YAML;
+the original saved study configuration stays unchanged. A study's `analysis`
+settings can select records for its initial report before execution.
+The complete originally selected evaluation grid must be present. Uniformly
+retained metric subsets can be analyzed; an omitted metric cannot be requested.
+Compact records support scalar response analyses; detailed records
+also preserve inventories and any individual-BMP contributions requested during
+evaluation. Records-mode attributed curves are always rebuilt from complete
+inventories and impacts or actual modeled sequence states. The new analysis
+can reuse the saved trajectory settings or specify its own budgets, count grids
+and history retention.
+Otherwise the report omits the curves and explains the missing or incompatible
+information; it does not reuse the original summary's curves. Exact analysis
+holds retained records in memory.
+Records omitted by the retention settings cannot be reconstructed. Missing
+required records or requested metrics cause an explicit error.
+See [ensemble analysis](ensemble_analysis.md#analyze-completed-runs) for the
+configuration, retained-information requirements and interpretation.
+
+Comparisons requiring explicitly paired scientific evaluations use
 [`compare_matched_evaluations`](../src/basin_bmp_sim/analysis/experiment_analysis.py)
-with matched retained records. The strategy-reporting path is descriptive and
-does not infer pairing from coincident IDs.
+with matching retained records. General strategy reports do not assume that
+coincident inventory IDs establish scientific pairing. These analyses describe
+the evaluated implementations; they do not optimize a new implementation plan.
 
 [`inventory_figures`](../src/basin_bmp_sim/analysis/reporting/inventory_figures.py)
-renders the report and writes a plot index.
-[`report_study`](../src/basin_bmp_sim/execution/study.py) coordinates analysis,
-figures and a report manifest tied to the completed study. Available analyses
-depend on retained information and the original evaluation declarations.
-[Ensemble analysis](ensemble_analysis.md) explains the report fields, figure
-families and interpretation of attributed curves.
+creates the plots and a plot index listing their filenames and any unavailable
+figures. [`report_study`](../src/basin_bmp_sim/execution/study.py) coordinates
+analysis and plotting, then publishes a report manifest tied to the completed
+study. Result hashes are checked before publication. With complete retained
+diagnostic records, the same analysis can export scientific tables to CSV;
+[diagnostic export](ensemble_analysis.md#scientific-diagnostic-exports) preserves
+the inventory, parameter-set and replicate identities beside every table row.
 
-### A9. Coordinate decoupled and streaming execution
+### A9. Coordinate execution
 
-[`run_study`](../src/basin_bmp_sim/execution/study.py) runs strategies
-sequentially; streaming parallelism operates within a strategy. The study
-coordinator selects the workflow and checks inputs between stages.
+[`run_study`](../src/basin_bmp_sim/execution/study.py) processes the named
+inventory ensembles in sequence. Within one ensemble, a **worker** is a process
+that owns prepared model inputs and performs assigned evaluations. With one
+worker, evaluation runs in the calling process. With multiple workers, separate
+Python processes perform calculations concurrently. The parent process owns
+summary updates and output writes.
 
-| Mode | Execution and ownership |
-|---|---|
-| Decoupled | [`generate_inventory`](../src/basin_bmp_sim/execution/generate_inventory.py) writes a completed inventory ensemble. [`evaluate_inventory`](../src/basin_bmp_sim/execution/evaluate_inventory.py) evaluates that ensemble serially, preparing one evaluator per parameter set and reusing it across inventories and replicates. |
-| Streaming | [`stream_inventory`](../src/basin_bmp_sim/execution/stream_inventory.py) reads or generates inventories, evaluates them and summarizes bounded batches. [`stream_workers`](../src/basin_bmp_sim/execution/stream_workers.py) owns serial or spawned worker sessions, each with an inventory source and one evaluator per parameter set. |
+The streaming runner [reads or generates inventories](../src/basin_bmp_sim/execution/stream_inventory.py)
+and sends bounded batches to [worker sessions](../src/basin_bmp_sim/execution/stream_workers.py).
+Each worker prepares one evaluator per parameter set and evaluates an inventory's
+complete parameter-set/replicate grid. Results are combined in requested
+inventory order. A **batch** is the group of inventories whose results are
+committed together; its size affects temporary memory, checkpoint frequency and
+how much work must be repeated after interruption.
 
-A streaming worker evaluates an inventory's complete parameter-set/replicate
-grid. The parent consumes results in requested inventory order and owns summary
-updates and SQLite writes. Worker cleanup must finish before final completion
-publication. The parent checks the saved source's recorded artifacts at batch
-boundaries and before completion, so changed physical inputs cannot silently
-join a resumed experiment. Generated streams keep the same input checks and
-seed policy. The existing decoupled stage commands remain available; saved
-sources use the streaming workflow when workers or resume are required.
+There is one scientific ensemble execution engine. The word **streaming**
+describes how it processes bounded batches and updates summaries as results
+arrive. The study's `execution` section selects workers, batch size and
+retention. Whether inventories are generated or read from saved files is a
+separate input choice.
 
-`basin-bmp-run` and `basin-bmp-report` expose study orchestration;
-the individual generation, evaluation, streaming, analysis and plotting commands
-remain available. [Study execution](study_execution.md#individual-commands)
-provides their command lines.
+The runner checks input identities at batch boundaries and before completion.
+Normally exiting worker sessions close before a completed manifest is published.
+[Study execution](study_execution.md#individual-commands) describes the commands
+and current configuration.
 
 ## B. Inside a selected scientific implementation
 
 ### B1–B2. Prepare once, reuse the evaluator
 
-The bundled factory is
+The bundled preparation function is
 [`science.annual.evaluator:create_evaluator`](../src/basin_bmp_sim/science/annual/evaluator.py).
-It reads `input_files.model_config`, applies supported parameter overrides and
-prepares scientific inputs through [annual configuration](../src/basin_bmp_sim/config/annual/inputs.py)
-and [`PreparedAnnualInputs`](../src/basin_bmp_sim/science/annual/inputs.py).
-It prepares science without regenerating inventory placements or costs.
-Recognized nested dependencies are discovered by
-[`config.annual.assets`](../src/basin_bmp_sim/config/annual/assets.py).
+It reads the scientific settings named by `input_files.model_config`, applies
+supported parameter overrides and prepares input arrays through
+[annual configuration](../src/basin_bmp_sim/config/annual/inputs.py) and
+[`PreparedAnnualInputs`](../src/basin_bmp_sim/science/annual/inputs.py).
+It does not regenerate BMP placements or costs. Files referenced by the bundled
+formulation are discovered through [`config.annual.assets`](../src/basin_bmp_sim/config/annual/assets.py);
+other model integrations must declare their own scientific input dependencies.
 
-The current bundled factory accepts outer overrides for `bmp_fail_rate` and
-`bmp_fail_reduction`, plus the explicit `feedlot_practice_codes` declaration.
-Other scientific settings and distributions arrive through the formulation
-configuration and input tables. Those distributions can be sampled during a
-replicate in either formulation. Describe the scientific meaning of each draw;
-its position inside a replicate does not by itself classify it as aleatory.
+The current bundled preparation function supports outer parameter overrides for
+`bmp_fail_rate` and `bmp_fail_reduction`, plus the explicit
+`feedlot_practice_codes` declaration. Other scientific settings and distributions
+come from the formulation configuration and input tables. Both bundled
+formulations can sample those distributions within a replicate. The scientific
+meaning of the draw determines whether it represents variability, incomplete
+knowledge or a mixture; its position in the execution loop does not establish
+that interpretation.
 
-Preparation may be expensive, so the gateway reuses a prepared evaluator within
-its parameter-set lifetime. `open_evaluator` owns optional `close()` calls on
-success or later failure, including contract-validation failure. A factory that
-raises before returning owns its partial allocation. Reuse permits cached
-inputs, but never permits one inventory's mutable scientific state to leak
-into another call. See [resource ownership](model_integration.md#resource-ownership-and-state).
+Prepared arrays can be reused to avoid repeatedly reading and processing the
+same inputs. **Mutable scientific state** is the working information that a
+calculation changes, such as remaining pollutant loads after a BMP is applied.
+It must start fresh for every evaluation. Sharing prepared inputs must not carry
+one inventory's changes into the next evaluation.
+
+`open_evaluator` manages the lifetime of prepared resources and calls an optional
+`close()` method after success or failure. A preparation function that fails
+before returning must release any resources it already allocated. See
+[resource ownership and state](model_integration.md#resource-ownership-and-state).
 
 ### B3–B4. Initialize a fresh realization and apply scientific methods
 
-Every bundled inventory evaluation creates a fresh
-[`AnnualScientificContext`](../src/basin_bmp_sim/science/annual/context.py) and
+Every bundled inventory evaluation creates an
+[`AnnualScientificContext`](../src/basin_bmp_sim/science/annual/context.py) and an
 [`AnnualModelRealization`](../src/basin_bmp_sim/science/annual/realization.py).
-Prepared inputs are shared; mutable pathway loads, BMP response and AFO
-accounting belong to that realization. The evaluator checks that inventory
-geometry, landscape and supported practices are compatible with the model.
+These hold the current evaluation's loads, BMP responses and animal feeding
+operation (AFO) accounting. The evaluator checks that the physical inventory's
+landscape, geometry and practices are compatible with the selected model.
 
 [Formulation construction](../src/basin_bmp_sim/science/formulations/builder.py)
-selects statistical or PLET/RUSLE baseline calculations and configured process
-methods. [BMP response](../src/basin_bmp_sim/science/bmp_response/registry.py),
-AFO processes, hydrology, sediment, mass accounting and outlet delivery act on
-realization state. Loads, efficiency, failure and other supported scientific
-draws can therefore vary across replicates while physical implementation stays
-fixed. The evaluator translates completed state back into declared metrics and
-optional impacts. [Bundled formulations](bundled_models/model_overview.md) and
-[BMP simulation](bundled_models/bmp_simulation.md) explain the science and units.
+chooses statistical or PLET/RUSLE baseline calculations and configured process
+methods. [BMP-response methods](../src/basin_bmp_sim/science/bmp_response/registry.py),
+AFO processes, hydrology, sediment calculations, mass accounting and outlet
+delivery update that evaluation's state. Loads, efficiency, failure and other
+supported scientific draws can vary between replicates while the inventory
+remains fixed. The evaluator returns the completed calculations as the declared
+metrics and any requested individual-BMP impacts. [Bundled formulations](bundled_models/model_overview.md)
+and [BMP simulation](bundled_models/bmp_simulation.md) explain the science and units.
 
-### B5. Integrate another model behind the same boundary
+Set `diagnostics: true` in the evaluation YAML to request scientific detail in
+addition to declared response metrics. The bundled annual evaluator can return
+parcel and BMP tables, PLET/RUSLE calculation inputs, AFO accounting tables, and
+the actual modeled outlet state after each ordered placement. These diagnostics
+belong to that evaluation's scientific state. They are stored with detailed
+records or the inventories selected by `execution.detail_ids`, and remain
+separate from the immutable physical inventory. See [annual diagnostics](bundled_models/annual_execution.md#scientific-diagnostics).
 
-A custom evaluator may use statistical equations, another watershed model or an
-external executable. It owns model-specific input translation, execution,
-state reset and aggregation to declared responses. It uses B1–B2's public
-lifecycle while supplying its own implementation in place of B3–B4's annual
-classes. It must explicitly declare scientific assets and use the
-supplied RNG consistently with its documented reproducibility policy.
+### B5. Integrate another scientific model
+
+A custom evaluator can use statistical equations, another watershed model or an
+external program. It owns conversion of the inventory into model inputs,
+scientific execution, state reset and aggregation to the declared responses.
+It follows the same preparation and evaluation calls as B1–B2 while supplying
+its own calculations in place of B3–B4's annual classes. It declares its input
+files and uses the supplied random-number generator according to its documented
+sampling policy.
 [`reference_backend.inventory_demo`](../src/reference_backend/inventory_demo.py)
-is an illustrative integration. Follow [model integration](model_integration.md)
-for the supported extension contract.
+provides a small working example. Follow [model integration](model_integration.md)
+for the complete interface.
 
-## C. Native annual execution and historical readers
+## C. Shared contracts, reproducibility and verification
 
-### C1–C5. Interleave generation and science in the native runner
+### C1–C3. Preserve meaning across scientific evaluations
 
-`basin-bmp-sim` enters [the native CLI](../src/basin_bmp_sim/execution/cli.py),
-loads annual configuration and constructs
-[`AnnualEnsembleRunner`](../src/basin_bmp_sim/execution/annual/runner.py) (C1).
-Each worker's [`AnnualRunCoordinator`](../src/basin_bmp_sim/execution/annual/coordinator.py)
-(C2) connects [`AnnualPlacementGenerator`](../src/basin_bmp_sim/execution/annual/generation.py)
-and its [placement context](../src/basin_bmp_sim/execution/annual/context.py)
-(C3) to the same annual realization engine described in B3–B4 (C4).
-
-This path interleaves placement, scientific response, recovery and cost in the
-established native draw order. It stops at configured count/cost limits or
-exhausted eligibility. The coordinator becomes unusable after a failed
-placement, preventing continued execution or completed replay publication.
-
-[Native output publication](../src/basin_bmp_sim/outputs/native_annual.py) (C5)
-writes scenario diagnostics, BMP/parcel summaries and completed replay records;
-[annual trajectories](../src/basin_bmp_sim/outputs/annual_trajectories.py) combine
-worker records. The runner owns native output publication; the coordinator supplies completed
-records. The native runner is separate from the generic study loop.
-[Annual execution](bundled_models/annual_execution.md) describes its inputs,
-operation order and output conventions.
-
-### C6. Read completed historical annual results separately
-
-[`outputs.annual_ensemble`](../src/basin_bmp_sim/outputs/annual_ensemble.py) and
-[`analysis.annual`](../src/basin_bmp_sim/analysis/annual/ensemble_analysis.py)
-read completed historical annual result-v2 files. Those files are separate
-offline inputs. Neither the current generic study workflow nor the native
-annual runner produces them.
-[Historical ensemble analysis](bundled_models/ensemble_analysis.md) documents
-the supported readers and analysis commands.
-
-## D. Shared contracts, reproducibility and verification
-
-### D1–D3. Preserve meaning across execution paths
+A software **contract** is the set of required fields, units and behavior that
+two components agree to use. The framework checks these rules when it reads an
+inventory or accepts a model result. **Provenance** records where the inputs,
+software and results came from, including their content fingerprints.
 
 | Support | Contributor responsibility |
 |---|---|
-| D1 — Random-stream identity | [`common.random_streams`](../src/basin_bmp_sim/common/random_streams.py) keys scientific evaluations by experiment identity. Generic physical generation separates placement and cost streams. [`science.random_streams`](../src/basin_bmp_sim/science/random_streams.py) supplies named scopes inside bundled science. Preserve intended sharing and distinctions when adding draws; repeatable keys alone do not establish independence. |
-| D2 — Domain and metric contracts | Keep physical structure in `domain` and scientific response declarations in `contracts.evaluation`. Validate supported designs, units, spatial mapping and paired quantities at their owning boundary. |
-| D3 — Integrity and publication | [`common.paths`](../src/basin_bmp_sim/common/paths.py) protects inputs from output overlap; [`common.provenance`](../src/basin_bmp_sim/common/provenance.py) fingerprints declared assets and discoverable software; [`common.json_io`](../src/basin_bmp_sim/common/json_io.py) provides finite JSON and publication primitives. Persistence owners decide when artifacts qualify as complete. |
+| C1 — Random-number streams | [`common.random_streams`](../src/basin_bmp_sim/common/random_streams.py) assigns reproducible seeds to parameter-set, inventory and replicate IDs. [`config.experiments`](../src/basin_bmp_sim/config/experiments.py) draws named parameter sets for execution. Completed-result reading checks the recorded parameter-set structure, finite values and distribution support, and uses those saved values without rerunning the sampler. Physical generation separates placement and cost draws. [`science.random_streams`](../src/basin_bmp_sim/science/random_streams.py) provides named streams inside bundled science. Preserve the intended sharing and separation when adding draws; reproducible seeds alone do not establish statistical independence. |
+| C2 — Inventory and metric rules | Keep physical record definitions in `domain` and response declarations in `contracts.evaluation`. Check supported designs, units, spatial mapping and baseline/scenario meanings where those data enter their owning component. |
+| C3 — Input integrity and completed outputs | [`common.paths`](../src/basin_bmp_sim/common/paths.py) prevents outputs from overwriting inputs. [`common.provenance`](../src/basin_bmp_sim/common/provenance.py) fingerprints declared inputs and discoverable software. [`common.json_io`](../src/basin_bmp_sim/common/json_io.py) provides finite JSON encoding and safe file publication. Output modules determine when a run qualifies as complete. |
 
-These checks detect persistent changes to declared inputs. Undeclared
-transitive dependencies and changes reversed between checks require separate
-environment controls. See [run integrity](study_execution.md#run-integrity-and-provenance).
+These checks detect persistent changes to declared inputs. They cannot discover
+every undeclared dependency or detect a change made and reversed between checks.
+See [run integrity](study_execution.md#run-integrity-and-provenance).
 
-[`artifact_json_bytes`](../src/basin_bmp_sim/common/json_io.py) owns the indented
-JSON encoding used by standalone inventory files and generated-stream inventory
-hashes. It preserves the existing platform newline convention. Saved inventory
-sources retain their producing artifact's recorded digest rather than computing
-a different identity from reordered JSON or the current host's line endings.
+[`artifact_json_bytes`](../src/basin_bmp_sim/common/json_io.py) supplies the same
+indented JSON encoding for standalone inventories and hashes of inventories
+generated during execution. It preserves the platform's newline convention.
+When reading saved inventories, the framework retains the original artifact's
+recorded hash rather than changing its identity to match a new serialization
+or host's line endings.
 
-### D4. Exercise the production paths
+### C4. Exercise the production paths
 
-[Acceptance](../src/basin_bmp_sim/verification/acceptance.py) probes evaluator
-contracts, repetition, inventory isolation and cleanup.
-[Portability](../src/basin_bmp_sim/verification/portability.py) exercises serial
-and spawned studies, completed resume and reporting. Regression tests cover
-additional failures, including interrupted batches and abrupt worker exits.
-Verification uses the normal execution boundaries; it does not replace
-scientific calibration or establish empirical predictive validity.
+[Acceptance checks](../src/basin_bmp_sim/verification/acceptance.py) exercise the
+evaluator's declared interface, repeated calculations, isolation of inventory
+copies and resource cleanup. [Portability checks](../src/basin_bmp_sim/verification/portability.py)
+compare serial and separate-process studies, completed resume and reporting.
+Regression tests cover further failures, including interrupted batches and
+abrupt worker exits. These checks establish software behavior under their test
+conditions; scientific calibration and empirical predictive evaluation remain
+separate work.
 
-Choose regression coverage around the boundary being changed:
+Choose regression coverage around the responsibility being changed:
 
-- **A2:** verify eligibility, physical dimensions, costs and inventory validity
-  independently of any scientific evaluator.
-- **B3–B4:** check units, conservation or accounting identities, paired baselines
-  and repeated evaluation of the same inventory before changing expected results.
-- **A5/A7:** check the meaning of the statistic and agreement between retained
-  records and online accumulation when both support the same quantity.
-- **A6/A9:** exercise publication and lifecycle failures as well as successful
-  execution; confirm that failed work cannot acquire a completed manifest.
+- **A2:** check eligibility, physical dimensions, costs and inventory validity
+  independently of the scientific evaluator.
+- **B3–B4:** check units, conservation or accounting relationships, paired
+  baselines and repeated evaluation of the same inventory before revising
+  expected results.
+- **A5/A7:** check the meaning of each statistic and agreement between retained
+  records and incremental summaries for the quantities they share.
+- **A6/A9:** exercise failed publication and cleanup as well as successful runs;
+  confirm that failed work cannot acquire a completed manifest.
 
 ## Contributor checks
 
@@ -319,7 +447,7 @@ Install the scientific, plotting and test dependencies and run the regression
 suite from the repository root.
 
 ```bash
-python -m pip install -e ".[native,dev]"
+python -m pip install -e ".[annual,dev]"
 python -m pytest tests
 python scripts/check_docstrings.py
 ```
@@ -332,7 +460,7 @@ array dimensions, side effects and raised exceptions where they are part of
 the contract. Methods can omit `self` and `cls`; standalone functions should
 document explicit context arguments.
 
-The documentation check parses source without importing it. It checks coverage,
+The docstring checker reads source without importing it. It checks coverage,
 parameter names against signatures, and the structure of parameter/result
 entries; reviewers still need to verify scientific meaning and prose accuracy.
 It also runs through `tests/test_docstring_coverage.py`. To check a subset, use
@@ -343,10 +471,10 @@ supports these focused checks.
 
 ```bash
 python -m pip install -e ".[dev,reporting]"
-python -m pytest tests/test_standalone_generation.py tests/test_inventory_evaluation.py tests/test_study.py tests/test_model_independent_core.py
+python -m pytest tests/test_standalone_generation.py tests/test_streaming_ensemble.py tests/test_study.py tests/test_model_independent_core.py
 ```
 
-With `.[native,dev]`, check shipped documentation/examples and water-quality
+With `.[annual,dev]`, check shipped documentation/examples and water-quality
 integration explicitly.
 
 ```bash
@@ -354,12 +482,10 @@ python -m pytest scripts/test_documentation.py
 python -m pytest scripts/test_water_quality_integration.py
 ```
 
-A specific annual parameterization can be checked with the single-realization
-test. Set `BASIN_BMP_PORTABILITY_STUDY` to a streaming study YAML before invoking
-the two-worker configuration test. A skipped test leaves that study unverified.
+Set `BASIN_BMP_PORTABILITY_STUDY` to a study YAML before invoking the
+two-worker configuration test. A skipped test leaves that study unverified.
 
 ```bash
-python -m pytest tests_cfg/test_user_config_integration.py --model-config examples/east_fork/plet_rusle/deterministic/formulation.yaml
 python -m pytest tests_cfg/test_study_spawn_integration.py
 ```
 
@@ -370,8 +496,9 @@ elapsed time, peak memory including workers, SQLite size and total output size.
 
 ## Package verification
 
-Build a wheel, install it in a fresh environment outside the checkout and check
-its dependencies. Replace the wheel path below with the actual build artifact.
+Build a wheel (an installable Python package archive), install it in a fresh
+environment outside the checkout and check its dependencies. Replace the wheel
+path below with the actual build artifact.
 
 ```bash
 python -m pip wheel --no-deps -w dist .
@@ -424,7 +551,7 @@ A complete review returns `ready_for_architecture_release_review`; missing
 evidence produces `pending_evidence`. `--require-ready` makes a pending review
 exit nonzero. Invalid or incompatible supplied evidence fails validation.
 
-The [version-5 evidence contract](../src/basin_bmp_sim/verification/report_contract.py)
+The [evidence contract](../src/basin_bmp_sim/verification/report_contract.py)
 binds reports to configuration, declared scientific inputs, the evaluator
 contract, framework source and the selected factory's entrypoint source.
 [Identity construction](../src/basin_bmp_sim/verification/release_evidence.py)
@@ -439,36 +566,16 @@ file, not for the whole bundle. A completed-resume check does not establish
 recovery from every interrupted external model. Place programmatic spawning
 calls inside an `if __name__ == "__main__":` guard in an importable script.
 
-## Migration and compatibility
+## Reproducibility expectations
 
-Use the ownership map and linked source modules for current imports. The former
-`implementation` and `interfaces` packages have no forwarding stubs. The
-canonical bundled factory is
-`basin_bmp_sim.science.annual.evaluator:create_evaluator`; general integrations
-use `contracts.evaluation`. Distribution and import names remain `basin-bmp-sim`
-and `basin_bmp_sim`.
+Record the framework revision, evaluator implementation, configuration, input
+files and random seeds for each scientific analysis. Source contents contribute
+to execution fingerprints. Finish partial work in its original environment or
+start a new output directory after changing code or inputs. Preserve completed
+records and their hashes; reporting reads the verified saved results without
+repeating the scientific model.
 
-Reinstall after source updates. Source content contributes to execution
-fingerprints: finish partial work in its original environment or start a new
-output directory. Preserve recorded hashes. Compatible completed artifacts
-remain readable through their versioned readers. Retired selected-backend/BMI
-options and partial checkpoints do not select a maintained execution path;
-see [historical migration](bundled_models/annual_execution.md#historical-workflow-migration).
-
-### Replay compatibility and random sequences
-
-Annual replay remains schema 1 and retains completed designs, response draws,
-failures, recovery gains and costs. `BMPResponseInputs` represents a pending
-scientific operation; `PlacementReplayRecord` and `AnnualReplayRecord` retain
-completed native realizations. Physical inventories instead support repeated
-scientific evaluation.
-
-Native runs use 32-bit child-state seeds and one interleaved worker RNG;
-independent evaluation separates physical and scientific seeds; historical
-selected ensembles used 64-bit child seeds. Equal root seeds across these
-paths do not imply identical realizations. Replay requires the original inputs,
-formulation, seed and compatible execution settings. The Python API
-`outputs.annual_ensemble.export_ensemble_replays` extracts historical replay
-records; it is not a replacement exporter CLI. See
-[native replay](bundled_models/annual_execution.md#native-replay) before reusing
-those records.
+Reproducible calculations do not establish that uncertain inputs or model
+assumptions are empirically valid. Review scientific units, parameterization,
+process coverage, uncertainty interpretation and observations independently of
+software checks.

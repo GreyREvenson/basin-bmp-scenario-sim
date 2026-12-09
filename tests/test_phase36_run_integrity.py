@@ -1,4 +1,4 @@
-"""Native output safety and primary streaming provenance regressions."""
+"""Unified execution safety and scientific provenance regressions."""
 from contextlib import closing
 import json
 from pathlib import Path
@@ -13,46 +13,11 @@ from basin_bmp_sim.common.io import read_config
 from basin_bmp_sim.config.annual.settings import normalize_config, resolve_config_paths
 import basin_bmp_sim.common.provenance as provenance
 from basin_bmp_sim.execution import stream_inventory as runner, stream_workers
-from basin_bmp_sim.outputs.native_annual import (
-    reserve_native_output, finish_native_output, validate_native_output,
-)
 from test_streaming_ensemble import _write
 
 
-def test_native_run_manifest_and_no_reuse(tmp_path):
-    """Verify native run manifest and no reuse.
-
-    Parameters
-    ----------
-    tmp_path : pathlib.Path
-        Isolated temporary directory provided by pytest.
-    """
-    cfg = {"outputs": str(tmp_path / "out")}
-    directory = reserve_native_output(cfg, n_scenarios=2)
-    assert json.loads((directory / "run_manifest.json").read_text())["status"] == "incomplete"
-    (directory / "s1.parquet").write_text("old output")
-    finish_native_output(directory, requested=2, completed=1)
-    manifest = json.loads((directory / "run_manifest.json").read_text())
-    assert manifest["status"] == "partial"
-    assert manifest["files"] == ["s1.parquet"]
-    with pytest.raises(ValueError, match="not empty"):
-        reserve_native_output(cfg, n_scenarios=1)
-    assert (directory / "s1.parquet").read_text() == "old output"
 
 
-def test_native_output_cannot_be_inside_input_directory(tmp_path):
-    """Verify native output cannot be inside input directory.
-
-    Parameters
-    ----------
-    tmp_path : pathlib.Path
-        Isolated temporary directory provided by pytest.
-    """
-    source = tmp_path / "inputs"
-    source.mkdir()
-    with pytest.raises(ValueError, match="must not overwrite"):
-        validate_native_output({"outputs": source / "out", "parcels": source})
-    assert not (source / "out").exists()
 
 
 @pytest.mark.parametrize("source", ["random_seed: 1\nrandom_seed: 2\n",
@@ -82,9 +47,9 @@ def test_programmatic_normalization_rejects_ambiguous_keys(tmp_path):
         Isolated temporary directory provided by pytest.
     """
     with pytest.raises(ValueError, match="Duplicate configuration key"):
-        normalize_config({"random_seed": 1, "RANDOM_SEED": 2})
+        normalize_config({"bmp_fail_rate": 0.1, "BMP_FAIL_RATE": 0.2})
     with pytest.raises(ValueError, match="Duplicate configuration key"):
-        normalize_config({"parallel": {"n_jobs": 1, "N_JOBS": 2}})
+        normalize_config({"load_generation": {"mode": "statistical", "MODE": "plet_rusle"}})
     with pytest.raises(ValueError, match="Duplicate configuration key"):
         resolve_config_paths({"manure_loading": {"method": "mass_based", "METHOD": "other"}},
                              tmp_path / "config.yaml")

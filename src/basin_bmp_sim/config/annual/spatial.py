@@ -56,7 +56,7 @@ def _load_parcels(cfg: Dict[str, Any], domain: gpd.GeoDataFrame, logger: Any) ->
     Parameters
     ----------
     cfg : mapping
-        Native annual model configuration with resolved input paths and the
+        Annual scientific configuration with resolved input paths and the
         scientific settings required by this loader or evaluator.
     domain : gpd.GeoDataFrame
         Modeled domain boundary or prepared domain used to restrict spatial
@@ -109,7 +109,7 @@ def _load_parcel_graph(cfg: Dict[str, Any], logger: Any) -> pd.DataFrame:
     Parameters
     ----------
     cfg : mapping
-        Native annual model configuration with resolved input paths and the
+        Annual scientific configuration with resolved input paths and the
         scientific settings required by this loader or evaluator.
     logger : logging.Logger
         Logger receiving validation, preparation, or realization diagnostics;
@@ -279,7 +279,7 @@ def _load_parcel_outlets(cfg: Dict[str, Any], logger: Any) -> pd.DataFrame:
     Parameters
     ----------
     cfg : mapping
-        Native annual model configuration with resolved input paths and the
+        Annual scientific configuration with resolved input paths and the
         scientific settings required by this loader or evaluator.
     logger : logging.Logger
         Logger receiving validation, preparation, or realization diagnostics;
@@ -362,7 +362,7 @@ def _load_outlet_loc(cfg: Dict[str, Any], domain: gpd.GeoDataFrame, logger: Any)
     Parameters
     ----------
     cfg : mapping
-        Native annual model configuration with resolved input paths and the
+        Annual scientific configuration with resolved input paths and the
         scientific settings required by this loader or evaluator.
     domain : gpd.GeoDataFrame
         Modeled domain boundary or prepared domain used to restrict spatial

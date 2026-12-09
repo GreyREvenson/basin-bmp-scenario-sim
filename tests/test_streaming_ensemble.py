@@ -13,7 +13,6 @@ import yaml
 from basin_bmp_sim.execution import stream_inventory as runner
 from basin_bmp_sim.execution.stream_workers import InventoryWorker
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
-from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from basin_bmp_sim.analysis.decision_support import decision_summary
 from test_inventory_evaluation import strategy, config
@@ -96,8 +95,8 @@ def test_seed_access_matches_spawn():
 
 
 @pytest.mark.parametrize('nested', [False, True])
-def test_streaming_matches_decoupled(tmp_path, nested):
-    """Verify streaming matches decoupled.
+def test_generated_and_saved_inventories_have_identical_evaluations(tmp_path, nested):
+    """Evaluate generated and saved inventories through one engine reproducibly.
 
     Parameters
     ----------
@@ -109,10 +108,11 @@ def test_streaming_matches_decoupled(tmp_path, nested):
     s,e,cfg = _write(tmp_path, nested)
     inv, ev, out = [tmp_path/p for p in ('inv','ev','stream')]
     generate_inventories(s, inv)
-    evaluate_ensemble(e, inv, ev)
+    runner.stream_ensemble(inv, e, ev, source_kind="inventory", retention="detailed",
+                           batch_size=2, budget_usd=100, quantile_sample_size=100)
     runner.stream_ensemble(s,e,out,retention='detailed',batch_size=2,budget_usd=100,quantile_sample_size=100)
     rows = list(iter_retained_evaluations(out))
-    old = [json.loads(p.read_text()) for p in ev.glob('evaluation_*.json')]
+    saved = list(iter_retained_evaluations(ev))
     def index(records):
         """Map fixture coordinates to raster row and column indices.
 
@@ -128,9 +128,9 @@ def test_streaming_matches_decoupled(tmp_path, nested):
         """
         return {(r['realization_id'],r.get('parameter_set_id',1),r.get('replicate_id',1)):
                 r for r in records}
-    assert index(rows) == index(old)
+    assert index(rows) == index(saved)
     summary = _summary(out)
-    assert summary['decisions'] == decision_summary(old,cfg['targets'],100)
+    assert summary['decisions'] == decision_summary(saved,cfg['targets'],100)
     original = _summary(ev)
     for metric, locations in summary['metrics'].items():
         for loc, quantities in locations.items():
@@ -143,7 +143,7 @@ def test_streaming_matches_decoupled(tmp_path, nested):
                 assert st['sample_sd'] == pytest.approx(ref['sample_sd'], abs=1e-8)
                 assert st['quantiles']['method'] == 'exact'
                 for p in ('p05','p50','p95'):
-                    assert st['quantiles'][p] == pytest.approx(ref[p])
+                    assert st['quantiles'][p] == pytest.approx(ref['quantiles'][p])
     assert summary['bmp_count']['n'] == (4 if nested else 7)
     assert _counts(out) == ((4,48) if nested else (7,7))
     with closing(sqlite3.connect(out/'stream.sqlite')) as db:
@@ -403,8 +403,8 @@ def test_analyze_streaming_summary_without_retained_records(tmp_path):
     runner.stream_ensemble(s, e, first, retention='summary', budget_usd=100)
     runner.stream_ensemble(s, e, second, retention='summary', budget_usd=100)
     assert _counts(first) == (0, 0)
-    analysis = {'schema_version': 1, 'strategies': [{'name': 'a', 'stream_dir': 'first'},
-                {'name': 'b', 'stream_dir': 'second'}], 'targets': cfg['targets'], 'budget_usd': 100,
+    analysis = {'schema_version': 1, 'strategies': [{'name': 'a', 'results_dir': 'first'},
+                {'name': 'b', 'results_dir': 'second'}], 'targets': cfg['targets'], 'budget_usd': 100,
                 'objectives': [{'metric': 'recharge_volume', 'location': 'basin',
                                 'quantity': 'scenario', 'direction': 'increase'}],
                 'scientific_comparability_confirmed': True}
@@ -424,8 +424,8 @@ def test_analyze_streaming_summary_without_retained_records(tmp_path):
     assert not (tmp_path / 'bad.json').exists()
 
 
-def test_analyze_streaming_and_decoupled(tmp_path):
-    """Verify analyze streaming and decoupled.
+def test_analyze_generated_and_saved_results(tmp_path):
+    """Compare summaries for generated and saved physical inventories.
 
     Parameters
     ----------
@@ -437,22 +437,22 @@ def test_analyze_streaming_and_decoupled(tmp_path):
     s, e, cfg = _write(tmp_path, True)
     inv, ev, out = [tmp_path / p for p in ('inv', 'ev', 'stream')]
     generate_inventories(s, inv)
-    evaluate_ensemble(e, inv, ev)
+    runner.stream_ensemble(inv, e, ev, source_kind="inventory", retention="detailed",
+                           batch_size=2, budget_usd=100, quantile_sample_size=100)
     runner.stream_ensemble(s, e, out, retention='summary', budget_usd=100)
     path = tmp_path / 'analysis.yaml'
     path.write_text(yaml.safe_dump({'schema_version': 1, 'strategies': [
-        {'name': 'decoupled', 'inventory_dir': 'inv', 'evaluation_dir': 'ev'},
-        {'name': 'streaming', 'stream_dir': 'stream'}], 'targets': cfg['targets'], 'budget_usd': 100,
+        {'name': 'saved', 'results_dir': 'ev'},
+        {'name': 'generated', 'results_dir': 'stream'}], 'targets': cfg['targets'], 'budget_usd': 100,
         'objectives': [{'metric': 'recharge_volume', 'location': 'basin',
                         'quantity': 'scenario', 'direction': 'increase'}],
         'scientific_comparability_confirmed': True}))
     report = json.loads(analyze_strategies(path, tmp_path / 'report.json').read_text())
     a, b = report['strategies']
-    assert a['implementation']['n_inventories'] == 7
     assert a['evaluated_implementation']['n_inventories'] == b['evaluated_implementation']['n_inventories'] == 4
     assert a['decisions'] == b['decisions']
     assert report['pareto_significant_digits'] == 12
-    assert report['pareto_nondominated'] == {'decoupled': True, 'streaming': True}
+    assert report['pareto_nondominated'] == {'saved': True, 'generated': True}
 
 
 def test_summary_reader_and_completed_resume_reject_changed_manifest_and_config(tmp_path, monkeypatch):
@@ -471,13 +471,17 @@ def test_summary_reader_and_completed_resume_reject_changed_manifest_and_config(
     monkeypatch.setattr(InventoryWorker, '__init__', lambda *args: pytest.fail('invalid run opened a worker'))
     p = out / 'run_manifest.json'
     original = p.read_bytes()
-    # A true boolean compares equal to schema version 1 in Python but changes the JSON identity.
-    for field, value in [('budget_usd', 100), ('schema_version', True)]:
+    # Reject both changed identity fields and retired or noninteger schemas.
+    for field, value, error in [
+        ('budget_usd', 100, 'identity differ'),
+        ('schema_version', True, 'Expected verified complete'),
+        ('schema_version', 1, 'Expected verified complete'),
+    ]:
         manifest = json.loads(original)
         manifest[field] = value
         altered = json.dumps(manifest).encode('utf-8')
         p.write_bytes(altered)
-        with pytest.raises(ValueError, match='identity differ'):
+        with pytest.raises(ValueError, match=error):
             load_streaming_summary(out)
         with pytest.raises(ValueError, match='differ'):
             runner.stream_ensemble(s, e, out, retention='summary', resume=True)

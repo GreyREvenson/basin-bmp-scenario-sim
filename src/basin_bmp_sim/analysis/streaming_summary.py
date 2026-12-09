@@ -13,7 +13,7 @@ from hashlib import sha256
 import numpy as np
 
 from basin_bmp_sim.common.validation import finite
-from basin_bmp_sim.analysis.objectives import metric_value, signed_benefit, target_attained
+from basin_bmp_sim.analysis.decision_support import decision_report, update_decisions
 from basin_bmp_sim.analysis.evaluation_summaries import distribution
 
 
@@ -90,115 +90,6 @@ def _key(*items):
         Compact JSON representation of the composite key.
     """
     return json.dumps(items, separators=(',', ':'), ensure_ascii=False)
-
-
-def _decision(state, row, targets, budget, effectiveness):
-    """Store counts, including unknown budget status, not individual decisions.
-
-    Parameters
-    ----------
-    state : dict
-        Mutable accumulated analysis state; callers retain it across
-        successive evaluations.
-    row : dict
-        One verified scientific evaluation or strategy-summary record.
-    targets : sequence of dict
-        Validated named environmental thresholds with metric, location,
-        quantity and inclusive comparison operator.
-    budget : float or None
-        Whole-inventory affordability threshold in USD; None disables the
-        budget comparison.
-    effectiveness : dict or None
-        Paired-change selector and favorable direction for cost per
-        beneficial unit; None disables this calculation.
-    """
-    _count(state, 'n')
-    hits = {t['name']: target_attained(metric_value(row, t), t) for t in targets}
-    for name, hit in hits.items():
-        _count(state.setdefault('targets', {}), name, int(hit))
-    if hits:
-        _count(state, 'all_targets', int(all(hits.values())))
-    if budget is not None:
-        cost = row['total_cost_usd']
-        within = None if cost is None else cost <= budget
-        _count(state, 'budget_yes', int(within is True))
-        _count(state, 'budget_unknown', int(within is None))
-        for name, hit in hits.items():
-            pair = state.setdefault('joint', {}).setdefault(name, [0, 0])
-            pair[0] += int(hit and within is True)
-            pair[1] += int(hit and within is None)
-        if hits:
-            _count(state, 'joint_all_yes', int(all(hits.values()) and within is True))
-            _count(state, 'joint_all_unknown', int(all(hits.values()) and within is None))
-
-    if effectiveness is not None:
-        benefit = signed_benefit(metric_value(row, effectiveness), effectiveness)
-        cost = row['total_cost_usd']
-        e = state.setdefault('effectiveness', {'positive': 0, 'nonpositive': 0, 'unknown': 0, 'ratios': []})
-        e['positive'] += int(benefit > 0)
-        e['nonpositive'] += int(benefit <= 0)
-        e['unknown'] += int(benefit > 0 and cost is None)
-        if benefit > 0 and cost is not None:
-            _add(e['ratios'], cost/benefit)
-
-
-def _decision_report(state, targets, budget, effectiveness):
-    """Convert accumulated decision counters into empirical fractions.
-
-    Parameters
-    ----------
-    state : dict
-        Mutable accumulated analysis state; callers retain it across
-        successive evaluations.
-    targets : sequence of dict
-        Validated named environmental thresholds with metric, location,
-        quantity and inclusive comparison operator.
-    budget : float or None
-        Whole-inventory affordability threshold in USD; None disables the
-        budget comparison.
-    effectiveness : dict or None
-        Paired-change selector and favorable direction for cost per
-        beneficial unit; None disables this calculation.
-
-    Returns
-    -------
-    dict
-        Empirical attainment fractions and cost-effectiveness statistics
-        from online counters.
-    """
-    n = state['n']
-    def bounds(yes, unknown=0):
-        """Summarize confirmed and unknown attainment using the full denominator.
-
-        Parameters
-        ----------
-        yes : int
-            Number of evaluations with confirmed attainment.
-        unknown : int
-            Number of evaluations whose attainment cannot be decided from
-            recorded information.
-
-        Returns
-        -------
-        dict
-            Counts and empirical fractions for the recorded population.
-        """
-        return {'n': n, 'attained': yes, 'unknown': unknown,
-                'fraction_lower': yes/n, 'fraction_upper': (yes+unknown)/n}
-    result = {'n_evaluations': n, 'targets': {t['name']: bounds(state['targets'][t['name']]) for t in targets}}
-    if targets:
-        result['all_targets'] = bounds(state['all_targets'])
-    if budget is not None:
-        result.update(budget_usd=budget, within_budget=bounds(state['budget_yes'], state['budget_unknown']),
-                      joint_budget_targets={name: bounds(*pair) for name, pair in state.get('joint', {}).items()})
-        if targets:
-            result['joint_budget_all_targets'] = bounds(state['joint_all_yes'], state['joint_all_unknown'])
-    if effectiveness is not None:
-        e = state['effectiveness']
-        result['cost_effectiveness'] = {'definition': effectiveness, 'positive_benefit': e['positive'],
-                                        'nonpositive_benefit': e['nonpositive'], 'unknown_cost_positive_benefit': e['unknown'],
-                                        'cost_per_beneficial_unit': _stats(e['ratios'])}
-    return result
 
 
 def new_state():
@@ -304,8 +195,9 @@ def update(state, inventory, rows, metrics, targets, budget, spatial, practice_c
             _count(state['spatial'], event)
     # Rows are ordered by parameter set then replicate for this inventory.
     for row in rows:
-        _decision(state['decisions'], row, targets, budget, effectiveness)
-        _decision(state['conditional'].setdefault(str(row.get('parameter_set_id', 1)), {}), row, targets, budget, effectiveness)
+        update_decisions(state['decisions'], row, targets, budget, effectiveness, _add)
+        update_decisions(state['conditional'].setdefault(str(row.get('parameter_set_id', 1)), {}),
+                         row, targets, budget, effectiveness, _add)
     for m in metrics:
         for loc in m.location_ids:
             for quantity in ('scenario', 'baseline', 'change') if m.paired_baseline else ('scenario',):
@@ -370,7 +262,9 @@ def report(state, resolved, metrics, targets, budget, spatial, experiment, effec
                                  'unknown': n-(state['cost'][0] if state['cost'] else 0),
                                  'known_cost_statistics': _stats(state['cost'])},
               'stop_reasons': state['stops'], 'metrics': {},
-              'decisions': _decision_report(state['decisions'], targets, budget, effectiveness),
+              'decisions': decision_report(
+                  state['decisions'], targets, budget, effectiveness,
+                  _stats(state['decisions']['effectiveness']['ratios']) if effectiveness is not None else None),
               'practices': [{'cps': int(cps), 'placement_count': _stats(e['count']),
                              'inventory_fraction': e['occurrences']/n} for cps, e in state['practices'].items()]}
     for key, e in state['metrics'].items():
@@ -400,7 +294,10 @@ def report(state, resolved, metrics, targets, budget, spatial, experiment, effec
                                     'fractions': {k: v/total if total > 0 else None for k,v in components.items()}}}
         result['metrics'].setdefault(name, {}).setdefault(loc, {})[quantity] = summary
     if experiment:
-        result['decisions_by_parameter_set'] = {o: _decision_report(s, targets, budget, effectiveness) for o,s in state['conditional'].items()}
+        result['decisions_by_parameter_set'] = {
+            o: decision_report(s, targets, budget, effectiveness,
+                               _stats(s['effectiveness']['ratios']) if effectiveness is not None else None)
+            for o, s in state['conditional'].items()}
     if spatial:
         counts = state['spatial']
         def occurrence(*key):

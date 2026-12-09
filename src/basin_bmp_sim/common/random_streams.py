@@ -108,7 +108,7 @@ def evaluation_seed(base_seed: int, realization_id: int) -> int:
         Unsigned 64-bit base seed used to derive reproducible scientific
         streams.
     realization_id : int
-        Positive one-based physical inventory or native realization identifier.
+        Positive one-based physical inventory identifier.
 
     Returns
     -------

@@ -9,7 +9,7 @@ from basin_bmp_sim.science.annual.context import AnnualScientificContext
 from basin_bmp_sim.science.formulations.builder import build_method_plan
 from basin_bmp_sim.science.bmp_response.registry import RESPONSE_IMPLEMENTATIONS
 from annual_input_fixtures import science_inputs
-from test_phase2_scenario_generation import _case
+from annual_case_fixtures import _case
 
 
 def test_resolved_bmp_methods_stable_for_realization(monkeypatch):
@@ -36,7 +36,7 @@ def test_plet_state_has_single_pathway_array_and_no_legacy_groundwater(tmp_path)
     tmp_path : pathlib.Path
         Isolated temporary directory provided by pytest.
     """
-    shared, cfg, seed = _case('mixed_budget', tmp_path)
+    shared, cfg, seed = _case('mixed_plet')
     ctx = AnnualScientificContext(cfg, science_inputs(shared), logging.getLogger('phase35.state'), seed)
     realization = AnnualModelRealization.initialize(ctx, ctx.logger)
     state = realization.load_state

@@ -1,9 +1,4 @@
-"""Field names used by native annual BMP and scenario summary records."""
-
-DIR_SCENARIO_METRICS = "scenario_metrics"
-
-OUTPUT_BASELINE_PREFIX = "baseline_"
-OUTPUT_FINAL_PREFIX = "final_"
+"""Field names shared by annual scientific BMP accounting and diagnostic tables."""
 
 # Mass-based summary column naming
 BASELINE_MASS_PREFIX = "baseline_mass_"

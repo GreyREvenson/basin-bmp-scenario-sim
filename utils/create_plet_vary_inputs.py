@@ -259,7 +259,7 @@ def _populate(connection: sqlite3.Connection, location: str) -> Counter[str]:
             if location == "huc12" and table == "input_rusle_r" and "sample_group" in cols:
                 connection.execute(
                     f'UPDATE "{table}" SET sample_group=? WHERE id=?',
-                    (f"plet:huc12:{row['huc12']}:rusle_r", row["id"]),
+                    (f"plet:huc12:{row['huc_id']}:rusle_r", row["id"]),
                 )
             counts[table] += 1
     return counts

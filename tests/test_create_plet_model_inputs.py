@@ -121,7 +121,7 @@ def synthetic_inputs(tmp_path: Path) -> tuple[Path, Path]:
     workbook = tmp_path / "synthetic_plet.xlsx"
     geometry = tmp_path / "synthetic_huc12.gpkg"
     _write_synthetic_workbook(workbook)
-    _hucs().to_file(geometry, layer="huc12", driver="GPKG")
+    _hucs().to_file(geometry, layer="hucs", driver="GPKG")
     return workbook, geometry
 
 
@@ -143,7 +143,7 @@ def test_workbook_reads_after_geospatial_io_exit_cleanly(
     workbook = tmp_path / "synthetic_plet.xlsx"
     geometry = tmp_path / "synthetic_huc12.gpkg"
     _write_synthetic_workbook(workbook)
-    _hucs().to_file(geometry, layer="huc12", driver="GPKG")
+    _hucs().to_file(geometry, layer="hucs", driver="GPKG")
     script = textwrap.dedent("""
         import importlib
         import sys
@@ -159,7 +159,7 @@ def test_workbook_reads_after_geospatial_io_exit_cleanly(
         geometry = Path(sys.argv[3])
         pd.options.io.excel.xlsx.reader = "openpyxl"
         for _ in range(3):
-            hucs = gpd.read_file(geometry, layer="huc12")
+            hucs = gpd.read_file(geometry, layer="hucs")
             export = utility.read_initial_plet_export(workbook)
             tables, hydrology = utility.workbook_tables(
                 workbook, {"123456789001", "123456789002"}, export=export)
@@ -242,7 +242,7 @@ def _hucs():
         Response supplied by the fixture for this regression.
     """
     return gpd.GeoDataFrame(
-        {"huc12": [HUC_A, HUC_B],
+        {"huc_id": [HUC_A, HUC_B],
          "geometry": [box(-300, -50, 0, 350), box(0, -50, 300, 350)]},
         crs="EPSG:5070",
     ).to_crs("EPSG:4326")
@@ -261,19 +261,19 @@ def test_workbook_numeric_tables_and_reconstruction(caplog, synthetic_inputs):
     workbook, _ = synthetic_inputs
     with caplog.at_level(logging.WARNING, logger=utility.LOGGER.name):
         tables, hydrology = utility.workbook_tables(workbook, {HUC_A, HUC_B})
-    assert tables["hsg"].set_index("huc12").loc[HUC_A, "value"] == "C"
+    assert tables["hsg"].set_index("huc_id").loc[HUC_A, "value"] == "C"
     for parameter in ("avg_rain_in", "annual_precip_in", "rain_days"):
-        assert set(tables[parameter]["huc12"]) == {HUC_A, HUC_B}
+        assert set(tables[parameter]["huc_id"]) == {HUC_A, HUC_B}
     for parameter, expected, field in (
         ("sediment_n_pct", .08, "SOIL_N_CONC"),
         ("sediment_p_pct", .0308, "SOIL_P_CONC"),
     ):
-        rows = tables[parameter].set_index("huc12")
+        rows = tables[parameter].set_index("huc_id")
         assert set(rows.index) == {HUC_A, HUC_B}
         assert rows.loc[HUC_A, "value"] == pytest.approx(expected)
         assert rows.loc[HUC_A, "units"] == "%"
         assert f"PLET sheet 4, {field}" in rows.loc[HUC_A, "notes"]
-    crop = tables["r"].query("huc12 == @HUC_A and land_cover == 'cropland'")
+    crop = tables["r"].query("huc_id == @HUC_A and land_cover == 'cropland'")
     assert crop.iloc[0]["value"] == 150
     assert "urban" not in set(tables["r"]["land_cover"])
     assert len(tables["surface_concentration"]) == 30
@@ -281,7 +281,7 @@ def test_workbook_numeric_tables_and_reconstruction(caplog, synthetic_inputs):
     assert set(tables["subsurface_concentration"]["value"]) == {0}
     tss = tables["surface_concentration"].query("pollutant == 'TSS'")
     assert len(tss) == 2 * len(utility.LAND_COVERS)
-    assert set(zip(tss["huc12"], tss["land_cover"])) == {
+    assert set(zip(tss["huc_id"], tss["land_cover"])) == {
         (huc, cover) for huc in (HUC_A, HUC_B) for cover in utility.LAND_COVERS
     }
     assert set(tss["value"]) == {0.0}
@@ -296,14 +296,14 @@ def test_workbook_numeric_tables_and_reconstruction(caplog, synthetic_inputs):
 
     export = utility.read_initial_plet_export(workbook)
     rcor, rdcor, audit = utility.reconstruct_rain_factors(
-        export[export["huc12"].isin((HUC_A, HUC_B))], _hucs())
+        export[export["huc_id"].isin((HUC_A, HUC_B))], _hucs())
     assert audit["relative_error"].max() < 1e-7
     assert {"annual_rainfall", "rain_days", "absolute_error"} <= set(audit.columns)
-    assert set(audit["huc12"]) == {HUC_A, HUC_B}
+    assert set(audit["huc_id"]) == {HUC_A, HUC_B}
     assert all(.840 <= value <= .900 for value in rcor["value"])
     assert all(.350 <= value <= .500 for value in rdcor["value"])
-    assert "ambiguous" in audit.set_index("huc12").loc[HUC_B, "status"]
-    assert "not independently verified" in rcor.set_index("huc12").loc[HUC_A, "notes"]
+    assert "ambiguous" in audit.set_index("huc_id").loc[HUC_B, "status"]
+    assert "not independently verified" in rcor.set_index("huc_id").loc[HUC_A, "notes"]
 
 
 def test_synthetic_existing_inputs_cover_missing_workbook_fields(tmp_path: Path):
@@ -438,12 +438,12 @@ def test_ambiguous_pairs_use_neighboring_unique_huc_geometry(caplog, synthetic_i
     """
     workbook, geometry = synthetic_inputs
     export = utility.read_initial_plet_export(workbook)
-    hucs = gpd.read_file(geometry, layer="huc12")[["huc12", "geometry"]]
+    hucs = gpd.read_file(geometry, layer="hucs")[["huc_id", "geometry"]]
     with caplog.at_level(logging.INFO, logger=utility.LOGGER.name):
         rcor, rdcor, audit = utility.reconstruct_rain_factors(export, hucs)
-    rcor = rcor.set_index("huc12")
-    rdcor = rdcor.set_index("huc12")
-    audit = audit.set_index("huc12")
+    rcor = rcor.set_index("huc_id")
+    rdcor = rdcor.set_index("huc_id")
+    audit = audit.set_index("huc_id")
     assert (rcor.loc[HUC_A, "value"], rdcor.loc[HUC_A, "value"]) == (.840, .351)
     assert (rcor.loc[HUC_B, "value"], rdcor.loc[HUC_B, "value"]) == (.840, .420)
     assert len(audit) == len(export) == 2
@@ -451,7 +451,7 @@ def test_ambiguous_pairs_use_neighboring_unique_huc_geometry(caplog, synthetic_i
     for huc in (HUC_B,):
         assert "nearest unique HUC12s" in rcor.loc[huc, "notes"]
         assert "not independently verified" in rdcor.loc[huc, "notes"]
-        row = export.set_index("huc12").loc[huc]
+        row = export.set_index("huc_id").loc[huc]
         assert rdcor.loc[huc, "value"] / rcor.loc[huc, "value"] == pytest.approx(
             row["annual_precip_in"] / (row["avg_rain_in"] * row["rain_days"]),
             rel=1e-7,
@@ -466,7 +466,7 @@ def test_ambiguous_pairs_use_neighboring_unique_huc_geometry(caplog, synthetic_i
 
 def test_reconstruction_rejects_no_solution_and_unanchored_ambiguity():
     """Verify reconstruction rejects no solution and unanchored ambiguity."""
-    sample = pd.DataFrame([{"huc12": HUC_A, "avg_rain_in": 999,
+    sample = pd.DataFrame([{"huc_id": HUC_A, "avg_rain_in": 999,
                             "rain_days": 100, "annual_precip_in": 40}])
     with pytest.raises(ValueError, match="no Rcor/RDcor grid solution"):
         utility.reconstruct_rain_factors(sample, _hucs())
@@ -941,7 +941,7 @@ def test_offline_end_to_end_preserves_existing_overrides(
             "SELECT value,mean,sd,notes FROM input_infiltration_fraction "
             "WHERE land_cover='forest' AND hsg='B'"
         ).fetchone() == (None, .82, .03, "existing user override")
-        assert con.execute("SELECT count(*) FROM parcel_huc12").fetchone() == (2,)
+        assert con.execute("SELECT count(*) FROM parcel_huc").fetchone() == (2,)
     with sqlite3.connect(forcing) as con:
         assert con.execute("SELECT count(*) FROM input_surface_concentration").fetchone() == (30,)
         assert con.execute("SELECT COUNT(*) FROM input_hsg").fetchone() == (2,)
@@ -950,7 +950,7 @@ def test_offline_end_to_end_preserves_existing_overrides(
             ("input_sediment_p_pct", "SOIL_P_CONC", (0.0308, 0.04)),
         ):
             assert con.execute(
-                f"SELECT huc12,value,units,notes FROM {table_name} ORDER BY huc12"
+                f"SELECT huc_id,value,units,notes FROM {table_name} ORDER BY huc_id"
             ).fetchall() == [
                 (huc, value, "%", f"PLET sheet 4, {field}; "
                  "soil nutrient concentration in percent")
@@ -999,13 +999,12 @@ def test_offline_end_to_end_preserves_existing_overrides(
 
     logger = Logger()
     config = {"parcels": str(parcel_out), "huc_parameters": str(forcing)}
-    layer = plet_rusle._load_plet_huc12_layer(config, logger)
-    huc_parameters = plet_rusle._assemble_huc12_plet_parameter_source(config, layer, logger)
-    parcel_parameters = plet_rusle._assemble_parcel_parameter_source(config, logger)
-    assignments = plet_rusle._load_parcel_huc12(config, [1, 2], [1, 2], logger)
-    merged = plet_rusle._merge_huc12_plet_parameters(
-        parcel_parameters, assignments, huc_parameters, [1, 2]
+    from basin_bmp_sim.config.annual.scopes import load_scoped_input_tables
+    from basin_bmp_sim.config.annual.tables import _read_gpkg_input_table
+    scoped = load_scoped_input_tables(
+        config, utility._read_parcels(parcel_out, "parcels"), logger, _read_gpkg_input_table,
     )
+    merged = plet_rusle._assemble_parcel_parameter_source(config, logger, input_tables=scoped)
     resolved = plet_rusle._load_plet_parameter_table(
         merged.loc[~merged.parameter.isin(("r", "k", "ls", "c", "p",
                                            "sediment_n_pct", "sediment_p_pct"))],
@@ -1013,9 +1012,8 @@ def test_offline_end_to_end_preserves_existing_overrides(
     )
     assert set(resolved.loc[resolved.parameter == "hsg", "value"]) == {"B", "C"}
     assert len(merged.loc[merged.parameter == "sediment_n_pct"]) == 2
-    concentration_source = plet_rusle._merge_huc12_plet_concentrations(
-        config, plet_rusle._assemble_plet_concentration_source(config, logger),
-        assignments, resolved, [1, 2], logger,
+    concentration_source = plet_rusle._assemble_plet_concentration_source(
+        config, logger, input_tables=scoped,
     )
     assert concentration_source.loc[
         (concentration_source.pid == 1) & (concentration_source.pollutant == "TSS"),
@@ -1117,7 +1115,7 @@ def test_custom_parcel_layer_becomes_canonical_with_ids_and_metadata(
         assert con.execute("SELECT sql FROM sqlite_master WHERE name='custom_relation' "
                            "AND type='table'").fetchone()[0].find("REFERENCES \"parcels\"") >= 0
         assert con.execute("PRAGMA foreign_key_check").fetchall() == []
-        assert con.execute('SELECT pid FROM parcel_huc12 ORDER BY pid').fetchall() == [(1,), (2,)]
+        assert con.execute('SELECT pid FROM parcel_huc ORDER BY pid').fetchall() == [(1,), (2,)]
     with sqlite3.connect(package) as con:
         assert con.execute("SELECT table_name FROM gpkg_contents "
                            "WHERE data_type='features'").fetchone() == ("alternate",)

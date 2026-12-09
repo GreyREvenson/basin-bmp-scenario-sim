@@ -31,7 +31,7 @@ from shapely.geometry import box
 from shapely.prepared import prep
 
 try:
-    from utils.create_parcel_huc12 import assign_parcels_to_huc12, write_parcel_huc12, _read_parcels
+    from utils.create_parcel_huc import assign_parcels_to_hucs, write_parcel_huc, _read_parcels
     from utils.download_wbd_huc12 import (
         download_wbd_huc12,
         parameter_tables_from_initial_export,
@@ -48,7 +48,7 @@ try:
         normalize_wfs_axis_order,
     )
 except ModuleNotFoundError:  # pragma: no cover - direct script execution
-    from create_parcel_huc12 import assign_parcels_to_huc12, write_parcel_huc12, _read_parcels
+    from create_parcel_huc import assign_parcels_to_hucs, write_parcel_huc, _read_parcels
     from download_wbd_huc12 import (
         download_wbd_huc12,
         parameter_tables_from_initial_export,
@@ -188,8 +188,8 @@ def _huc_sheet(workbook: pd.ExcelFile, name: str, fields: set[str]) -> pd.DataFr
     )
     if hucs.isna().any() or hucs.duplicated().any():
         raise ValueError(f"{name} has missing/invalid or duplicate WATERSHED HUC12 values")
-    table["huc12"] = hucs
-    return table.set_index("huc12")
+    table["huc_id"] = hucs
+    return table.set_index("huc_id")
 
 
 def _rows(records: list[dict], label: str) -> pd.DataFrame:
@@ -237,10 +237,10 @@ def workbook_tables(
     """
     if export is None:
         export = read_initial_plet_export(path)
-    missing = hucs - set(export["huc12"])
+    missing = hucs - set(export["huc_id"])
     if missing:
         raise ValueError(f"PLET workbook has no climate values for HUC12s: {sorted(missing)}")
-    export = export.loc[export["huc12"].isin(hucs)].copy()
+    export = export.loc[export["huc_id"].isin(hucs)].copy()
     tables = parameter_tables_from_initial_export(export, source_label=path.name)
     with pd.ExcelFile(path, engine="calamine") as workbook:
         watershed = _huc_sheet(workbook, "1. Watershed Land Use", {"SHG"})
@@ -273,7 +273,7 @@ def workbook_tables(
             if not 0 <= value <= 100:
                 raise ValueError(f"{huc} {field} must be a percent between 0 and 100")
             records.append({
-                "huc12": huc, "value": value, "units": "%",
+                "huc_id": huc, "value": value, "units": "%",
                 "notes": f"PLET sheet 4, {field}; soil nutrient concentration in percent",
             })
         tables[parameter] = _rows(records, parameter)
@@ -284,7 +284,7 @@ def workbook_tables(
             for cover, prefix in RUSLE_COLUMNS.items():
                 value = _numeric(soil.loc[huc, f"{prefix}_{parameter.upper()}"],
                                  f"{huc} {prefix}_{parameter.upper()}")
-                records.append({"huc12": huc, "land_cover": cover, "value": value,
+                records.append({"huc_id": huc, "land_cover": cover, "value": value,
                                 "notes": f"PLET sheet 5, {prefix}_{parameter.upper()}"})
         tables[parameter] = _rows(records, parameter)
 
@@ -293,7 +293,7 @@ def workbook_tables(
         hsg = str(watershed.loc[huc, "SHG"]).strip().upper()
         if hsg not in HSG_VALUES:
             raise ValueError(f"Unsupported PLET SHG {hsg!r} in HUC12 {huc}")
-        hsg_rows.append({"huc12": huc, "value": hsg, "notes": "PLET sheet 1, SHG"})
+        hsg_rows.append({"huc_id": huc, "value": hsg, "notes": "PLET sheet 1, SHG"})
     tables["hsg"] = _rows(hsg_rows, "hsg")
 
     nutrients["land_cover"] = nutrients["LANDUSE"].map(
@@ -309,7 +309,7 @@ def workbook_tables(
                 for source, pollutant in (("N", "TN"), ("P", "TP")):
                     value = _numeric(getattr(row, source), f"{row.land_cover} {source}")
                     records.append({
-                        "huc12": huc, "land_cover": row.land_cover, "pollutant": pollutant,
+                        "huc_id": huc, "land_cover": row.land_cover, "pollutant": pollutant,
                         "value": value if kind == "surface" else 0.0,
                         "units": "mg/L",
                         "notes": "PLET sheet 7a" if kind == "surface" else
@@ -318,7 +318,7 @@ def workbook_tables(
             if kind == "surface":
                 for cover in LAND_COVERS:
                     records.append({
-                        "huc12": huc, "land_cover": cover, "pollutant": "TSS",
+                        "huc_id": huc, "land_cover": cover, "pollutant": "TSS",
                         "value": 0.0, "units": "mg/L",
                         "notes": "PLACEHOLDER: PLET workbook has no TSS concentration; "
                                  "review and replace or override at parcel scale",
@@ -381,13 +381,13 @@ def reconstruct_rain_factors(
         Rainfall-correction rows, runoff-day-fraction rows and
         reconstruction audit rows.
     """
-    required = {"huc12", "avg_rain_in", "rain_days", "annual_precip_in"}
+    required = {"huc_id", "avg_rain_in", "rain_days", "annual_precip_in"}
     if not required <= set(export):
         raise ValueError(f"Climate export missing {sorted(required - set(export))}")
     candidates: dict[str, list[tuple[float, float, float]]] = {}
     observations = {}
     for row in export.itertuples(index=False):
-        huc = str(row.huc12)
+        huc = str(row.huc_id)
         avg = _numeric(row.avg_rain_in, f"{huc} AVG_RAIN")
         rain_days = _numeric(row.rain_days, f"{huc} RAIN_DAYS")
         annual = _numeric(row.annual_precip_in, f"{huc} ANNUAL_RAINFALL")
@@ -406,7 +406,7 @@ def reconstruct_rain_factors(
         candidates[huc] = matches
         observations[huc] = (avg, rain_days, annual)
 
-    geometry = hucs.set_index("huc12")
+    geometry = hucs.set_index("huc_id")
     if not set(candidates) <= set(geometry.index):
         raise ValueError(f"Missing WBD geometry for HUC12s: {sorted(set(candidates) - set(geometry.index))}")
     projected = geometry.to_crs(geometry.estimate_utm_crs())
@@ -447,13 +447,13 @@ def reconstruct_rain_factors(
         avg, days, annual = observations[huc]
         predicted = annual * choice[0] / (days * choice[1])
         absolute_error = abs(predicted - avg)
-        audit.append({"huc12": huc, "annual_rainfall": annual, "rain_days": days,
+        audit.append({"huc_id": huc, "annual_rainfall": annual, "rain_days": days,
                       "exported_avg_rain": avg, "predicted_avg_rain": predicted,
                       "absolute_error": absolute_error, "relative_error": absolute_error / avg, "rcor": choice[0],
                       "rdcor": choice[1], "status": status})
         for parameter, value in (("rain_correction_fraction", choice[0]),
                                  ("runoff_day_fraction", choice[1])):
-            result[parameter].append({"huc12": huc, "value": value,
+            result[parameter].append({"huc_id": huc, "value": value,
                                       "units": "fraction", "notes": status})
         LOGGER.info("Rain audit HUC12 %s annual_rainfall=%.15g rain_days=%.15g "
                     "exported_avg_rain=%.15g reconstructed_avg_rain=%.15g "
@@ -909,12 +909,12 @@ def prepare_plet_inputs(
     parcels_wgs84, bounds = parcel_footprint_wgs84(parcel_path, parcel_layer=parcel_layer)
     hucs = retain_hucs_by_parcel_overlap_threshold(
         download_wbd_huc12(bounds), parcels_wgs84, threshold=0.75)
-    retained = set(hucs["huc12"].astype(str))
+    retained = set(hucs["huc_id"].astype(str))
     export = read_initial_plet_export(workbook)
     tables, hydrology = workbook_tables(workbook, retained, export=export)
     if sssurgo_hsg_true:
         tables["hsg"] = pd.DataFrame()
-    export = export.loc[export["huc12"].isin(retained)]
+    export = export.loc[export["huc_id"].isin(retained)]
     tables["rain_correction_fraction"], tables["runoff_day_fraction"], _ = (
         reconstruct_rain_factors(export, hucs))
     parcels = _read_parcels(parcel_path, parcel_layer)
@@ -946,9 +946,8 @@ def prepare_plet_inputs(
         _copy_sqlite_database(parcel_path, output)
         _rename_parcel_layer(output, parcel_layer)
         write_huc12_package(forcing, hucs, tables)
-        assignments = assign_parcels_to_huc12(
-            output, forcing, parcel_layer="parcels", huc_layer="huc12")
-        write_parcel_huc12(output, assignments)
+        assignments = assign_parcels_to_hucs(_read_parcels(output, "parcels"), hucs)
+        write_parcel_huc(output, assignments)
         with sqlite3.connect(output) as con:
             _replace_input_table(con, "input_land_cover", ("pid",), land_cover)
             if hsg_rows is None:

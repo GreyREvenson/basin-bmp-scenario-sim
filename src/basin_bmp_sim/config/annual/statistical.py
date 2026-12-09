@@ -142,7 +142,7 @@ def _load_pollutant_load_rate(
     Parameters
     ----------
     cfg : mapping
-        Native annual model configuration with resolved input paths and the
+        Annual scientific configuration with resolved input paths and the
         scientific settings required by this loader or evaluator.
     parcels : pd.DataFrame
         Parcel rows with identifiers and physical dimensions; spatial

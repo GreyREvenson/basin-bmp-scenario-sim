@@ -1,13 +1,11 @@
 """Regression tests for validation."""
 
 from __future__ import annotations
-from basin_bmp_sim.config.annual import strategy, tables
 
 
 import pandas as pd
 import pytest
 
-from basin_bmp_sim.config.annual.strategy import load_bmp_selection_probabilities
 from basin_bmp_sim.domain.annual_input_keys import DATA_PARCELS
 from basin_bmp_sim.config.annual.spatial import _build_parcel_down_map
 from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
@@ -63,41 +61,10 @@ class DummyLogger:
         return None
 
 
-def test_load_parcel_selection_rejects_empty_parcels() -> None:
-    """Verify load parcel selection rejects empty parcels."""
-    with pytest.raises(ValueError, match="No parcels available"):
-        strategy._load_parcel_selection({}, pd.DataFrame(columns=["pid"]), DummyLogger())
 
 
-def test_load_parcel_selection_normalizes_selection_weights(monkeypatch) -> None:
-    """Verify load parcel selection normalizes selection weights.
-
-    Parameters
-    ----------
-    monkeypatch : pytest.MonkeyPatch
-        Fixture for temporarily replacing attributes, paths or environment values.
-    """
-    parcels = pd.DataFrame({"pid": [1, 2, 3]})
-    weights = pd.DataFrame({"pid": [1, 2, 3], "value": [1.0, 3.0, 1.0]})
-    monkeypatch.setattr(tables, "_load_fixed_numeric_variable_table", lambda *args, **kwargs: weights)
-    loaded = strategy._load_parcel_selection({}, parcels, DummyLogger())
-    probs = dict(zip(loaded["pid"].astype(str), loaded["probability"]))
-    assert probs == pytest.approx({"1": 0.2, "2": 0.6, "3": 0.2})
 
 
-def test_load_parcel_selection_rejects_negative_weight(monkeypatch) -> None:
-    """Verify load parcel selection rejects negative weight.
-
-    Parameters
-    ----------
-    monkeypatch : pytest.MonkeyPatch
-        Fixture for temporarily replacing attributes, paths or environment values.
-    """
-    parcels = pd.DataFrame({"pid": [1, 2]})
-    weights = pd.DataFrame({"pid": [1, 2], "value": [1.0, -1.0]})
-    monkeypatch.setattr(tables, "_load_fixed_numeric_variable_table", lambda *args, **kwargs: weights)
-    with pytest.raises(ValueError, match="finite and >= 0"):
-        strategy._load_parcel_selection({}, parcels, DummyLogger())
 
 def test_downstream_single_destination_and_reverse_in_memory():
     """Verify downstream single destination and reverse in memory."""
@@ -133,33 +100,7 @@ def test_downstream_integer_ids():
     assert _build_parcel_down_map(rows, ['1','2']) == {'1':'2','2':None}
 
 
-def test_load_bmp_selection_probabilities_rejects_invalid_probabilities(tmp_path) -> None:
-    """Verify load BMP selection probabilities rejects invalid probabilities.
 
-    Parameters
-    ----------
-    tmp_path : pathlib.Path
-        Isolated temporary directory provided by pytest.
-    """
-    bmp_sel = tmp_path / "bmp_sel.csv"
-    pd.DataFrame({"cps": [329, 412], "probability": [0.8, -0.2]}).to_csv(bmp_sel, index=False)
-
-    with pytest.raises(ValueError, match="nonnegative"):
-        load_bmp_selection_probabilities(bmp_sel, [329, 412], DummyLogger())
-
-def test_load_bmp_selection_probabilities_rejects_missing_cps_rows(tmp_path) -> None:
-    """Verify load BMP selection probabilities rejects missing cps rows.
-
-    Parameters
-    ----------
-    tmp_path : pathlib.Path
-        Isolated temporary directory provided by pytest.
-    """
-    bmp_sel = tmp_path / "bmp_sel.csv"
-    pd.DataFrame({"cps": [329], "probability": [1.0]}).to_csv(bmp_sel, index=False)
-
-    with pytest.raises(ValueError, match="missing probability rows"):
-        load_bmp_selection_probabilities(bmp_sel, [329, 412], DummyLogger())
 
 def test_prepare_lookup_tables_rejects_duplicate_parcel_ids() -> None:
     """Verify prepare lookup tables rejects duplicate parcel ids."""
@@ -187,7 +128,7 @@ def test_config_rejects_legacy_per_file_parcel_and_outlet_keys() -> None:
         "bmp_fail_reduction": 0.25,
         "parcel_out": "parcel_out.csv",
     }
-    with pytest.raises(ValueError, match="Legacy per-file parcel/outlet configuration keys"):
+    with pytest.raises(ValueError, match="Unknown configuration"):
         validate_config(cfg)
 
 
@@ -202,5 +143,5 @@ def test_config_rejects_legacy_plet_file_keys() -> None:
         "bmp_fail_reduction": 0.25,
         "load_generation": {"mode": "plet_rusle", "plet_inputs": "plet_inputs.csv"},
     }
-    with pytest.raises(ValueError, match="Legacy load_generation file keys"):
+    with pytest.raises(ValueError, match="Unknown configuration|Unknown load_generation"):
         validate_config(cfg)

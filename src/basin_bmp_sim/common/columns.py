@@ -1,7 +1,6 @@
 """Column names shared by input tables, model calculations and reports."""
 
 COL_PID = "pid"
-COL_HUC12 = "huc12"
 COL_AREA_FRACTION = "area_fraction"
 COL_OID = "oid"
 COL_CPS = "cps"

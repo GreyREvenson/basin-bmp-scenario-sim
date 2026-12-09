@@ -12,7 +12,7 @@ import platform
 
 from basin_bmp_sim.common.random_streams import experiment_evaluation_seed
 from basin_bmp_sim.execution.evaluation import evaluate_inventory, load_evaluator_factory, open_evaluator
-from basin_bmp_sim.execution.experiments import draw_parameter_set
+from basin_bmp_sim.config.experiments import draw_parameter_set
 from basin_bmp_sim.outputs.inventory_sources import SavedInventorySource
 from basin_bmp_sim.verification.evidence_io import write_report
 from basin_bmp_sim.verification.release_evidence import content_digest, runtime_identity, source_identity

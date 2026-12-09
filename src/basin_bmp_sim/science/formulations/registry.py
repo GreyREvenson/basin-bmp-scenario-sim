@@ -41,7 +41,7 @@ def select_formulation(cfg: Mapping[str, Any]) -> Formulation:
     Parameters
     ----------
     cfg : mapping
-        Native scientific configuration with optional formulation identifier
+        Annual scientific configuration with optional formulation identifier
         and a ``load_generation.mode`` declaration.
 
     Returns
@@ -95,7 +95,7 @@ def validate_formulation_selection(cfg: Mapping[str, Any]) -> Formulation:
     Parameters
     ----------
     cfg : mapping
-        Native scientific configuration whose formulation and registered
+        Annual scientific configuration whose formulation and registered
         process/response implementations must agree.
 
     Returns

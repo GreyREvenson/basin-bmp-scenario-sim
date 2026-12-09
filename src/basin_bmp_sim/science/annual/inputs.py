@@ -222,12 +222,12 @@ class PreparedAnnualInputs:
     @classmethod
     def from_loaded(cls, cfg: Mapping[str, Any], data: Mapping[str, Any],
                     logger: logging.Logger) -> PreparedAnnualInputs:
-        """Prepare validated annual data for native runs or fixed-inventory evaluation.
+        """Prepare validated annual data for fixed-inventory evaluation.
 
         Parameters
         ----------
         cfg : mapping
-            Native annual model configuration with resolved input paths and the
+            Annual scientific configuration with resolved input paths and the
             scientific settings required by this loader or evaluator.
         data : Mapping[str, Any]
             Validated annual input bundle returned by the input loader.

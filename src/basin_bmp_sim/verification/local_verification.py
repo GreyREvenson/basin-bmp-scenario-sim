@@ -66,7 +66,7 @@ def run_local_verification(study_path, evidence_dir, *, workers=2):
     system = platform.system()
     if system not in {'Windows', 'Linux'}:
         raise ValueError('Local release verification requires Windows or Linux')
-    prepared = prepare_verification_study(study_path, require_streaming=True)
+    prepared = prepare_verification_study(study_path, require_parallel_batches=True)
     destination = Path(evidence_dir).expanduser().resolve()
     acceptance_path, portability_path = destination / 'acceptance.json', destination / f'{system.lower()}.json'
     validate_output_paths([acceptance_path, portability_path], prepared.protected)

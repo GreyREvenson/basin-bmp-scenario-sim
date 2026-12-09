@@ -1,6 +1,7 @@
-"""PLET/RUSLE hydrology, concentration, and HUC12 input preparation."""
+"""PLET/RUSLE hydrology, concentration, and scoped input preparation."""
 
 from __future__ import annotations
+
 
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Union, Tuple
@@ -21,22 +22,14 @@ from basin_bmp_sim.common.columns import (
     COL_PID,
     COL_POLLUTANT,
     COL_PATHWAY,
-    COL_HUC12,
-    COL_AREA_FRACTION,
 )
 from basin_bmp_sim.config.keys import (
-    ci_get,
-    CFG_PARCELS,
-    CFG_HUC_PARAMETERS,
     LOAD_PLET_INPUTS,
     LOAD_RUSLE_INPUTS,
     LOAD_CONCENTRATIONS,
     PLET_HYDROLOGY_LABEL as _PLET_HYDROLOGY_LABEL,
 )
 from basin_bmp_sim.config.annual.geopackage_schema import (
-    GPKG_PARCEL_HUC12_TABLE,
-    GPKG_PLET_HUC12_LAYER,
-    HUC12_PLET_PARAMETER_INPUT_TABLES,
     PARCEL_PARAMETER_INPUT_TABLES,
     GPKG_INPUT_CURVE_NUMBER,
     GPKG_INPUT_INFILTRATION_FRACTION,
@@ -44,10 +37,7 @@ from basin_bmp_sim.config.annual.geopackage_schema import (
     GPKG_INPUT_SUBSURFACE_CONCENTRATION,
 )
 from basin_bmp_sim.common.io import (
-    MissingInputTableError,
-    list_geopackage_tables,
     read_csv_table,
-    read_geodataframe,
 )
 from basin_bmp_sim.common.table_normalization import (
     concat_input_rows,
@@ -56,10 +46,6 @@ from basin_bmp_sim.common.table_normalization import (
     validate_unique_rows,
 )
 from basin_bmp_sim.common.distributions import statistic_columns, stats_from_row
-from basin_bmp_sim.common.parameter_bounds import (
-    FRACTION_DOMAIN,
-    validate_numeric_columns_in_domain,
-)
 from basin_bmp_sim.common.statistics_validation import validate_distribution_bounds
 from basin_bmp_sim.config.input_distributions import validate_stats_rows
 from basin_bmp_sim.config.annual.plet_rusle_validation import (
@@ -68,11 +54,9 @@ from basin_bmp_sim.config.annual.plet_rusle_validation import (
 )
 from basin_bmp_sim.config.annual.tables import (
     _load_table_source,
-    _normalize_huc12,
     _normalize_identifier_columns,
     _normalize_pathway_column,
     _normalize_pollutant_column,
-    _read_gpkg_input_table,
     _read_model_input_table,
     _validate_explicit_references,
 )
@@ -84,18 +68,16 @@ def load_plet_rusle_tables(
     pollutants: List[str],
     logger: Any,
     *,
-    selection: Optional[pd.DataFrame] = None,
     input_tables: Optional[Mapping[str, pd.DataFrame]] = None,
 ) -> tuple[dict[str, Optional[pd.DataFrame]], pd.DataFrame]:
     """Prepare parcel parameters, concentrations and the hydrology lookup.
 
-    A native placement run supplies its eligible parcels for classification
-    checks. Hydrology and scientific coverage use the full modeled domain.
+    Hydrology and scientific coverage use the complete modeled parcel domain.
 
     Parameters
     ----------
     cfg : mapping
-        Native annual model configuration with resolved input paths and the
+        Annual scientific configuration with resolved input paths and the
         scientific settings required by this loader or evaluator.
     parcel_ids : Sequence[int]
         Parcel identifiers in the order used by the corresponding arrays.
@@ -104,9 +86,6 @@ def load_plet_rusle_tables(
     logger : logging.Logger
         Logger receiving validation, preparation, or realization diagnostics;
         framework loggers also support the verbose level.
-    selection : pandas.DataFrame or None, optional
-        Eligible parcel-selection rows used for placement classification
-        checks; scientific coverage still uses every ``parcel_id``.
     input_tables : Optional[Mapping[str, pd.DataFrame]]
         Already resolved input tables keyed by logical table name; absent
         tables may be read from configured sources.
@@ -131,7 +110,7 @@ def load_plet_rusle_tables(
 
     plet_inputs = _load_plet_parameter_table(
         plet_source,
-        [int(pid) for pid in selection[COL_PID].tolist()] if selection is not None else parcel_ids,
+        parcel_ids,
         logger,
     )
     if plet_inputs is None:
@@ -197,7 +176,7 @@ def _assemble_parcel_parameter_source(
     Parameters
     ----------
     cfg : mapping
-        Native annual model configuration with resolved input paths and the
+        Annual scientific configuration with resolved input paths and the
         scientific settings required by this loader or evaluator.
     logger : logging.Logger
         Logger receiving validation, preparation, or realization diagnostics;
@@ -237,7 +216,7 @@ def _assemble_plet_hydrology_source(
     Parameters
     ----------
     cfg : mapping
-        Native annual model configuration with resolved input paths and the
+        Annual scientific configuration with resolved input paths and the
         scientific settings required by this loader or evaluator.
     logger : logging.Logger
         Logger receiving validation, preparation, or realization diagnostics;
@@ -277,7 +256,7 @@ def _assemble_plet_concentration_source(
     Parameters
     ----------
     cfg : mapping
-        Native annual model configuration with resolved input paths and the
+        Annual scientific configuration with resolved input paths and the
         scientific settings required by this loader or evaluator.
     logger : logging.Logger
         Logger receiving validation, preparation, or realization diagnostics;
@@ -779,418 +758,6 @@ def _split_plet_concentrations(
     surface = table[table[COL_PATHWAY] == "surface"].copy().reset_index(drop=True)
     subsurface = table[table[COL_PATHWAY] == "subsurface"].copy().reset_index(drop=True)
     return surface, subsurface
-
-
-def _load_parcel_huc12(
-    cfg: Dict[str, Any],
-    parcel_ids: Sequence[int],
-    source_parcel_ids: Sequence[int],
-    logger: Any,
-) -> pd.DataFrame:
-    """Load the dominant-HUC12 assignment for each modeled parcel.
-
-    Parameters
-    ----------
-    cfg : mapping
-        Native annual model configuration with resolved input paths and the
-        scientific settings required by this loader or evaluator.
-    parcel_ids : Sequence[int]
-        Parcel identifiers in the order used by the corresponding arrays.
-    source_parcel_ids : Sequence[int]
-        Complete source parcel identifiers before domain clipping.
-    logger : logging.Logger
-        Logger receiving validation, preparation, or realization diagnostics;
-        framework loggers also support the verbose level.
-
-    Returns
-    -------
-    pandas.DataFrame
-        Validated modeled parcel-to-HUC12 assignments, using canonical integer
-        PIDs and 12-character HUC12 codes.
-    """
-    table = _read_gpkg_input_table(
-        ci_get(cfg, CFG_PARCELS),
-        GPKG_PARCEL_HUC12_TABLE,
-        [COL_PID, COL_HUC12],
-        GPKG_PARCEL_HUC12_TABLE,
-        logger,
-    ).copy()
-    table[COL_HUC12] = table[COL_HUC12].map(
-        lambda value: _normalize_huc12(value, label=f"{GPKG_PARCEL_HUC12_TABLE}.{COL_HUC12}")
-    )
-    validate_unique_rows(table, [COL_PID], GPKG_PARCEL_HUC12_TABLE)
-
-    if COL_AREA_FRACTION in table.columns:
-        table[COL_AREA_FRACTION] = pd.to_numeric(table[COL_AREA_FRACTION], errors="raise")
-        validate_numeric_columns_in_domain(
-            table, [COL_AREA_FRACTION], FRACTION_DOMAIN, GPKG_PARCEL_HUC12_TABLE
-        )
-
-    source_ids = {int(pid) for pid in source_parcel_ids}
-    modeled_ids = {int(pid) for pid in parcel_ids}
-    unknown = sorted(set(table[COL_PID].astype(int)) - source_ids)
-    if unknown:
-        raise ValueError(
-            f"{GPKG_PARCEL_HUC12_TABLE} references parcel IDs not found in the source parcels layer: {unknown[:10]}"
-        )
-    table = table.loc[table[COL_PID].astype(int).isin(modeled_ids)].copy()
-    missing = sorted(modeled_ids - set(table[COL_PID].astype(int)))
-    if missing:
-        raise ValueError(
-            f"{GPKG_PARCEL_HUC12_TABLE} must assign every modeled parcel to one HUC12; missing pid values: {missing[:10]}"
-        )
-    if COL_AREA_FRACTION in table.columns:
-        low = table[table[COL_AREA_FRACTION] < 0.75]
-        if not low.empty:
-            preview = low[[COL_PID, COL_HUC12, COL_AREA_FRACTION]].head(10).to_dict(orient="records")
-            logger.warning(
-                "Some parcels have less than 75% of their area in the assigned dominant HUC12; "
-                f"review boundary parcels if needed: {preview}",
-                extra={"file_only": True},
-            )
-    return table.reset_index(drop=True)
-
-
-def _load_plet_huc12_layer(cfg: Dict[str, Any], logger: Any) -> pd.DataFrame:
-    """Validate the spatial HUC12 layer and return its identifiers/metadata.
-
-    HUC12 geometry is structural/provenance information only. PLET model
-    variables are stored in separate ``input_*`` attribute tables in the same
-    GeoPackage so they can use the standard fixed-value/distribution schema.
-
-    Parameters
-    ----------
-    cfg : mapping
-        Native annual model configuration with resolved input paths and the
-        scientific settings required by this loader or evaluator.
-    logger : logging.Logger
-        Logger receiving validation, preparation, or realization diagnostics;
-        framework loggers also support the verbose level.
-
-    Returns
-    -------
-    pandas.DataFrame
-        HUC12 identifiers and nongeometry metadata from the configured spatial
-        HUC12 layer.
-    """
-    package = ci_get(cfg, CFG_HUC_PARAMETERS)
-    if package is None:
-        return pd.DataFrame(columns=[COL_HUC12])
-    package = Path(package)
-    if not package.exists():
-        raise FileNotFoundError(f"PLET forcing GeoPackage not found: {package}")
-
-    tables = set(list_geopackage_tables(package))
-    if GPKG_PLET_HUC12_LAYER not in tables:
-        raise MissingInputTableError(
-            f"PLET forcing GeoPackage {package} must contain spatial layer "
-            f"{GPKG_PLET_HUC12_LAYER!r}"
-        )
-
-    spatial = read_geodataframe(package, layer=GPKG_PLET_HUC12_LAYER)
-    if spatial.empty:
-        raise ValueError(f"{package}:{GPKG_PLET_HUC12_LAYER} must not be empty")
-    if spatial.crs is None:
-        raise ValueError(f"{package}:{GPKG_PLET_HUC12_LAYER} must declare a CRS")
-    if spatial.geometry.isna().any() or spatial.geometry.is_empty.any():
-        raise ValueError(
-            f"{package}:{GPKG_PLET_HUC12_LAYER} contains null or empty geometry"
-        )
-    if (~spatial.geometry.is_valid).any():
-        raise ValueError(f"{package}:{GPKG_PLET_HUC12_LAYER} contains invalid geometry")
-
-    table = pd.DataFrame(spatial.drop(columns=[spatial.geometry.name], errors="ignore"))
-    table = normalize_columns(table)
-    technical_ids = [c for c in ("fid", "id", "row_id") if c in table.columns]
-    if technical_ids:
-        table = table.drop(columns=technical_ids)
-    require_columns(
-        table, [COL_HUC12],
-        f"{GPKG_PLET_HUC12_LAYER} ({package})", logger,
-    )
-    table[COL_HUC12] = table[COL_HUC12].map(
-        lambda value: _normalize_huc12(
-            value, label=f"{GPKG_PLET_HUC12_LAYER}.{COL_HUC12}"
-        )
-    )
-    validate_unique_rows(table, [COL_HUC12], GPKG_PLET_HUC12_LAYER)
-    return table.reset_index(drop=True)
-
-
-def _assemble_huc12_plet_parameter_source(
-    cfg: Dict[str, Any],
-    huc12_layer: pd.DataFrame,
-    logger: Any,
-) -> Optional[pd.DataFrame]:
-    """Assemble HUC12 ``input_*`` tables into the runtime long form.
-
-    Every numeric HUC12-scale PLET variable uses the same distribution schema
-    as parcel inputs. One row describes one HUC12/parameter combination.
-
-    Parameters
-    ----------
-    cfg : mapping
-        Native annual model configuration with resolved input paths and the
-        scientific settings required by this loader or evaluator.
-    huc12_layer : pandas.DataFrame
-        HUC12 identifiers and classification metadata already read from the
-        configured spatial layer.
-    logger : logging.Logger
-        Logger receiving validation, preparation, or realization diagnostics;
-        framework loggers also support the verbose level.
-
-    Returns
-    -------
-    pandas.DataFrame or None
-        Long-form HUC12 parameter rows assembled from dedicated variable tables
-        and classification metadata; ``None`` when no HUC source is configured.
-    """
-    package = ci_get(cfg, CFG_HUC_PARAMETERS)
-    if package is None:
-        return None
-
-    valid_hucs = set(huc12_layer[COL_HUC12].astype(str))
-    frames: List[pd.DataFrame] = []
-    existing_tables = set(list_geopackage_tables(package))
-    for parameter, table_name in HUC12_PLET_PARAMETER_INPUT_TABLES.items():
-        if table_name not in existing_tables:
-            continue
-        table = _read_gpkg_input_table(
-            package, table_name, [COL_HUC12], table_name, logger
-        ).copy()
-        if table.empty:
-            continue
-        table[COL_HUC12] = table[COL_HUC12].map(
-            lambda value: _normalize_huc12(value, label=f"{table_name}.{COL_HUC12}")
-        )
-        if parameter in {"r", "k", "ls", "c", "p"}:
-            require_columns(table, ["land_cover"], table_name, logger)
-            table["land_cover"] = table["land_cover"].map(normalize_plet_land_cover)
-        keys = [COL_HUC12] + (["land_cover"] if parameter in {"r", "k", "ls", "c", "p"} else [])
-        validate_unique_rows(table, keys, table_name)
-        unknown = sorted(set(table[COL_HUC12].astype(str)) - valid_hucs)
-        if unknown:
-            raise ValueError(
-                f"{table_name} references HUC12 value(s) not found in the spatial "
-                f"{GPKG_PLET_HUC12_LAYER} layer: {unknown[:10]}"
-            )
-
-        # Add the known parameter context before validating distribution rows.
-        # Unit labels such as ``fraction`` are intentionally ambiguous without
-        # parameter/table context because they may represent several
-        # dimensionless model quantities.  Parcel long-form inputs already
-        # carry a ``parameter`` column; HUC12 one-variable-per-table inputs must
-        # materialize that context here before unit-aware validation.
-        table.insert(1, "parameter", parameter)
-        if parameter == "hsg":
-            require_columns(table, ["value"], table_name, logger)
-            other_stats = [col for col in statistic_columns(table.columns) if col != "value"]
-            if other_stats and table[other_stats].notna().any(axis=1).any():
-                raise ValueError(f"{table_name} must use fixed HSG values, not distributions")
-            table["value"] = table["value"].map(normalize_plet_hsg)
-        else:
-            validate_stats_rows(table, table_name)
-        frames.append(table)
-
-    if not frames:
-        return None
-    return concat_input_rows(frames)
-
-
-def _merge_huc12_plet_parameters(
-    parcel_source: pd.DataFrame,
-    parcel_huc12: pd.DataFrame,
-    huc_source: Optional[pd.DataFrame],
-    parcel_ids: Sequence[int],
-) -> pd.DataFrame:
-    """Merge HUC12 parameter rows into parcel PLET rows with explicit precedence.
-
-    Precedence is parcel-specific ``input_*`` row > HUC12 ``input_*`` row >
-    NULL-pid parcel default. Distributional HUC12 inputs are materialized for
-    parcels assigned to that HUC12. Unless the user supplies ``sample_group``,
-    an automatic HUC12/parameter sample group is assigned so one value is drawn
-    per HUC12 per scenario and shared by all parcels in that HUC12.
-
-    Parameters
-    ----------
-    parcel_source : pandas.DataFrame or None
-        Parcel-specific and null-PID default long-form PLET parameter rows.
-    parcel_huc12 : pd.DataFrame
-        Parcel-to-HUC12 assignment rows.
-    huc_source : pandas.DataFrame
-        Long-form HUC12 parameter rows to expand to their assigned modeled
-        parcels.
-    parcel_ids : Sequence[int]
-        Parcel identifiers in the order used by the corresponding arrays.
-
-    Returns
-    -------
-    pandas.DataFrame
-        Parcel-level parameter rows after applying explicit parcel rows over
-        HUC12 rows and package-wide defaults.
-    """
-
-    out = parcel_source.copy()
-    if huc_source is None or huc_source.empty:
-        return out
-
-    mapping = parcel_huc12.set_index(COL_PID)
-    huc_rows = huc_source.copy()
-    huc_rows["parameter"] = huc_rows["parameter"].map(canonical_parameter_name)
-    huc_rows["land_cover"] = huc_rows.get("land_cover", pd.Series(index=huc_rows.index, dtype=object))
-    validate_unique_rows(huc_rows, [COL_HUC12, "parameter", "land_cover"], "HUC12 PLET inputs")
-
-    available_hucs = set(huc_rows[COL_HUC12].astype(str))
-    used_hucs = set(mapping[COL_HUC12].astype(str))
-    # A HUC may legitimately omit a particular parameter because parcel-level
-    # defaults can provide it, but every mapped HUC must exist in at least one
-    # HUC input row when a HUC forcing source is configured.
-    missing_hucs = sorted(used_hucs - available_hucs)
-    if missing_hucs:
-        raise ValueError(
-            "HUC12 PLET input tables have no parameter rows for HUC12 value(s): "
-            f"{missing_hucs[:10]}"
-        )
-
-    canonical = out["parameter"].map(canonical_parameter_name)
-    exact_keys = {
-        (int(pid), str(param))
-        for pid, param in zip(out[COL_PID], canonical)
-        if not pd.isna(pid)
-    }
-
-    rows: List[Dict[str, Any]] = []
-    for pid in map(int, parcel_ids):
-        huc12 = str(mapping.at[pid, COL_HUC12])
-        subset = huc_rows[huc_rows[COL_HUC12].astype(str) == huc12]
-        land_rows = [row for row in _rows_for_pid(out, pid) if row["parameter"] == "land_cover"]
-        land_cover = str(land_rows[0]["value"]).strip().lower() if land_rows else None
-        for _, source_row in subset.iterrows():
-            parameter = str(source_row["parameter"])
-            source_land_cover = source_row["land_cover"]
-            if pd.notna(source_land_cover) and source_land_cover != land_cover:
-                continue
-            if (pid, parameter) in exact_keys:
-                continue
-            row = source_row.to_dict()
-            row.pop(COL_HUC12, None)
-            row.pop("land_cover", None)
-            row[COL_PID] = pid
-            raw_group = row.get("sample_group")
-            if raw_group is None or pd.isna(raw_group) or str(raw_group).strip() == "":
-                group_key = f"{huc12}:{parameter}"
-                if pd.notna(source_land_cover):
-                    group_key += f":{source_land_cover}"
-                row["sample_group"] = f"huc12:{group_key}"
-            note = row.get("notes")
-            prefix = f"HUC12 forcing from {huc12}"
-            row["notes"] = prefix if note is None or pd.isna(note) or not str(note).strip() else f"{prefix}; {note}"
-            rows.append(row)
-
-    if rows:
-        out = pd.concat([out, pd.DataFrame(rows)], ignore_index=True, sort=False)
-    return out
-
-
-def _merge_huc12_plet_concentrations(
-    cfg: Dict[str, Any],
-    parcel_source: pd.DataFrame,
-    parcel_huc12: pd.DataFrame,
-    plet_inputs: pd.DataFrame,
-    parcel_ids: Sequence[int],
-    logger: Any,
-) -> pd.DataFrame:
-    """Apply HUC12/land-cover concentrations beneath parcel-specific rows.
-
-    Parameters
-    ----------
-    cfg : mapping
-        Native annual model configuration with resolved input paths and the
-        scientific settings required by this loader or evaluator.
-    parcel_source : pandas.DataFrame or None
-        Explicit parcel concentration rows, in mg/L, which take precedence over
-        HUC12/land-cover defaults.
-    parcel_huc12 : pd.DataFrame
-        Parcel-to-HUC12 assignment rows.
-    plet_inputs : pd.DataFrame
-        Prepared PLET parameter and classification rows keyed by parcel.
-    parcel_ids : Sequence[int]
-        Parcel identifiers in the order used by the corresponding arrays.
-    logger : logging.Logger
-        Logger receiving validation, preparation, or realization diagnostics;
-        framework loggers also support the verbose level.
-
-    Returns
-    -------
-    pandas.DataFrame
-        Parcel/pollutant/pathway concentration rows with explicit parcel values
-        taking precedence over HUC12/land-cover defaults.
-    """
-
-    package = ci_get(cfg, CFG_HUC_PARAMETERS)
-    if package is None:
-        return parcel_source
-    existing = set(list_geopackage_tables(package))
-    frames = []
-    for pathway, table_name in (
-        ("surface", GPKG_INPUT_SURFACE_CONCENTRATION),
-        ("subsurface", GPKG_INPUT_SUBSURFACE_CONCENTRATION),
-    ):
-        if table_name not in existing:
-            continue
-        table = _read_gpkg_input_table(
-            package, table_name, [COL_HUC12, "land_cover", COL_POLLUTANT], table_name, logger
-        ).copy()
-        if table.empty:
-            continue
-        table[COL_HUC12] = table[COL_HUC12].map(
-            lambda value: _normalize_huc12(value, label=f"{table_name}.{COL_HUC12}")
-        )
-        table["land_cover"] = table["land_cover"].map(normalize_plet_land_cover)
-        validate_unique_rows(table, [COL_HUC12, "land_cover", COL_POLLUTANT], table_name)
-        validate_stats_rows(table, table_name)
-        table.insert(3, COL_PATHWAY, pathway)
-        frames.append(table)
-    if not frames:
-        return parcel_source
-
-    huc_rows = concat_input_rows(frames)
-    mapping = parcel_huc12.set_index(COL_PID)[COL_HUC12].astype(str)
-    # The spatial layer is the authority for valid HUC identifiers, including
-    # those not currently assigned to a modeled parcel.
-    layer = _load_plet_huc12_layer(cfg, logger)
-    unknown = sorted(set(huc_rows[COL_HUC12]) - set(layer[COL_HUC12]))
-    if unknown:
-        raise ValueError(f"HUC12 concentration rows reference unknown HUC12s: {unknown[:10]}")
-    exact = {
-        (int(row[COL_PID]), str(row[COL_POLLUTANT]), str(row[COL_PATHWAY]))
-        for _, row in parcel_source[parcel_source[COL_PID].notna()].iterrows()
-    }
-    rows: List[Dict[str, Any]] = []
-    for pid in map(int, parcel_ids):
-        huc12 = mapping.at[pid]
-        land_rows = [row for row in _rows_for_pid(plet_inputs, pid) if row["parameter"] == "land_cover"]
-        if not land_rows:
-            continue
-        land_cover = normalize_plet_land_cover(land_rows[0]["value"])
-        subset = huc_rows[
-            (huc_rows[COL_HUC12] == huc12) & (huc_rows["land_cover"] == land_cover)
-        ]
-        for _, source in subset.iterrows():
-            key = (pid, str(source[COL_POLLUTANT]), str(source[COL_PATHWAY]))
-            if key in exact:
-                continue
-            row = source.to_dict()
-            row.pop(COL_HUC12)
-            row.pop("land_cover")
-            row[COL_PID] = pid
-            group = row.get("sample_group")
-            if group is None or pd.isna(group) or not str(group).strip():
-                row["sample_group"] = f"huc12:{huc12}:{land_cover}:{key[1]}:{key[2]}"
-            rows.append(row)
-    if not rows:
-        return parcel_source
-    return pd.concat([parcel_source, pd.DataFrame(rows)], ignore_index=True, sort=False)
 
 
 def plet_hydrology_from_classifications(

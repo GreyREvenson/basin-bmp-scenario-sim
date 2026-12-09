@@ -37,8 +37,8 @@ def _select_manure_fields(ctx: Any, inputs: Mapping[str, Any], eligible_area: Ma
     fields = inputs["fields"]
     geometry = inputs["geometry"]
     assignments: list[dict[str, Any]] = []
-    # Reuse exactly the same spatial selection for the legacy concentration
-    # mode and the new mass-conserving nutrient-allocation mode.
+    # Both concentration-increment and mass-conserving nutrient allocation
+    # use the same operation-to-receiving-field selection.
     for op in sorted(operations, key=lambda r: str(r["afo_id"])):
         op_id, host = str(op["afo_id"]), str(op["pid"])
         if op["allocation"] == "explicit":

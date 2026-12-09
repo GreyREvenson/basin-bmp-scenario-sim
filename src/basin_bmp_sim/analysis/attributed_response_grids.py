@@ -1,14 +1,15 @@
-"""Bounded attributed-prefix response grids, independent of scientific RNG.
+"""Original-order response grids with explicit normalization and sampling support.
 
 All evaluations contribute to threshold counts. Quantile envelopes use a
-bottom-k hash-priority sample of complete grid vectors, shared across points.
+bottom-k hash-priority sample of complete grid vectors, shared across points,
+or all vectors when full history is explicitly requested.
 """
 from bisect import bisect_right, insort
 from hashlib import sha256
 import numpy as np
 
 from basin_bmp_sim.analysis.objectives import signed_benefit
-from basin_bmp_sim.common.validation import fields, finite, integer, list_value
+from basin_bmp_sim.common.validation import fields, finite, integer, list_value, text
 
 
 def parse_grids(config, metrics, targets, budgets):
@@ -36,7 +37,7 @@ def parse_grids(config, metrics, targets, budgets):
     specs = []
     seen = set()
     for spec in list_value(config.get('response_grids', []), 'response grids'):
-        fields(spec, {'metric', 'location', 'direction'}, {'bmp_counts', 'thresholds_percent', 'target'}, 'response grid')
+        fields(spec, {'metric', 'location', 'direction'}, {'bmp_counts', 'thresholds_percent', 'target', 'reference'}, 'response grid')
         name, loc = spec['metric'], spec['location']
         if not isinstance(name, str) or not isinstance(loc, str) or not any(m.name == name and loc in m.location_ids and m.paired_baseline for m in metrics):
             raise ValueError('Response grid requires a declared paired metric/location')
@@ -49,6 +50,7 @@ def parse_grids(config, metrics, targets, budgets):
             raise ValueError('Response grid counts/thresholds must be strictly increasing; at least one axis required')
         if thresholds and not budgets:
             raise ValueError('Percent thresholds require trajectory budgets')
+        reference = text(spec['reference'], 'response reference') if 'reference' in spec else None
         target = None
         if 'target' in spec:
             operator = '<=' if spec['direction'] == 'decrease' else '>='
@@ -62,7 +64,7 @@ def parse_grids(config, metrics, targets, budgets):
                 raise ValueError('Response grid target must be a nonzero favorable paired change target')
             target = abs(matched[0]['threshold'])
         specs.append(dict(metric=name, location=loc, direction=spec['direction'], bmp_counts=counts,
-                          thresholds_percent=thresholds, target_magnitude=target, target=spec.get('target')))
+                          thresholds_percent=thresholds, target_magnitude=target, target=spec.get('target'), reference=reference))
     return specs
 
 
@@ -82,6 +84,7 @@ def update(state, config, path, row):
     row : dict
         One verified scientific evaluation or strategy-summary record.
     """
+    keep_all = config.get('history', 'sample') == 'all'
     capacity = config.get('envelope_sample_size', 0)
     for i, spec in enumerate(config.get('response_grids', [])):
         name, loc = spec['metric'], spec['location']
@@ -91,8 +94,12 @@ def update(state, config, path, row):
         axes = {'count': spec['bmp_counts'], 'cost': config['budgets_usd']}
         s = state.setdefault(str(i), {'n': 0, 'sample': [], 'valid': {a: [0]*len(x) for a,x in axes.items()},
                                       'percent_valid': {a: [0]*len(x) for a,x in axes.items()},
+                                      'reference_valid': {a: [0]*len(x) for a,x in axes.items()},
                                       'hits': [[0]*len(spec['thresholds_percent']) for _ in axes['cost']]})
         s['n'] += 1
+        reference = row.get('diagnostics', {}).get('reference_values', {}).get(name, {}).get(loc, {}).get(spec.get('reference'))
+        if reference is not None and finite(reference, 'response reference') <= 0:
+            raise ValueError('Response reference must be positive')
         vectors = {}
         for axis, xs in axes.items():
             indices = [min(x,len(curve)-1) for x in xs] if axis == 'count' else [bisect_right(costs,x)-1 if costs[-1] is not None else None for x in xs]
@@ -109,12 +116,20 @@ def update(state, config, path, row):
                     for k,t in enumerate(spec['thresholds_percent']):
                         s['hits'][j][k] += int(p >= t)
             vectors[axis] = {'absolute': absolute, 'percent_baseline': percent}
-        if capacity:
-            # Stable evaluation identity: decoupled and streaming visit the grid in different orders.
+            if spec.get('reference') is not None:
+                normalized = [None if value is None or reference is None else
+                              finite(100 * value / reference, 'percent reference benefit') for value in absolute]
+                vectors[axis]['percent_reference'] = normalized
+                for j, value in enumerate(normalized):
+                    s['reference_valid'][axis][j] += int(value is not None)
+        if capacity or keep_all:
+            # Stable evaluation identity makes sampling independent of worker completion order.
             identity = f"{row['realization_id']}:{row.get('parameter_set_id',1)}:{row.get('replicate_id',1)}"
             priority = sha256(f'response-grid-v1:{identity}'.encode()).hexdigest()
             sample = s['sample']
-            if len(sample) < capacity or priority < sample[-1][0]:
+            if keep_all:
+                sample.append([priority, vectors])
+            elif len(sample) < capacity or priority < sample[-1][0]:
                 insort(sample, [priority, vectors], key=lambda p: p[0])
                 if len(sample) > capacity:
                     sample.pop()
@@ -147,7 +162,10 @@ def report(state, config):
             if not xs:
                 continue
             summaries = {}
-            for quantity, valid_key in [('absolute','valid'), ('percent_baseline','percent_valid')]:
+            quantities = [('absolute', 'valid'), ('percent_baseline', 'percent_valid')]
+            if spec.get('reference') is not None:
+                quantities.append(('percent_reference', 'reference_valid'))
+            for quantity, valid_key in quantities:
                 points = []
                 for j, x in enumerate(xs):
                     values = [v[axis][quantity][j] for _,v in s['sample'] if v[axis][quantity][j] is not None]

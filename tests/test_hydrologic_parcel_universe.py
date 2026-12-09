@@ -15,7 +15,7 @@ import pandas as pd
 import pytest
 
 from basin_bmp_sim.config.keys import CFG_BUFFER_DEPTH_FT, CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS
-from basin_bmp_sim.bmp_generation.annual_inputs import PreparedPlacementInputs
+from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from basin_bmp_sim.domain.placement import (
     OUTPUT_BUFFER_AREA,
     OUTPUT_CATCHMENT_RATIO,
@@ -84,13 +84,21 @@ def test_preparation_separates_hydrologic_and_selection_universes() -> None:
     data = _three_parcel_data()
     logger = logging.getLogger(__name__)
     science = PreparedAnnualInputs.from_loaded({}, data, logger)
-    placement = PreparedPlacementInputs.from_loaded({"bmp_sel_prob_via_costs": False}, data,
-                                                    science.pid_to_index, logger)
+    strategy = BMPStrategy({
+        "schema_version": 1, "base_seed": 7, "n_realizations": 1, "max_placements": 1,
+        "practices": [{"cps": 656, "weight": 1}],
+        "parcels": [{"pid": row.pid, "area_ha": row.area_ha, "perim_m": row.perim_m,
+                     "weight": 1, "eligible_cps": [656] if row.pid == "C" else [],
+                     "downstream_pid": data["parcel_down_map"][row.pid]}
+                    for row in data["parcels"].itertuples()],
+    })
+    inventory = strategy.generate(1, 7)
     assert tuple(science.parcel_ids) == ("A", "B", "C")
     assert science.pid_to_index == {"A": 0, "B": 1, "C": 2}
     assert tuple(science.parcel_up_idxs[2]) == (0, 1)
-    assert tuple(placement.parcel_selection_ids) == ("C",)
-    assert tuple(placement.selection_source_idxs) == (2,)
+    assert inventory["bmp_count"] == 1
+    assert inventory["placements"][0]["pid"] == "C"
+    assert set(strategy._ids) == set(science.parcel_ids)
     assert len(science.pollutant_load_rate_stats) == 3
     assert science.afo_inputs is None
     assert not science.feedlot_bmp_cps

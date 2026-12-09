@@ -314,20 +314,8 @@ def write_gpkg_parcel_down(
             )
         fk_clause = (', FOREIGN KEY(pid) REFERENCES parcels(pid), '
                      'FOREIGN KEY(pid_down) REFERENCES parcels(pid)' if use_fk else '')
-        # An explicit migration: remove obsolete parcel_up only while writing
-        # the new required parcel_down table. The model never reads parcel_up.
-        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='parcel_up'").fetchone():
-            for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table'"):
-                if table == 'parcel_up' or table.startswith('sqlite_'):
-                    continue
-                safe_table = table.replace('"', '""')
-                refs = conn.execute(f'PRAGMA foreign_key_list("{safe_table}")').fetchall()
-                if any(str(fk[2]).lower() == 'parcel_up' for fk in refs):
-                    raise ValueError(f"Cannot remove legacy parcel_up: {table!r} references it")
         conn.execute('BEGIN IMMEDIATE')
         conn.execute('DROP TABLE IF EXISTS "parcel_down"')
-        conn.execute('DROP TABLE IF EXISTS "parcel_up"')
-        conn.execute("DELETE FROM gpkg_contents WHERE table_name='parcel_up'")
         conn.execute('CREATE TABLE "parcel_down" ('
                      'id INTEGER PRIMARY KEY AUTOINCREMENT, '
                      'pid INTEGER NOT NULL UNIQUE, pid_down INTEGER NOT NULL, '

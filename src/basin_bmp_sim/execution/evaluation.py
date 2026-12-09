@@ -18,7 +18,7 @@ import numpy as np
 from basin_bmp_sim.common.validation import integer, text
 from basin_bmp_sim.contracts.evaluation import (
     EVALUATION_SCHEMA_VERSION, MetricSpec, metric_specs, validate_evaluator,
-    validate_impacts, validate_metric_values,
+    validate_diagnostics, validate_impacts, validate_metric_values,
 )
 from basin_bmp_sim.domain.inventory import validate_inventory
 
@@ -58,7 +58,7 @@ def load_evaluator_factory(name: str) -> Callable:
 
 
 @contextmanager
-def open_evaluator(factory, parameters, input_files, metrics, *, attributed_impacts=False):
+def open_evaluator(factory, parameters, input_files, metrics, *, attributed_impacts=False, diagnostics=False):
     """Own one prepared evaluator, including cleanup after validation failure.
 
     Resource-owning evaluators expose close(); plain functions need no artificial
@@ -81,6 +81,8 @@ def open_evaluator(factory, parameters, input_files, metrics, *, attributed_impa
     attributed_impacts : bool, optional
         Whether evaluation must return signed per-placement impacts for every
         paired metric.
+    diagnostics : bool, optional
+        Whether scientific tables or ordered intermediate results are requested.
 
     Yields
     ------
@@ -109,7 +111,7 @@ def open_evaluator(factory, parameters, input_files, metrics, *, attributed_impa
         close = getattr(evaluator, "close", None)
         if close is not None and not callable(close):
             raise ValueError("Evaluator close must be callable when provided")
-        validate_evaluator(evaluator, metrics, attributed_impacts=attributed_impacts)
+        validate_evaluator(evaluator, metrics, attributed_impacts=attributed_impacts, diagnostics=diagnostics)
         yield evaluator
     except BaseException:
         if callable(close):
@@ -127,7 +129,7 @@ def open_evaluator(factory, parameters, input_files, metrics, *, attributed_impa
 
 def evaluate_inventory(inventory: dict, evaluator: Callable, metrics: tuple[MetricSpec, ...],
                        evaluation_base_seed: int, *, seed_override: int | None = None,
-                       attributed_impacts: bool = False) -> dict:
+                       attributed_impacts: bool = False, diagnostics: bool = False) -> dict:
     """Evaluate an isolated inventory copy and validate declared scientific results.
 
     The evaluator owns matched environmental conditions for paired baseline and
@@ -154,6 +156,9 @@ def evaluate_inventory(inventory: dict, evaluator: Callable, metrics: tuple[Metr
     attributed_impacts : bool, optional
         Whether evaluation must return signed per-placement impacts for every
         paired metric.
+    diagnostics : bool, optional
+        Whether to call the detailed scientific capability and retain its
+        validated tables and optional sequence of actual intermediate results.
 
     Returns
     -------
@@ -171,11 +176,16 @@ def evaluate_inventory(inventory: dict, evaluator: Callable, metrics: tuple[Metr
     """
     validate_inventory(inventory)
     metrics = metric_specs(metrics)
-    validate_evaluator(evaluator, metrics, attributed_impacts=attributed_impacts)
+    validate_evaluator(evaluator, metrics, attributed_impacts=attributed_impacts, diagnostics=diagnostics)
     integer(evaluation_base_seed, "evaluation_base_seed", high=2**64-1)
     seed = (evaluation_seed(evaluation_base_seed, inventory["realization_id"])
             if seed_override is None else integer(seed_override, "evaluation seed", high=2**64-1))
-    if attributed_impacts:
+    impacts = None
+    if diagnostics:
+        raw, impacts, details = evaluator.evaluate_with_diagnostics(deepcopy(inventory), np.random.default_rng(seed))
+        if attributed_impacts and impacts is None:
+            raise ValueError('Requested trajectory requires BMP impact attribution')
+    elif attributed_impacts:
         raw, impacts = evaluator.evaluate_with_impacts(deepcopy(inventory), np.random.default_rng(seed))
     else:
         raw = evaluator(deepcopy(inventory), np.random.default_rng(seed))
@@ -184,6 +194,8 @@ def evaluate_inventory(inventory: dict, evaluator: Callable, metrics: tuple[Metr
             "realization_id": inventory["realization_id"], "inventory_seed": inventory["seed"],
             "evaluation_seed": seed, "bmp_count": inventory["bmp_count"],
             "total_cost_usd": inventory["total_cost_usd"], "values": values}
-    if attributed_impacts:
+    if impacts is not None:
         result['bmp_impacts'] = validate_impacts(impacts, inventory, metrics, values)
+    if diagnostics:
+        result['diagnostics'] = validate_diagnostics(details, inventory, metrics, values, result.get('bmp_impacts'))
     return result

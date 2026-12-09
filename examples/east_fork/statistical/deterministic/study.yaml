@@ -1,13 +1,12 @@
 # Master study: execution, implementation alternatives and decision analysis.
 schema_version: 1
-workflow: streaming
 evaluation: evaluation.yaml
 strategies:
 - name: up_to_20_placements
   strategy: strategies/cover_20.yaml
 - name: up_to_10_placements
   strategy: strategies/cover_10.yaml
-streaming:
+execution:
   retention: summary
   workers: 1
   batch_size: 2

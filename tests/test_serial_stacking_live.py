@@ -11,14 +11,12 @@ import pandas as pd
 from basin_bmp_sim.science.annual.context import AnnualScientificContext
 from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
 from basin_bmp_sim.domain.annual_input_keys import (
-    DATA_RANDOM_SEED,
     DATA_PARCELS,
     DATA_POLLUTANTS,
     DATA_CPS,
     DATA_PARCEL_OUT_MAP,
     DATA_PARCEL_DOWN_MAP,
     DATA_OUTLET_LOC,
-    DATA_PARCEL_P,
     DATA_POLLUTANT_LOAD_RATE,
     DATA_POLLUTANT_LOAD_RATE_IS_AGGREGATE,
     DATA_POLLUTANT_LOAD_RATE_PATHWAY_FRACTIONS,
@@ -28,19 +26,14 @@ from basin_bmp_sim.domain.annual_input_keys import (
 
 
 def _minimal_cfg():
-    """Construct the minimal native configuration for serial BMP tests.
+    """Construct scientific settings for serial BMP response tests.
 
     Returns
     -------
     dict
-        Fixture mapping containing ``outputs``, ``verbose``,
-        ``bmp_sel_prob_via_costs``.
+        Empty settings selecting default scientific process assumptions.
     """
-    return {
-        "outputs": "./outputs",
-        "verbose": False,
-        "bmp_sel_prob_via_costs": False,
-    }
+    return {}
 
 
 def _minimal_data():
@@ -65,13 +58,6 @@ def _minimal_data():
         }
     )
 
-    parcel_p = pd.DataFrame(
-        {
-            "pid": ["P1"],
-            "probability": [1.0],
-        }
-    )
-
     pollutant_load_rate = pd.DataFrame(
         {
             "pid": ["P1"],
@@ -90,14 +76,12 @@ def _minimal_data():
     )
 
     return {
-        DATA_RANDOM_SEED: 123,
         DATA_PARCELS: parcels,
         DATA_POLLUTANTS: ["TN"],
         DATA_CPS: [340],
         DATA_PARCEL_OUT_MAP: {"P1": ["O1"]},
         DATA_PARCEL_DOWN_MAP: {"P1": None},
         DATA_OUTLET_LOC: outlet_loc,
-        DATA_PARCEL_P: parcel_p,
         DATA_POLLUTANT_LOAD_RATE: pollutant_load_rate,
         DATA_POLLUTANT_LOAD_RATE_IS_AGGREGATE: True,
         DATA_POLLUTANT_LOAD_RATE_PATHWAY_FRACTIONS: {

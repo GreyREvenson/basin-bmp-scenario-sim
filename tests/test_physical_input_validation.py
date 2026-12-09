@@ -7,24 +7,11 @@ import pandas as pd
 import pytest
 
 from basin_bmp_sim.config.keys import (
-    CFG_BMP_COST,
-    CFG_BMP_EFFICIENCY,
-    CFG_BMP_FAIL_RATE,
-    CFG_BMP_FAIL_REDUCTION,
-    CFG_BMP_LIMIT_N,
-    CFG_BMP_LIMIT_USD,
-    CFG_BUFFER_DEPTH_FT,
-    CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS,
-    CFG_DETERMINISTIC_BMP_TYPE_ORDER,
-    CFG_DETERMINISTIC_PARCEL_ORDER,
-    CFG_N_SCENARIOS,
-    CFG_PARALLEL,
-    CFG_POLLUTANT_LOAD_RATE,
-    LOAD_CONCENTRATIONS,
+    CFG_BMP_COST, CFG_BMP_EFFICIENCY, CFG_POLLUTANT_LOAD_RATE, LOAD_CONCENTRATIONS,
 )
-from basin_bmp_sim.config.annual.settings import validate_config
+from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from basin_bmp_sim.config.input_distributions import validate_stats_rows
-from basin_bmp_sim.science.hydrology.plet_runoff import plet_runoff_depth_in
+from basin_bmp_sim.science.hydrology.plet_runoff import plet_annual_surface_runoff_in
 from basin_bmp_sim.science.sediment.rusle_delivery import rusle_sediment_load_rate_kg_ha_yr
 import basin_bmp_sim.common.sampling as sampling
 
@@ -99,7 +86,7 @@ def test_bmp_cost_and_concentration_are_nonnegative():
         ("infiltration_fraction", -0.01),
         ("infiltration_fraction", 1.01),
         ("sdr", 1.01),
-        ("annual_precip_in", -0.01),
+        ("avg_rain_in", -0.01),
         ("r", -0.01),
         ("sediment_n_pct", 100.01),
     ],
@@ -144,99 +131,79 @@ def test_invalid_fixed_value_is_rejected_by_sampler_instead_of_clipped():
         sampler._sample_from_stats({"value": 1.2}, kind="efficiency")
 
 
-def test_config_rejects_negative_limits_and_nonintegral_counts():
-    """Verify config rejects negative limits and nonintegral counts."""
-    base = {
-        CFG_N_SCENARIOS: 10,
-        CFG_BUFFER_DEPTH_FT: 35.0,
-        CFG_BMP_FAIL_RATE: 0.0,
-        CFG_BMP_FAIL_REDUCTION: 0.25,
-        CFG_BMP_LIMIT_N: None,
-        CFG_BMP_LIMIT_USD: None,
-        CFG_PARALLEL: {"n_jobs": 1},
-    }
-    validate_config(dict(base))
-
-    bad = dict(base)
-    bad[CFG_BMP_LIMIT_USD] = -1.0
-    with pytest.raises(ValueError):
-        validate_config(bad)
-
-    bad = dict(base)
-    bad[CFG_BMP_LIMIT_N] = 1.5
-    with pytest.raises(ValueError):
-        validate_config(bad)
-
-
-@pytest.mark.parametrize("value", [True, False])
-@pytest.mark.parametrize(
-    "key",
-    [
-        CFG_DETERMINISTIC_PARCEL_ORDER,
-        CFG_DETERMINISTIC_BMP_TYPE_ORDER,
-        CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS,
-    ],
-)
-def test_config_accepts_boolean_deterministic_order_options(key, value):
-    """Verify config accepts boolean deterministic order options.
+def _physical_strategy(**overrides):
+    """Define a valid physical strategy with separately owned execution limits.
 
     Parameters
     ----------
-    key : object
-        Mapping key or field selected by the test case.
+    **overrides : dict
+        Physical settings replaced to exercise validation.
+
+    Returns
+    -------
+    dict
+        Complete strategy with one eligible, costed field practice.
+    """
+    return dict({'schema_version': 1, 'base_seed': 42, 'n_realizations': 1,
+                 'max_placements': 1, 'practices': [{'cps': 340, 'weight': 1,
+                    'cost_components': [{'unit': 'usd/project', 'statistics': {'value': 10}}]}],
+                 'parcels': [{'pid': 'a', 'area_ha': 1, 'perim_m': 400,
+                              'weight': 1, 'eligible_cps': [340]}]}, **overrides)
+
+
+@pytest.mark.parametrize('key,value', [
+    ('n_realizations', 0), ('n_realizations', 1.5), ('n_realizations', True),
+    ('max_placements', -1), ('max_placements', 1.5),
+    ('budget_usd', -1), ('buffer_depth_ft', 0),
+])
+def test_strategy_rejects_invalid_physical_counts_and_limits(key, value):
+    """Physical count, dimension and budget constraints are validated at preparation.
+
+    Parameters
+    ----------
+    key : str
+        Physical configuration field being validated.
+    value : object
+        Invalid candidate value for that field.
+    """
+    with pytest.raises(ValueError):
+        BMPStrategy(_physical_strategy(**{key: value}))
+
+
+@pytest.mark.parametrize('value', [True, False])
+def test_strategy_accepts_boolean_deterministic_design(value):
+    """Deterministic design changes geometry sampling, not placement eligibility.
+
+    Parameters
+    ----------
     value : bool
-        Candidate value supplied to the behavior under test.
+        Whether physical design quantities use fixed illustrative rules.
     """
-    cfg = {
-        CFG_N_SCENARIOS: 1,
-        CFG_BUFFER_DEPTH_FT: 35.0,
-        CFG_BMP_FAIL_RATE: 0.0,
-        CFG_BMP_FAIL_REDUCTION: 0.25,
-        key: value,
-        CFG_PARALLEL: {"n_jobs": 1},
-    }
-
-    validate_config(cfg)
+    inventory = BMPStrategy(_physical_strategy(deterministic_design=value)).generate(1, 42)
+    assert inventory['bmp_count'] == 1
 
 
-@pytest.mark.parametrize("value", ["true", 1])
-@pytest.mark.parametrize(
-    "key",
-    [
-        CFG_DETERMINISTIC_PARCEL_ORDER,
-        CFG_DETERMINISTIC_BMP_TYPE_ORDER,
-        CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS,
-    ],
-)
-def test_config_rejects_non_boolean_deterministic_order_options(key, value):
-    """Verify config rejects non boolean deterministic order options.
+@pytest.mark.parametrize('value', ['true', 1])
+def test_strategy_rejects_non_boolean_deterministic_design(value):
+    """Design determinism uses an explicit boolean setting.
 
     Parameters
     ----------
-    key : object
-        Mapping key or field selected by the test case.
-    value : int or str
-        Candidate value supplied to the behavior under test.
+    value : object
+        Invalid boolean-like value supplied by a configuration.
     """
-    cfg = {
-        CFG_N_SCENARIOS: 1,
-        CFG_BUFFER_DEPTH_FT: 35.0,
-        CFG_BMP_FAIL_RATE: 0.0,
-        CFG_BMP_FAIL_REDUCTION: 0.25,
-        key: value,
-        CFG_PARALLEL: {"n_jobs": 1},
-    }
-
-    with pytest.raises(ValueError, match=f"{key} must be a boolean"):
-        validate_config(cfg)
+    with pytest.raises(ValueError, match='deterministic_design must be boolean'):
+        BMPStrategy(_physical_strategy(deterministic_design=value))
 
 
 def test_plet_runoff_rejects_invalid_inputs_instead_of_sanitizing():
     """Verify PLET runoff rejects invalid inputs instead of sanitizing."""
     with pytest.raises(ValueError, match="ia_ratio"):
-        plet_runoff_depth_in(40.0, 100.0, 1.0, 0.5, 75.0, ia_ratio=0.25)
-    with pytest.raises(ValueError, match="annual_precip_in"):
-        plet_runoff_depth_in(-1.0, 100.0, 1.0, 0.5, 75.0, ia_ratio=0.1)
+        plet_annual_surface_runoff_in(dict(avg_rain_in=0.8, rain_days=100,
+                                           runoff_day_fraction=0.5, cn=75, ia_ratio=0.25))
+    with pytest.raises(ValueError, match="avg_rain_in"):
+        plet_annual_surface_runoff_in(dict(avg_rain_in=-1, rain_days=100,
+                                           runoff_day_fraction=0.5, cn=75, ia_ratio=0.1))
 
 
 def test_rusle_rejects_negative_factor_instead_of_clipping():

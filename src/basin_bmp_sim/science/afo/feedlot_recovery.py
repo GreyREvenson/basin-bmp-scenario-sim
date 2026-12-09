@@ -13,7 +13,6 @@ from .sampling import _draw
 def apply_afo_feedlot_manure_effect(
     ctx: Any, host_pid: str, cps: int, load_rates: np.ndarray,
     *, response_state: AnnualResponseState, bmp_effect_scale: float = 1.0,
-    realized_recovery_gains: tuple[float, ...] | None = None,
 ) -> list[dict[str, Any]]:
     """Apply an explicitly configured manure-collection gain after a feedlot BMP.
 
@@ -43,9 +42,6 @@ def apply_afo_feedlot_manure_effect(
     bmp_effect_scale : float
         Realized multiplier on the BMP effect, including the configured failure
         reduction.
-    realized_recovery_gains : tuple[float, ...] | None
-        Replay-provided recovery fractions; otherwise draw the configured
-        gains.
 
     Returns
     -------
@@ -64,19 +60,12 @@ def apply_afo_feedlot_manure_effect(
     rows = response_state.afo.effects_by_host_cps.get(
         (str(host_pid), int(cps)), []
     )
-    if realized_recovery_gains is not None and len(realized_recovery_gains) != len(rows):
-        raise ValueError("Replayed AFO recovery count does not match configured effects")
     changes: list[dict[str, Any]] = []
-    for effect_index, effect in enumerate(rows):
+    for effect in rows:
         op_id = str(effect["afo_id"])
         op = operation_state[op_id]
-        if realized_recovery_gains is None:
-            gain = _draw(ctx, effect, "additional_collection_fraction", fraction=True)
-            gain *= bmp_effect_scale
-        else:
-            # The stored gain is already scaled by BMP failure; do not resample.
-            gain = _finite(realized_recovery_gains[effect_index],
-                           "replayed additional_collection_fraction", 0, 1)
+        gain = _draw(ctx, effect, "additional_collection_fraction", fraction=True)
+        gain *= bmp_effect_scale
         old = op["current_collection"]
         new = old + (1. - old) * gain
         for source in op["sources"]:

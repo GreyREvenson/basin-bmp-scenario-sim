@@ -42,10 +42,9 @@ class ExecutableEvaluator:
         # Tests invoke the actual runner in a fresh interpreter. Loading an
         # independent integration must not pull in a bundled formulation.
         unexpected = sorted(name for name in sys.modules
-                            if name.startswith(("basin_bmp_sim.science",
-                                                "basin_bmp_sim.interfaces.bmi")))
+                            if name.startswith("basin_bmp_sim.science"))
         if unexpected:
-            raise AssertionError(f"Independent execution imported native modules: {unexpected}")
+            raise AssertionError(f"Independent execution imported bundled science: {unexpected}")
         self.program = Path(input_files["program"]).resolve(strict=True)
         self.audit_dir = Path(parameters["audit_dir"])
         self.audit_dir.mkdir()

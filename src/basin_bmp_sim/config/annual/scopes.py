@@ -206,16 +206,15 @@ def load_scoped_input_tables(
     logger: Any,
     reader: Callable[..., pd.DataFrame],
     *,
-    include_strategy: bool = True,
     read_parcel_outlets: Callable[[], pd.DataFrame] | None = None,
 ) -> dict[str, pd.DataFrame] | None:
     """Resolve model input rows across parcel, domain, and HUC scopes.
 
-    Domain tables omit ``pid``; HUC tables replace it with ``huc_id`` (or
-    legacy ``huc12``). Other schema keys and fixed/distribution columns are
+    Domain tables omit ``pid``; HUC tables replace it with ``huc_id``.
+    Other schema keys and fixed/distribution columns are
     unchanged. For each parcel and natural key, precedence is exact parcel
     row, HUC row, domain row, then parcel-default (NULL ``pid``) row.
-    A HUC may be assigned via ``parcel_huc``/``parcel_huc12`` or greatest-area
+    A HUC may be assigned via ``parcel_huc`` or greatest-area
     overlap. Numeric HUC/domain distributions receive a scope-stable
     ``sample_group`` unless one is explicitly provided.
 
@@ -232,9 +231,6 @@ def load_scoped_input_tables(
     reader : Callable[..., pandas.DataFrame]
         Input-table reader accepting ``(package, table, required_columns,
         label, logger)``.
-    include_strategy : bool
-        Whether to load placement-selection and economic inputs in addition to
-        the scientific inputs.
     read_parcel_outlets : Callable[[], pandas.DataFrame], optional
         Supply the parcel-to-outlet edges used by this load. Rows with a
         default outlet request them on first use.
@@ -278,31 +274,22 @@ def load_scoped_input_tables(
 
     parcel_path = ci_get(cfg, "parcels")
     parcel_names = set(list_geopackage_tables(parcel_path))
-    huc_key = "huc_id"
     mapping = None
     hucs = None
     if huc_path is not None:
         layers = set(list_geopackage_tables(huc_path))
-        candidates = [name for name in ("hucs", "huc12") if name in layers]
-        if len(candidates) != 1:
-            raise ValueError("HUC GeoPackage requires exactly one hucs (or legacy huc12) layer")
-        layer = candidates[0]
-        huc_key = "huc12" if layer == "huc12" else "huc_id"
-        hucs = read_geodataframe(huc_path, layer=layer)
-        hucs = normalize_columns(hucs).rename(columns={huc_key: "huc_id"})
-        hucs = validate_huc_polygons(hucs)
-        if layer == "huc12" and not hucs.huc_level.eq(12).all():
-            raise ValueError("Legacy huc12 layer requires 12-digit identifiers")
-        relationship = "parcel_huc" if "parcel_huc" in parcel_names else (
-            "parcel_huc12" if huc_key == "huc12" and "parcel_huc12" in parcel_names else None
-        )
+        if "hucs" not in layers:
+            raise ValueError("HUC GeoPackage requires a hucs layer with huc_id identifiers")
+        hucs = read_geodataframe(huc_path, layer="hucs")
+        hucs = validate_huc_polygons(normalize_columns(hucs))
+        if "parcel_huc12" in parcel_names:
+            raise ValueError("Replace obsolete parcel_huc12 with parcel_huc using huc_id identifiers")
+        relationship = "parcel_huc" if "parcel_huc" in parcel_names else None
         if relationship is None:
             logger.info("Assigning parcels to HUCs by greatest area overlap")
             mapping = assign_parcels_to_hucs(parcels, hucs)
         else:
-            key = "huc12" if relationship == "parcel_huc12" else "huc_id"
-            mapping = reader(parcel_path, relationship, ["pid", key], relationship, logger)
-            mapping = mapping.rename(columns={key: "huc_id"})
+            mapping = reader(parcel_path, relationship, ["pid", "huc_id"], relationship, logger)
             mapping["huc_id"] = mapping.huc_id.map(normalize_huc_id)
             validate_unique_rows(mapping, ["pid"], relationship)
             source_ids = set(parcels.attrs.get("source_pid_universe", parcels.pid))
@@ -333,7 +320,7 @@ def load_scoped_input_tables(
         KNOWN_INPUT_TABLES - {"input_land_cover", "input_hsg"}
     )
     for name in order:
-        if not include_strategy and name == "input_selection_weight":
+        if name == "input_selection_weight":
             continue
         spec = INPUT_VARIABLE_SPECS[name]
         scoped = name in domain_names or name in huc_names
@@ -349,7 +336,7 @@ def load_scoped_input_tables(
             if scope != "parcel":
                 keys = [key for key in keys if key != "pid"]
                 if scope == "huc":
-                    keys.insert(0, huc_key)
+                    keys.insert(0, "huc_id")
             table = reader(package, name, keys, name, logger).copy()
             if scope != "parcel" and "pid" in table:
                 raise ValueError(f"{scope} {name} must omit pid; its scope supplies parcel assignment")
@@ -364,7 +351,6 @@ def load_scoped_input_tables(
                 if "oid" in spec.key_columns and (table.pid.isna() ^ table.oid.isna()).any():
                     raise ValueError(f"{name} supports exact pid/oid rows or one row with both pid and oid NULL")
             if scope == "huc":
-                table = table.rename(columns={huc_key: "huc_id"})
                 table["huc_id"] = table.huc_id.map(normalize_huc_id)
                 unknown = set(table.huc_id) - set(hucs.huc_id)
                 if unknown:

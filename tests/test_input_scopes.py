@@ -25,8 +25,7 @@ from basin_bmp_sim.config.annual.scopes import (
     normalize_huc_id,
     validate_huc_polygons,
 )
-from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner
-from basin_bmp_sim.bmp_generation.annual_inputs import PreparedPlacementInputs
+from annual_input_fixtures import evaluate_loaded
 from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
 from basin_bmp_sim.science.formulations.plet_rusle.sampling import _sample_parameter_table, _sample_plet_hydrology
 from utils.create_parcel_huc import write_parcel_huc
@@ -82,6 +81,7 @@ class Ctx:
             Seed selecting the reproducible random sequence. Defaults to ``7``.
         """
         self.rng = np.random.default_rng(seed)
+        self.scientific_seed = seed
 
     _sample_from_stats = sampling._sample_from_stats
     _trunc_normal = sampling._trunc_normal
@@ -146,8 +146,7 @@ def inputs(tmp_path):
     efficiency = tmp_path / "efficiency.csv"
     pd.DataFrame([{"cps": 340, "pollutant": "TN", "pathway": "surface", "value": 0.5}]).to_csv(efficiency, index=False)
     cfg = {**{key: str(path) for key, path in paths.items()}, "pollutants": ["TN"], "cps": [340],
-           "bmp_efficiency": str(efficiency), "n_scenarios": 2, "bmp_limit_n": 1,
-           "random_seed": 7, "outputs": str(tmp_path / "outputs")}
+           "bmp_efficiency": str(efficiency)}
     return cfg, paths, parcels, hucs
 
 
@@ -221,22 +220,14 @@ def test_statistical_domain_only_run_shares_draws_and_is_reproducible(inputs, pa
     rates = data["pollutant_load_rate"]
     assert len(rates) == 5
     assert rates.sample_group.nunique() == 1
-    serial = Path(cfg["outputs"])
-    AnnualEnsembleRunner(cfg, data, logging.getLogger("scope.serial")).run_all_scenarios()
-    first = pd.read_parquet(serial / "parcels" / "s1.parquet")
-    second = pd.read_parquet(serial / "parcels" / "s2.parquet")
+    first_run = evaluate_loaded(cfg, data, 7)
+    second_run = evaluate_loaded(cfg, data, 8)
+    first = pd.DataFrame(first_run[2]["tables"]["parcels"])
+    second = pd.DataFrame(second_run[2]["tables"]["parcels"])
     col = "baseline_load_rate_TN_kg_ha_yr"
     assert first[col].nunique() == 1
     assert first[col].iloc[0] != second[col].iloc[0]
-    cfg["outputs"] = str(serial.parent / "parallel")
-    cfg["parallel"] = {"n_jobs": 2}
-    data["parallel"] = cfg["parallel"]
-    AnnualEnsembleRunner(cfg, data, logging.getLogger("scope.parallel")).run_all_scenarios()
-    for scenario in (1, 2):
-        pd.testing.assert_frame_equal(
-            pd.read_parquet(serial / "parcels" / f"s{scenario}.parquet"),
-            pd.read_parquet(Path(cfg["outputs"]) / "parcels" / f"s{scenario}.parquet"),
-        )
+    assert evaluate_loaded(cfg, data, 7) == first_run
 
 
 def plet_domain_tables():
@@ -263,8 +254,7 @@ def plet_domain_tables():
     return tables
 
 
-@pytest.mark.parametrize("include_strategy", [True, False])
-def test_plet_checks_rainfall_across_the_modeled_domain_before_adding_defaults(inputs, monkeypatch, include_strategy):
+def test_plet_checks_rainfall_across_the_modeled_domain_before_adding_defaults(inputs, monkeypatch):
     """Verify PLET checks rainfall across the modeled domain before adding defaults.
 
     Parameters
@@ -273,8 +263,6 @@ def test_plet_checks_rainfall_across_the_modeled_domain_before_adding_defaults(i
         Prepared scientific or physical input fixture used by this regression.
     monkeypatch : pytest.MonkeyPatch
         Fixture for temporarily replacing attributes, paths or environment values.
-    include_strategy : bool
-        Include strategy selected by the parameterized test.
     """
     cfg, paths, _, _ = inputs
     cfg.pop("huc_parameters")
@@ -298,7 +286,28 @@ def test_plet_checks_rainfall_across_the_modeled_domain_before_adding_defaults(i
 
     monkeypatch.setattr(plet_rusle, "_append_parameter_defaults", unexpected_defaults)
     with pytest.raises(ValueError, match="PLET inputs for pid=2 are missing required parameters.*rain_days"):
-        input_config.load_and_validate_all(cfg, Logger(), include_strategy=include_strategy)
+        input_config.load_and_validate_all(cfg, Logger())
+
+
+
+def test_plet_requires_explicit_event_rainfall(inputs):
+    """Annual rainfall metadata cannot substitute for explicit PLET AVG_RAIN.
+
+    Parameters
+    ----------
+    inputs : tuple
+        Writable scientific input packages with parcel, HUC, and domain scopes.
+    """
+    cfg, paths, _, _ = inputs
+    cfg.pop("huc_parameters")
+    cfg["load_generation"] = {"mode": "plet_rusle"}
+    domain = plet_domain_tables()
+    del domain["input_avg_rain_in"]
+    domain["input_annual_precip_in"] = [{"value": 40.0}]
+    domain["input_rain_correction_fraction"] = [{"value": 0.8}]
+    write_tables(paths["domain"], **domain)
+    with pytest.raises(ValueError, match="avg_rain_in"):
+        input_config.load_and_validate_all(cfg, Logger())
 
 
 def test_plet_domain_and_huc_parameters_reach_runtime(inputs):
@@ -335,8 +344,8 @@ def test_plet_domain_and_huc_parameters_reach_runtime(inputs):
     surface = data["pollutant_concentrations"].set_index("pid")
     assert surface.loc[1, "value"] == 4.0
     assert surface.loc[3, "value"] == 2.0
-    AnnualEnsembleRunner(cfg, data, logging.getLogger("scope.plet")).run_all_scenarios()
-    realized = pd.read_parquet(Path(cfg["outputs"]) / "load_parameters" / "s1.parquet")
+    _, _, diagnostics = evaluate_loaded(cfg, data)
+    realized = pd.DataFrame(diagnostics["tables"]["load_parameters"])
     assert len(realized) == 5
 
 
@@ -466,8 +475,8 @@ def test_removed_config_alias_and_relative_path(inputs):
     assert Path(relative["huc_parameters"]) == paths["domain"].parent / "hucs" / "custom.gpkg"
 
 
-def test_selection_and_delivery_tables_obey_scope_precedence(inputs):
-    """Verify selection and delivery tables obey scope precedence.
+def test_delivery_tables_obey_scope_precedence_and_ignore_selection(inputs):
+    """Scientific delivery follows scope precedence without importing physical selection weights.
 
     Parameters
     ----------
@@ -488,13 +497,12 @@ def test_selection_and_delivery_tables_obey_scope_precedence(inputs):
         input_sdr_f_to_s=[{"huc_id": "05090202", "oid": None, "value": 0.3}],
     )
     tables = resolve(cfg, parcels)
-    assert tables["input_selection_weight"].set_index("pid").value.to_dict() == {1: 4, 2: 3, 3: 2, 4: 2, 5: 2}
+    assert "input_selection_weight" not in tables
     ratios = delivery._load_delivery_ratios(cfg, Logger(), input_tables=tables)
     assert ratios.set_index("pid").sdr_f_to_s.to_dict() == {1: 0.4, 2: 0.3, 3: 0.2, 4: 0.2, 5: 0.2}
 
 
-@pytest.mark.parametrize("include_strategy", [True, False])
-def test_outlet_tables_read_once_for_scoped_delivery_and_clipped_topology(inputs, monkeypatch, include_strategy):
+def test_outlet_tables_read_once_for_scoped_delivery_and_clipped_topology(inputs, monkeypatch):
     """Verify outlet tables read once for scoped delivery and clipped topology.
 
     Parameters
@@ -503,8 +511,6 @@ def test_outlet_tables_read_once_for_scoped_delivery_and_clipped_topology(inputs
         Prepared scientific or physical input fixture used by this regression.
     monkeypatch : pytest.MonkeyPatch
         Fixture for temporarily replacing attributes, paths or environment values.
-    include_strategy : bool
-        Include strategy selected by the parameterized test.
     """
     cfg, paths, parcels, _ = inputs
     # Only parcels 1 and 2 intersect the domain. Outlet relationships for
@@ -539,19 +545,16 @@ def test_outlet_tables_read_once_for_scoped_delivery_and_clipped_topology(inputs
         return read(path, name)
 
     monkeypatch.setattr(annual_tables, "read_geopackage_table", count_read)
-    data = input_config.load_and_validate_all(cfg, Logger(), include_strategy=include_strategy)
+    data = input_config.load_and_validate_all(cfg, Logger())
 
     assert reads.count("parcel_outlets") == 1
-    assert reads.count("outlet_stats") == int(include_strategy)
+    assert reads.count("outlet_stats") == 1
     assert data["parcel_out_map"] == {"1": ["A"], "2": ["A"]}
     ratios = data["delivery_ratios"].set_index("pid")
     assert ratios.sdr_f_to_s.to_dict() == {1: 0.4, 2: 0.4, 3: 1.0, 4: 1.0, 5: 1.0}
     assert ratios.ndr_f_to_s.to_dict() == {1: 0.6, 2: 0.6, 3: 1.0, 4: 1.0, 5: 1.0}
-    if include_strategy:
-        assert data["outlet_target"].to_dict("records") == [{"oid": "A", "pollutant": "TN", "target": 2.0}]
-        assert data["outlet_mean"].to_dict("records") == [{"oid": "A", "pollutant": "TN", "mean": 3.0}]
-    else:
-        assert data["outlet_target"] is None and data["outlet_mean"] is None
+    assert data["outlet_target"].to_dict("records") == [{"oid": "A", "pollutant": "TN", "target": 2.0}]
+    assert data["outlet_mean"].to_dict("records") == [{"oid": "A", "pollutant": "TN", "mean": 3.0}]
 
 
 def test_statistical_huc_draws_are_shared_only_within_each_huc(inputs):
@@ -568,8 +571,8 @@ def test_statistical_huc_draws_are_shared_only_within_each_huc(inputs):
         for code in ("05090202", "05090203")
     ])
     data = input_config.load_and_validate_all(cfg, Logger())
-    AnnualEnsembleRunner(cfg, data, logging.getLogger("scope.huc-statistical")).run_all_scenarios()
-    first = pd.read_parquet(Path(cfg["outputs"]) / "parcels" / "s1.parquet").set_index("pid")
+    _, _, diagnostics = evaluate_loaded(cfg, data)
+    first = pd.DataFrame(diagnostics["tables"]["parcels"]).set_index("pid")
     values = first["baseline_load_rate_TN_kg_ha_yr"]
     values.index = values.index.astype(int)
     assert values.loc[1] == values.loc[2]
@@ -578,35 +581,50 @@ def test_statistical_huc_draws_are_shared_only_within_each_huc(inputs):
 
 
 def test_huc12_mapping_preserves_parameter_values(inputs):
-    """Verify HUC12 mapping preserves parameter values.
+    """Keep twelve-digit geographic IDs within the common HUC schema.
 
     Parameters
     ----------
-    inputs : object
-        Prepared scientific or physical input fixture used by this regression.
+    inputs : tuple
+        Parcel and HUC geometry plus editable scientific input packages.
     """
     cfg, paths, parcels, hucs = inputs
-    legacy = paths["huc_parameters"].with_name("legacy.gpkg")
-    hucs = hucs.rename(columns={"huc_id": "huc12"})
-    hucs["huc12"] = ["050902021001", "050902031001"]
-    hucs.to_file(legacy, layer="huc12", engine="pyogrio")
-    cfg.pop("huc_parameters")
-    cfg["huc_parameters"] = str(legacy)
-    write_tables(legacy, input_avg_rain_in=[
-        {"huc12": "050902021001", "value": 0.6},
-        {"huc12": "050902031001", "value": 0.7},
+    hucs["huc_id"] = ["050902021001", "050902031001"]
+    hucs.to_file(paths["huc_parameters"], layer="hucs", engine="pyogrio")
+    write_tables(paths["huc_parameters"], input_avg_rain_in=[
+        {"huc_id": "050902021001", "value": 0.6},
+        {"huc_id": "050902031001", "value": 0.7},
     ])
     write_tables(paths["parcels"],
-        parcel_huc12=[{"pid": pid, "huc12": hucs.huc12.iloc[0 if pid <= 2 else 1]} for pid in parcels.pid],
+        parcel_huc=[{"pid": pid, "huc_id": hucs.huc_id.iloc[0 if pid <= 2 else 1]} for pid in parcels.pid],
         input_avg_rain_in=[{"pid": None, "value": 0.5}, {"pid": 1, "value": 0.9}],
     )
-    old_parcel = plet_rusle._assemble_parcel_parameter_source(cfg, Logger())
-    old_hucs = plet_rusle._assemble_huc12_plet_parameter_source(cfg, hucs, Logger())
-    mapping = plet_rusle._load_parcel_huc12(cfg, parcels.pid, parcels.pid, Logger())
-    previous = plet_rusle._merge_huc12_plet_parameters(old_parcel, mapping, old_hucs, parcels.pid)
-    previous = previous[previous.pid.notna()].set_index("pid").value.to_dict()
     current = resolve(cfg, parcels)["input_avg_rain_in"].set_index("pid").value.to_dict()
-    assert current == previous
+    assert current == {1: 0.9, 2: 0.6, 3: 0.7, 4: 0.7, 5: 0.7}
+
+
+@pytest.mark.parametrize("obsolete", ["layer", "assignment"])
+def test_obsolete_huc12_schema_is_rejected(inputs, obsolete):
+    """Reject obsolete HUC tables rather than silently ignoring their contents.
+
+    Parameters
+    ----------
+    inputs : tuple
+        Parcel and HUC geometry plus editable scientific input packages.
+    obsolete : str
+        Retired table variant inserted into the source package.
+    """
+    cfg, paths, parcels, hucs = inputs
+    if obsolete == "layer":
+        path = paths["huc_parameters"].with_name("obsolete.gpkg")
+        hucs.rename(columns={"huc_id": "huc12"}).to_file(path, layer="huc12", engine="pyogrio")
+        cfg["huc_parameters"] = str(path)
+        message = "requires a hucs layer"
+    else:
+        write_tables(paths["parcels"], parcel_huc12=[{"pid": 1, "huc12": "050902021001"}])
+        message = "obsolete parcel_huc12"
+    with pytest.raises(ValueError, match=message):
+        resolve(cfg, parcels)
 
 
 def test_explicit_sample_group_and_unit_conversion_survive_inheritance(inputs):
@@ -738,12 +756,12 @@ def test_scoped_inputs_ignore_rows_from_source_parcels_outside_domain(inputs):
     """
     cfg, paths, parcels, _ = inputs
     parcels.attrs["source_pid_universe"] = set(parcels.pid) | {6}
-    write_tables(paths["parcels"], input_selection_weight=[
-        {"pid": 1, "value": 4.0},
-        {"pid": 6, "value": 10.0},
+    write_tables(paths["parcels"], input_pollutant_load_rate=[
+        {"pid": 1, "pollutant": "TN", "value": 4.0},
+        {"pid": 6, "pollutant": "TN", "value": 10.0},
     ])
-    write_tables(paths["domain"], input_selection_weight=[{"value": 1.0}])
-    scoped = resolve(cfg, parcels)["input_selection_weight"]
+    write_tables(paths["domain"], input_pollutant_load_rate=[{"pollutant": "TN", "value": 1.0}])
+    scoped = resolve(cfg, parcels)["input_pollutant_load_rate"]
     assert set(scoped.pid) == set(parcels.pid)
     assert scoped.set_index("pid").loc[1, "value"] == 4.0
     assert scoped.set_index("pid").loc[2, "value"] == 1.0
@@ -872,9 +890,7 @@ def test_synthetic_domain_tables_resolve_at_expected_precedence(inputs):
         input_pollutant_load_rate=[{"pid": 1, "pollutant": "TN", "value": 30.0}],
     )
     tables = resolve(cfg, parcels)
-    selection = tables["input_selection_weight"].set_index("pid")
-    assert selection.loc[1, "value"] == 3.0
-    assert selection.loc[2, "value"] == 1.0
+    assert "input_selection_weight" not in tables
     assert set(tables["input_hsg"].value) == {"B"}
     assert set(tables["input_curve_number"].value) == {78.0, 85.0}
     rainfall = tables["input_avg_rain_in"]
@@ -885,26 +901,15 @@ def test_synthetic_domain_tables_resolve_at_expected_precedence(inputs):
     assert rate.loc[(2, "TN"), "mean"] == 25.0
 
 
-def test_explicit_bmp_selection_is_loaded_before_preparation(inputs):
-    """Verify explicit BMP selection is loaded before preparation.
+def test_scientific_configuration_rejects_physical_selection_settings(inputs):
+    """Selection belongs to inventory generation and cannot be silently ignored.
 
     Parameters
     ----------
-    inputs : object
-        Prepared scientific or physical input fixture used by this regression.
+    inputs : tuple
+        Scientific input files and their configuration.
     """
-    cfg, paths, _, _ = inputs
-    cfg.pop("huc_parameters")
-    write_tables(paths["domain"], input_pollutant_load_rate=[
-        {"pollutant": "TN", "value": 15.0},
-    ])
-    selection = paths["domain"].parent / "bmp_selection.csv"
-    pd.DataFrame({"cps": [340], "probability": [2.0]}).to_csv(selection, index=False)
-    cfg["bmp_sel"] = str(selection)
-    data = input_config.load_and_validate_all(cfg, Logger())
-    assert data["bmp_selection_table"].to_dict("records") == [{"cps": 340, "probability": 1.0}]
-    selection.unlink()
-    logger = logging.getLogger("test.preloaded_selection")
-    science = PreparedAnnualInputs.from_loaded(cfg, data, logger)
-    placement = PreparedPlacementInputs.from_loaded(cfg, data, science.pid_to_index, logger)
-    np.testing.assert_array_equal(placement.bmp_selection_probs, [1.0])
+    cfg, _, _, _ = inputs
+    cfg['bmp_sel'] = 'selection.csv'
+    with pytest.raises(ValueError, match='bmp_sel'):
+        input_config.load_and_validate_all(cfg, Logger())

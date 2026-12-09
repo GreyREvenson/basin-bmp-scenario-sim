@@ -103,10 +103,10 @@ accept fixed values or distributions. `annual_runoff_mm` is a separate
 receiving-field input, required only for mass-based runoff adjustment.
 Default constant-export runs need no receiving-field hydrology.
 
-Rows can identify an exact integer `pid`, a `huc12` with NULL `pid`, or a
+Rows can identify an exact integer `pid`, a `huc_id` with NULL `pid`, or a
 domain default with both identifiers NULL. Resolution uses the whole row at
-the most specific available level, in parcel, HUC12, domain order. HUC12
-membership comes from `parcels.gpkg/parcel_huc12` when present. A row cannot
+the most specific available level, in parcel, HUC, domain order. HUC
+membership comes from `parcels.gpkg/parcel_huc` when present. A row cannot
 specify both identifiers. Parcels inheriting the same row share its realized
 hydrology, and multiple operations reuse each field's draw.
 
@@ -209,7 +209,7 @@ metadata. A custom `manure_loading.excretion_factors` CSV replaces the
 entire bundled reference and is read once before workers start. Invalid or
 missing files fail validation. This CSV is unused in concentration mode.
 
-The default means and standard deviations retain the native values in
+The default means and standard deviations retain the reference values in
 [ASAE D384.1 FEB03, Table 1](../../src/basin_bmp_sim/data/afo/ASAE_D384.1.pdf),
 pages 683–684. The model treats fresh-manure TKN as TN, with ammonia already
 included, and uses elemental P without a P2O5 conversion. These are
@@ -244,7 +244,7 @@ Complete animal-row values or distributions override individual reference
 parameters without merging statistics and are drawn separately per animal
 row. Each operation's nutrient totals are computed once, then allocated.
 Use fixed `value` rows or `sd=0` for deterministic rates. The supported inputs
-are animal mass and the two native nutrient rates. Wet-manure and per-head
+are animal mass and the two per-animal nutrient rates. Wet-manure and per-head
 excretion-rate fields are rejected.
 
 ### Field export and optional runoff adjustment
@@ -365,33 +365,27 @@ balance.
 
 ### Feedlot costing
 
-Native annual placement uses the following physical bases. Fixed-inventory
-evaluation instead preserves the costs already recorded in the inventory.
+Physical inventory generation owns facility dimensions and costs. A `feature`
+design supplies its `feature_id`, host `pid`, footprint `area_ha` and any
+`length_m` needed by length-based components. The strategy's cost table can
+combine `USD/ha`, `USD/m` and `USD/project` components. These quantities are
+sampled and saved before scientific evaluation. See [feature designs and
+costs](../standalone_generation.md).
 
-| Component | Native feedlot cost basis |
-|---|---|
-| USD/ha | Sum of hosted feedlot footprints, or operation-specific `cost_area_ha` overrides |
-| USD/m | Supplied `cost_length_m` for every hosted operation eligible for the CPS |
-| USD/project | One charge per parcel/CPS placement, including hosts with multiple operations |
-
-The optional `afo_feedlot_bmp_cost_dimensions` table works with either AFO
-method. Each `(afo_id, cps)` row supplies at least one positive fixed scalar
-`cost_area_ha` or `cost_length_m`. Dimensions cannot be distributed. The CPS
-must be in `feedlot_bmp_cps`. Missing length for an applicable USD/m component
-fails validation before execution. Areas and lengths sum over operations on
-the host. Cost components are sampled independently per placement and added,
-using the same bases for representative inverse-cost selection. See
-[BMP simulation](bmp_simulation.md) for the general cost model and
-[inventory generation](../standalone_generation.md) for explicit physical
-inventory costs.
+The annual evaluator validates the feature's scientific AFO identity and
+footprint, then preserves its cost. A whole-host infield design can represent a
+feedlot source intervention with project-level or unknown costs, but the host
+parcel area is not a facility footprint for dimension-based costing.
 
 ## Outputs and accounting
 
-Native annual runs write per-realization files such as `s1.parquet` in the
-following directories. See the [output reference](input_output_reference.md)
-for the surrounding annual output contract.
+Set `diagnostics: true` in the evaluation YAML and retain detailed records to
+keep the following named scientific tables. They belong to the same evaluation
+as its declared outlet response, with inventory, parameter-set and replicate
+identities preserved. The [annual diagnostics guide](annual_execution.md#scientific-diagnostics)
+explains storage and CSV export.
 
-| Directory | Contents |
+| Diagnostic table | Contents |
 |---|---|
 | `afo_manure_assignments` | AFO, host, receiver, eligible hectares and allocation method before BMPs. Concentration mode also reports `manure_months` |
 | `afo_load_components` | Baseline/final feedlot and manure-field loads by pollutant and transport pathway. Manure-associated subsurface components remain zero |
@@ -450,9 +444,9 @@ export fractions and the statistical 30/40/30% background pathway split.
 The source-method references do not calibrate those example values.
 
 The examples omit manure-recovery rows. Feedlot CPS 313 efficiencies are
-fixed illustrative values. Native field selection excludes CPS 313 because
-the example supplies no feedlot costs, while fixed-inventory evaluation can
-use explicit facility interventions.
+fixed illustrative values. The study strategies select field practices.
+Explicit facility interventions can be supplied as physical feature inventories
+with appropriate design and cost assumptions.
 
 To try concentration loading, copy a PLET parameterization directory to a
 sibling under `plet_rusle/`, select

@@ -13,7 +13,7 @@ from basin_bmp_sim.science.afo.sampling import animal_rows
 from basin_bmp_sim.science.random_streams import scientific_stream
 from annual_input_fixtures import science_inputs
 from test_annual_inventory_evaluator import _inventory
-from test_phase2_scenario_generation import _case
+from annual_case_fixtures import _case
 from test_independent_afo_evaluation import _payload
 from test_plet_end_to_end_regression import _config
 
@@ -120,7 +120,7 @@ def test_native_feature_targets_configured_feedlot(mode, tmp_path):
         Isolated temporary directory provided by pytest.
     """
     shared = _payload(mode)
-    cfg = _config(tmp_path)
+    cfg = _config()
     strategy = _strategy()
     strategy['practices'] = [{'cps': 340, 'weight': 1, 'design_family': 'feature',
                               'cost_components': [{'unit': 'usd/ha', 'statistics': {'value': 1000}}]}]
@@ -163,7 +163,7 @@ def test_per_bmp_draws_stable_when_inventory_order_changes(tmp_path, monkeypatch
     monkeypatch : pytest.MonkeyPatch
         Fixture for temporarily replacing attributes, paths or environment values.
     """
-    shared, cfg, _ = _case('statistical_multi', tmp_path)
+    shared, cfg, _ = _case('statistical_multi')
     # Use stochastic efficiency and failure, rather than a fixed fixture.
     for code in [340, 412]:
         for row in shared['bmp_efficiency_stats'][code]:
@@ -227,8 +227,9 @@ def test_scoped_stream_restores_rng_and_distinct_cohorts():
     with scientific_stream(ctx, 'animal_population', 'one', 'beef', 0):
         assert ctx.rng.random() == vals[0]
     del ctx.scientific_seed
-    with scientific_stream(ctx, 'unused'):
-        assert ctx.rng is rng
+    with pytest.raises(AttributeError, match='scientific_seed'):
+        with scientific_stream(ctx, 'unused'):
+            pass
 
 
 def test_feature_file_workflow(tmp_path):
@@ -243,7 +244,6 @@ def test_feature_file_workflow(tmp_path):
     import json
     import yaml
     from basin_bmp_sim.execution.generate_inventory import generate_inventories
-    from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
     cfg = _strategy()
     source = tmp_path / 'strategy.yaml'
     source.write_text(yaml.safe_dump(cfg), encoding='utf-8')
@@ -252,10 +252,7 @@ def test_feature_file_workflow(tmp_path):
         rows = list(csv.DictReader(f))
     assert len(rows) == 6
     assert {r['feature_id'] for r in rows} == {'', 'facility-A', 'facility-B'}
-    analysis = tmp_path / 'analysis.yaml'
-    analysis.write_text(yaml.safe_dump({'schema_version': 1, 'strategies': [
-        {'name': 'physical', 'inventory_dir': 'inv'}]}), encoding='utf-8')
-    report = json.loads(analyze_strategies(analysis, tmp_path / 'report.json').read_text())
-    physical = report['strategies'][0]['implementation']
-    assert all(r['fraction'] == 1 for r in physical['feature_pairs'])
-    assert all(r['count'] == 2 for r in physical['eligible_pairs'])
+    inventories = [json.loads(path.read_text()) for path in sorted((tmp_path / 'inv').glob('inventory_*.json'))]
+    physical = implementation_summary(inventories, cfg['parcels'], cfg['practices'], cfg['features'])
+    assert all(row['fraction'] == 1 for row in physical['features'])
+    assert all(row['count'] == 2 for row in physical['eligible_pairs'])

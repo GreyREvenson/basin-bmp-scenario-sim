@@ -356,8 +356,7 @@ def _hydrology(
         cache = response_state.afo.hydrology_cache
         key = id(supplied)
         if key not in cache:
-            source_pid = (min(str(p) for p, row in inputs["hydrology"].items() if row is supplied)
-                          if getattr(ctx, "scientific_seed", None) is not None else pid)
+            source_pid = min(str(p) for p, row in inputs["hydrology"].items() if row is supplied)
             with scientific_stream(ctx, "afo_hydrology", source_pid):
                 cache[key] = (
                     _draw(ctx, supplied, "annual_runoff_mm") if "annual_runoff_mm" in supplied else None,

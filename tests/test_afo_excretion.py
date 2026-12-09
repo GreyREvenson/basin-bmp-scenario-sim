@@ -17,7 +17,9 @@ from basin_bmp_sim.config.annual.afo import load_afo_inputs, reference_excretion
 from basin_bmp_sim.science.afo.mass_balance import initialize_mass_balance
 from basin_bmp_sim.config.annual.inputs import load_and_validate_all
 from basin_bmp_sim.config.annual.settings import resolve_config_paths
-from basin_bmp_sim.execution.annual.runner import AnnualEnsembleRunner
+from annual_input_fixtures import evaluate_loaded
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 from test_afo import _package, _parcels, _state
 from test_afo_mass import _load, _mass_package
 from test_input_distribution_standardization import Ctx
@@ -343,7 +345,8 @@ def test_stochastic_mass_is_drawn_once_and_scales_both_nutrients(tmp_path):
     ctx = _sampling_ctx(factors)
     animal = {"afo_id": "A1", "species": "Beef", "count": 1, "animal_days": 1}
     a = animal_production(ctx, [animal], "A1")
-    b = animal_production(ctx, [animal], "A1")
+    assert a == animal_production(ctx, [animal], "A1")
+    b = animal_production(_sampling_ctx(factors, seed=8), [animal], "A1")
     assert a != b
     for result in (a, b):
         assert set(result) == {"TN", "TP"}
@@ -402,9 +405,10 @@ def test_reference_rates_drive_reproducible_independent_truncated_draws():
     repeated = _sampling_ctx(factors)
     first = animal_production(ctx, [row], "A1")
     assert first == animal_production(repeated, [row], "A1")
-    assert first != animal_production(ctx, [row], "A1")
+    assert first == animal_production(ctx, [row], "A1")
     assert first != animal_production(_sampling_ctx(factors, seed=8), [row], "A1")
-    draws = np.array([list(animal_production(ctx, [row], "A1").values()) for _ in range(4000)])
+    draws = np.array([list(animal_production(_sampling_ctx(factors, seed=seed), [row], "A1").values())
+                      for seed in range(4000)])
     assert np.all(draws >= 0)
     assert np.max(np.abs(np.corrcoef(draws, rowvar=False) - np.eye(len(PARAMETERS)))) < .06
     for i, parameter in enumerate(PARAMETERS):
@@ -614,14 +618,11 @@ def test_custom_csv_config_and_parallel_mass_simulations(inputs, tmp_path):
     assert data["afo_inputs"]["excretion_factors"]["beef"][PARAMETERS[0]] == pytest.approx(
         {"mean": .68, "sd": .146}
     )
-    for n_jobs in (1, 2):
-        cfg["parallel"] = {"n_jobs": n_jobs}
-        cfg["outputs"] = str(tmp_path / f"run_{n_jobs}")
-        AnnualEnsembleRunner(cfg, data, logging.getLogger(f"afo.excretion.{n_jobs}")).run_all_scenarios()
-    for scenario in (1, 2):
-        first = pd.read_parquet(tmp_path / "run_1" / "afo_mass_ledger" / f"s{scenario}.parquet")
-        second = pd.read_parquet(tmp_path / "run_2" / "afo_mass_ledger" / f"s{scenario}.parquet")
-        pd.testing.assert_frame_equal(first, second)
-    first_scenario = pd.read_parquet(tmp_path / "run_1" / "afo_mass_ledger" / "s1.parquet")
-    second_scenario = pd.read_parquet(tmp_path / "run_1" / "afo_mass_ledger" / "s2.parquet")
-    assert first_scenario.iloc[0].animal_n_produced_kg != second_scenario.iloc[0].animal_n_produced_kg
+    serial = [evaluate_loaded(cfg, data, seed) for seed in (7, 8)]
+    with ProcessPoolExecutor(max_workers=2, mp_context=get_context("spawn")) as pool:
+        futures = [pool.submit(evaluate_loaded, cfg, data, seed) for seed in (7, 8)]
+        parallel = [future.result() for future in futures]
+    assert serial == parallel
+    first = serial[0][2]["tables"]["afo_mass_ledger"][0]
+    second = serial[1][2]["tables"]["afo_mass_ledger"][0]
+    assert first["animal_n_produced_kg"] != second["animal_n_produced_kg"]

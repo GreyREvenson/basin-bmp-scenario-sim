@@ -13,20 +13,9 @@ CFG_POLLUTANT_LOAD_RATE = "pollutant_load_rate"
 CFG_BMP_EFFICIENCY = "bmp_efficiency"
 CFG_BMP_COST = "bmp_cost"
 CFG_DELIVERY_RATIOS = "delivery_ratios"
-CFG_N_SCENARIOS = "n_scenarios"
-CFG_BMP_LIMIT_N = "bmp_limit_n"
-CFG_BMP_LIMIT_USD = "bmp_limit_usd"
-CFG_BMP_SEL = "bmp_sel"
-CFG_PARALLEL = "parallel"
-CFG_DETERMINISTIC_PARCEL_ORDER = "deterministic_parcel_order"
-CFG_DETERMINISTIC_BMP_TYPE_ORDER = "deterministic_bmp_type_order"
 CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS = "deterministic_bmp_design_parameters"
-CFG_RANDOM_SEED = "random_seed"
-CFG_OUTPUTS = "outputs"
-CFG_VERBOSE = "verbose"
 CFG_BUFFER_DEPTH_FT = "buffer_depth_ft"
 DEFAULT_BUFFER_DEPTH_FT = 35.0
-CFG_BMP_SEL_PROB_VIA_COSTS = "bmp_sel_prob_via_costs"
 
 # Configuration path resolution
 PLET_HYDROLOGY_LABEL = "plet_hydrology_inputs"
@@ -37,11 +26,7 @@ CONFIG_PATH_KEYS = (
     CFG_OUTLETS,
     "animal_operations",
     CFG_BMP_EFFICIENCY,
-    CFG_BMP_COST,
-    CFG_BMP_SEL,
-    CFG_OUTPUTS,
 )
-LOAD_GENERATION_PATH_KEYS: tuple[str, ...] = ()
 
 # Optional PLET/RUSLE load-generation block
 CFG_LOAD_GENERATION = "load_generation"

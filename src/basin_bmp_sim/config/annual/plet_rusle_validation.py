@@ -179,17 +179,6 @@ def validate_plet_runtime_inputs(
         missing_plet = [name for name in _REQUIRED_PLET_INPUTS if name not in plet_effective]
         if missing_plet:
             raise ValueError(f"PLET inputs for pid={pid} are missing required parameters: {missing_plet}")
-        has_avg_rain = "avg_rain_in" in plet_effective
-        has_legacy_precip = all(
-            name in plet_effective
-            for name in ("annual_precip_in", "rain_correction_fraction")
-        )
-        if not (has_avg_rain or has_legacy_precip):
-            raise ValueError(
-                f"PLET inputs for pid={pid} must provide input_avg_rain_in "
-                "(PLET AVG_RAIN) or both input_annual_precip_in and "
-                "input_rain_correction_fraction"
-            )
         rusle_effective = effective_parameters(rusle_inputs, pid)
         if rusle_effective:
             missing_rusle = [name for name in _REQUIRED_RUSLE if name not in rusle_effective]

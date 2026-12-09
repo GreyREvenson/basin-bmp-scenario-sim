@@ -12,7 +12,7 @@ from basin_bmp_sim.contracts.evaluation import MetricSpec, parse_metrics
 from basin_bmp_sim.execution.evaluation import (
     evaluate_inventory, load_evaluator_factory, open_evaluator,
 )
-from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
+from basin_bmp_sim.execution.stream_inventory import stream_ensemble
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from test_inventory_evaluation import strategy
@@ -262,8 +262,8 @@ def create_evaluator(parameters, input_files):
 
 
 @pytest.mark.parametrize("failure", ["none", "evaluation", "cleanup"])
-def test_disk_runner_closes_resources_before_publishing_completion(tmp_path, resource_module, failure):
-    """Verify disk runner closes resources before publishing completion.
+def test_saved_inventory_evaluation_closes_resources_before_publishing_completion(tmp_path, resource_module, failure):
+    """Close saved-inventory evaluators before publishing completion.
 
     Parameters
     ----------
@@ -287,10 +287,13 @@ def test_disk_runner_closes_resources_before_publishing_completion(tmp_path, res
     evaluation.write_text(yaml.safe_dump(cfg), encoding="utf-8")
     output = tmp_path / "evaluation"
     if failure == "none":
-        evaluate_ensemble(evaluation, inventories, output)
+        stream_ensemble(inventories, evaluation, output, source_kind="inventory")
     else:
         with pytest.raises(RuntimeError, match=f"{failure} failed"):
-            evaluate_ensemble(evaluation, inventories, output)
+            stream_ensemble(inventories, evaluation, output, source_kind="inventory")
     assert marker.read_text(encoding="utf-8") == "closed"
-    manifest = json.loads((output / "run_manifest.json").read_text(encoding="utf-8"))
-    assert manifest["status"] == ("complete" if failure == "none" else "incomplete")
+    manifest = output / "run_manifest.json"
+    if failure == "none":
+        assert json.loads(manifest.read_text(encoding="utf-8"))["status"] == "complete"
+    else:
+        assert not manifest.exists()

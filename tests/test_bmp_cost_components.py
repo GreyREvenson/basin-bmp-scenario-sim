@@ -6,8 +6,7 @@ import pandas as pd
 import pytest
 
 from basin_bmp_sim.common.columns import COL_COST_COMPONENT
-from basin_bmp_sim.config.keys import CFG_BMP_COST
-from basin_bmp_sim.config.annual.strategy import _load_bmp_cost
+from basin_bmp_sim.bmp_generation.cost_tables import load_cost_table
 
 
 class DummyLogger:
@@ -53,27 +52,30 @@ def test_load_bmp_cost_allows_multiple_named_components_per_cps(tmp_path: Path):
         ]
     ).to_csv(path, index=False)
 
-    loaded = _load_bmp_cost({CFG_BMP_COST: str(path)}, [340], DummyLogger())
+    loaded = load_cost_table(path, [340], DummyLogger())
 
     assert loaded is not None
     assert loaded[COL_COST_COMPONENT].tolist() == ["seed", "planting"]
 
 
-def test_load_bmp_cost_preserves_legacy_single_row_files(tmp_path: Path):
-    """Verify load BMP cost preserves legacy single row files.
+@pytest.mark.parametrize("component", [None, "", "   "])
+def test_load_bmp_cost_requires_explicit_component_names(tmp_path: Path, component):
+    """Missing and blank names cannot be silently assigned a component identity.
 
     Parameters
     ----------
     tmp_path : pathlib.Path
-        Isolated temporary directory provided by pytest.
+        Isolated temporary directory containing an invalid component CSV.
+    component : str or None
+        Blank component value, or None to omit the required column entirely.
     """
     path = tmp_path / "bmp_cost.csv"
-    pd.DataFrame([{"cps": 340, "unit": "USD/ha", "value": 100.0}]).to_csv(path, index=False)
-
-    loaded = _load_bmp_cost({CFG_BMP_COST: str(path)}, [340], DummyLogger())
-
-    assert loaded is not None
-    assert loaded[COL_COST_COMPONENT].tolist() == ["total"]
+    row = {"cps": 340, "unit": "USD/ha", "value": 100.0}
+    if component is not None:
+        row["cost_component"] = component
+    pd.DataFrame([row]).to_csv(path, index=False)
+    with pytest.raises(ValueError, match="cost_component"):
+        load_cost_table(path, [340], DummyLogger())
 
 
 def test_load_bmp_cost_rejects_duplicate_component_key(tmp_path: Path):
@@ -93,7 +95,7 @@ def test_load_bmp_cost_rejects_duplicate_component_key(tmp_path: Path):
     ).to_csv(path, index=False)
 
     with pytest.raises(ValueError, match="conflicting duplicate rows"):
-        _load_bmp_cost({CFG_BMP_COST: str(path)}, [340], DummyLogger())
+        load_cost_table(path, [340], DummyLogger())
 
 
 def test_load_bmp_cost_rejects_same_component_with_different_units(tmp_path: Path):
@@ -113,7 +115,7 @@ def test_load_bmp_cost_rejects_same_component_with_different_units(tmp_path: Pat
     ).to_csv(path, index=False)
 
     with pytest.raises(ValueError, match="conflicting duplicate rows"):
-        _load_bmp_cost({CFG_BMP_COST: str(path)}, [340], DummyLogger())
+        load_cost_table(path, [340], DummyLogger())
 
 
 @pytest.mark.parametrize("second_price", [10, 20])
@@ -133,13 +135,13 @@ def test_cost_components_match_normalized_cps_across_csv_files(tmp_path, second_
     first.write_text(header + "340,seed,USD/ha,10\n340,labor,USD/ha,15\n", encoding="utf-8")
     # A nonbreaking space can survive CSV type inference when a code is pasted.
     second.write_text(header + f"340\u00a0,seed,USD/ha,{second_price}\n", encoding="utf-8")
-    cfg = {CFG_BMP_COST: [str(first), str(second)]}
+    paths = [first, second]
 
     if second_price != 10:
         with pytest.raises(ValueError, match="conflicting duplicate rows"):
-            _load_bmp_cost(cfg, [340], DummyLogger())
+            load_cost_table(paths, [340], DummyLogger())
     else:
-        result = _load_bmp_cost(cfg, [340], DummyLogger())
+        result = load_cost_table(paths, [340], DummyLogger())
         assert result[["cps", "cost_component", "value"]].values.tolist() == [
             [340, "seed", 10], [340, "labor", 15],
         ]

@@ -6,10 +6,53 @@ from pathlib import Path
 
 from basin_bmp_sim.common.json_io import decode_json, write_json
 from basin_bmp_sim.common.paths import validate_output_paths
+from basin_bmp_sim.common.validation import finite
 from basin_bmp_sim.config.analysis import PLOT_KINDS as KINDS
 
 _COMPONENTS = {'between_parameter_sets': 'Parameter sets', 'between_inventories': 'Inventories',
                'parameter_inventory_interaction': 'Interaction', 'within_combination': 'Within combination'}
+
+
+def _path_response(path, name, location, quantity, grid):
+    """Select a signed path or normalize its benefit with an explicit denominator.
+
+    Parameters
+    ----------
+    path : dict
+        Saved original-order path with changes, paired baselines and optional
+        model-provided reference values.
+    name : str
+        Declared metric name.
+    location : str
+        Declared spatial support identifier.
+    quantity : str
+        Change, absolute benefit, percent baseline, target or named reference.
+    grid : dict or None
+        Response-grid declaration providing favorable direction and denominator
+        choices; None is permitted for signed changes only.
+
+    Returns
+    -------
+    list of float or None
+        Finite response coordinates in the original placement order, or None
+        when the requested positive denominator is unavailable.
+    """
+    values = [finite(value, 'trajectory response') for value in path['changes'][name][location]]
+    if quantity == 'change':
+        return values
+    sign = -1 if grid['direction'] == 'decrease' else 1
+    values = [sign * value for value in values]
+    if quantity == 'absolute':
+        return values
+    if quantity == 'percent_baseline':
+        denominator = path['baseline'][name][location]
+    elif quantity == 'percent_target':
+        denominator = grid['target_magnitude']
+    else:
+        denominator = path['reference_values'].get(name, {}).get(location, {}).get(grid['reference'])
+    if denominator is None or finite(denominator, 'trajectory denominator') <= 0:
+        return None
+    return [finite(100 * value / denominator, 'normalized trajectory response') for value in values]
 
 
 def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=None):
@@ -36,7 +79,7 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
     -------
     pathlib.Path
         Published plot-index path containing generated and skipped plot
-        metadata.
+        metadata and a digest of each final SVG file.
     """
     source = Path(report_path).resolve(strict=True)
     out = Path(output_dir).resolve()
@@ -152,7 +195,8 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
         filename = f'{len(index)+1:04d}_{kind}.svg'
         fig.savefig(out / filename, format='svg', metadata={'Date': None})
         fig.clear()
-        index.append(dict(file=filename, kind=kind, title=title, **details))
+        index.append(dict(file=filename, sha256=sha256((out / filename).read_bytes()).hexdigest(),
+                          kind=kind, title=title, **details))
 
     def label(name, loc, q, u):
         """Format a response label with its metric, location and units.
@@ -179,27 +223,54 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
         strategy = row['name']
         tr = row.get('trajectories')
         if tr:
+            meaning = {'sequential_model_states': 'sequential response',
+                       'attributed_changes': 'attributed response', 'mixed': 'mixed response'}[tr['semantics']]
             if 'trajectory' in kinds and tr['sample']:
                 first = tr['sample'][0]['changes']
+                grids = {(grid['metric'], grid['location']): grid for grid in tr.get('response_grids', [])}
                 for name, locations in first.items():
                     for loc in locations:
                         if not selected(name, loc):
                             continue
+                        grid = grids.get((name, loc))
+                        quantities = ['change'] if grid is None else ['absolute', 'percent_baseline']
+                        if grid is not None and grid['target_magnitude'] is not None:
+                            quantities.append('percent_target')
+                        if grid is not None and grid.get('reference') is not None:
+                            quantities.append('percent_reference')
+                        benefit = 'Reduction' if grid is not None and grid['direction'] == 'decrease' else 'Increase'
+                        reference_label = 'supplied outlet mean' if grid is not None and grid.get('reference') == 'outlet_mean' else (grid or {}).get('reference')
                         for axis in ('count', 'cost'):
-                            paths = [p for p in tr['sample'] if axis == 'count' or None not in p['cost_usd']]
-                            if not paths:
-                                continue
-                            fig, ax = figure()
-                            for p in paths:
-                                y = p['changes'][name][loc]
-                                x = range(len(y)) if axis == 'count' else p['cost_usd']
-                                ax.plot(x, y, alpha=.55)
-                            ax.axhline(0, color='gray', linewidth=.7)
-                            save(fig, ax, 'trajectory', f'{strategy}: attributed change ({len(paths)} selected paths)',
-                                 'BMP count' if axis == 'count' else 'Cumulative implementation cost (USD)',
-                                 label(name, loc, 'change', unit(row, name)), strategy=strategy,
-                                 metric=name, location=loc, axis=axis, interpretation=tr['interpretation'],
-                                 sample_selection='Earliest evaluation IDs, not a random sample')
+                            for quantity in quantities:
+                                paths = []
+                                for path in tr['sample']:
+                                    if axis == 'cost' and None in path['cost_usd']:
+                                        continue
+                                    response = _path_response(path, name, loc, quantity, grid)
+                                    if response is not None:
+                                        paths.append((path, response))
+                                if not paths:
+                                    skip('trajectory', 'No paths with the required costs and positive denominator',
+                                         strategy=strategy, metric=name, location=loc, axis=axis, quantity=quantity)
+                                    continue
+                                fig, ax = figure()
+                                for path, response in paths:
+                                    x = range(len(response)) if axis == 'count' else [finite(value, 'trajectory cost') for value in path['cost_usd']]
+                                    ax.plot(x, response, alpha=.55)
+                                ax.axhline(0, color='gray', linewidth=.7)
+                                if quantity == 'percent_target':
+                                    ax.axhline(100, color='gray', linestyle='--', linewidth=.7)
+                                ylabel = {'change': label(name, loc, 'change', unit(row, name)),
+                                          'absolute': f'{benefit} ({unit(row, name)})',
+                                          'percent_baseline': f'{benefit} (% of paired baseline)',
+                                          'percent_target': f'{benefit} (% of target)',
+                                          'percent_reference': f'{benefit} (% of {reference_label})'}[quantity]
+                                save(fig, ax, 'trajectory', f'{strategy}: {meaning} ({len(paths)} paths)',
+                                     'BMP count' if axis == 'count' else 'Cumulative implementation cost (USD)',
+                                     ylabel, strategy=strategy, metric=name, location=loc, axis=axis, quantity=quantity,
+                                     reference=grid.get('reference') if grid is not None and quantity == 'percent_reference' else None,
+                                     interpretation=tr['interpretation'],
+                                     sample_selection='All evaluations' if tr['history'] == 'all' else 'Earliest evaluation IDs, not a random sample')
         for grid in (tr or {}).get('response_grids', []):
             name, loc = grid['metric'], grid['location']
             if not selected(name, loc):
@@ -220,13 +291,16 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
                         if q == 'percent_target':
                             ax.axhline(100, linestyle='--', color='gray', label='Specified change target')
                         ax.legend(loc='best', fontsize='small')
-                        ylabel = {'absolute': f'{benefit} ({unit(row,name)})', 'percent_baseline': f'{benefit} (% of paired baseline)', 'percent_target': f'{benefit} (% of target)'}[q]
+                        reference_label = 'supplied outlet mean' if grid.get('reference') == 'outlet_mean' else grid.get('reference')
+                        ylabel = {'absolute': f'{benefit} ({unit(row,name)})', 'percent_baseline': f'{benefit} (% of paired baseline)',
+                                  'percent_target': f'{benefit} (% of target)', 'percent_reference': f'{benefit} (% of {reference_label})'}[q]
                         n_min = min(p['n_sample'] for p in points)
                         n_max = max(p['n_sample'] for p in points)
                         counts = f'{n_min}' if n_min == n_max else f'{n_min}–{n_max}'
-                        save(fig, ax, 'envelope', f'{strategy}: attributed {name} / {loc}\n{grid["envelope_method"]} (n={counts}/{grid["n_evaluations"]})',
+                        save(fig, ax, 'envelope', f'{strategy}: {meaning} {name} / {loc}\n{grid["envelope_method"]} (n={counts}/{grid["n_evaluations"]})',
                              'BMP count (completed paths held at final value)' if axis == 'count' else 'Budget (USD; last affordable prefix)', ylabel,
                              strategy=strategy, metric=name, location=loc, axis=axis, quantity=q, method=grid['envelope_method'],
+                             reference=grid.get('reference') if q == 'percent_reference' else None,
                              interpretation=tr['interpretation']+' Percentile bands describe outcome variability, not confidence intervals.',
                              point_counts=[{k:p[k] for k in ('n_valid','n_sample')} for p in points])
             thresholds = grid['thresholds_percent']
@@ -243,9 +317,9 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
                             ax.fill_between(thresholds, lower[j], upper[j], color=line.get_color(), alpha=.15)
                     ax.legend(title='Budget', fontsize='small')
                     ax.set_ylim(-.03,1.03)
-                    save(fig, ax, 'threshold', f'{strategy}: {name} / {loc} attainment at attributed prefixes',
+                    save(fig, ax, 'threshold', f'{strategy}: {name} / {loc} attainment along saved order',
                          f'Required {benefit.lower()} (% of paired baseline)', 'Empirical attainment fraction', strategy=strategy, metric=name, location=loc,
-                         interpretation='All evaluations; shading bounds undefined cost or baseline, not confidence intervals.')
+                         interpretation=tr['interpretation'] + ' All evaluations; shading bounds undefined cost or baseline, not confidence intervals.')
                 if 'heatmap' in kinds:
                     fig, ax = figure()
                     im = ax.imshow(lower.T, origin='lower', aspect='auto', vmin=0, vmax=1, cmap='viridis')
@@ -258,9 +332,9 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
                                 lo, hi = lower[j,k], upper[j,k]
                                 txt = f'{lo:.0%}' if lo == hi else f'{lo:.0%}–{hi:.0%}'
                                 ax.text(j,k,txt,ha='center',va='center',fontsize=7,color='white' if lo < .55 else 'black')
-                    save(fig, ax, 'heatmap', f'{strategy}: {name} / {loc} attainment at attributed prefixes',
+                    save(fig, ax, 'heatmap', f'{strategy}: {name} / {loc} attainment along saved order',
                          'Implementation budget (discrete grid)', f'Required {benefit.lower()} (% of paired baseline)', strategy=strategy, metric=name, location=loc,
-                         interpretation='All evaluations; cells show empirical fractions or bounds for undefined cost/baseline. Not optimized or independently simulated prefixes.', bounds=grid['budget_attainment'])
+                         interpretation=tr['interpretation'] + ' All evaluations; cells show empirical fractions or bounds for undefined cost/baseline.', bounds=grid['budget_attainment'])
         if 'distribution' in kinds:
             for name, locations in row.get('distributions', {}).items():
                 for loc, quantities in locations.items():
@@ -354,10 +428,11 @@ def plot_report(report_path, output_dir, *, kinds=None, metric=None, location=No
                     ax.fill_between(x, lo, hi, color=line.get_color(), alpha=.2)
             ax.legend()
             ax.set_ylim(-.03, 1.03)
-            save(fig, ax, 'budget', f'{target["name"]}: attainment at attributed prefixes',
+            save(fig, ax, 'budget', f'{target["name"]}: attainment along saved order',
                  'Budget (USD)', 'Empirical attainment fraction', target=target,
                  strategies=[r['name'] for r, _, _ in group],
-                 interpretation=tr['interpretation'] + ' Shading shows unknown-cost bounds, not confidence intervals.',
+                 interpretation='Each strategy follows its saved original order. Shading shows unknown-cost bounds, not confidence intervals.',
+                 path_semantics=[dict(strategy=r['name'], semantics=t['semantics'], interpretation=t['interpretation']) for r, t, _ in group],
                  non_discriminating_strategies=[r['name'] for r, tr, t in group if all(v['fraction_lower'] == v['fraction_upper'] == tr['budget_attainment'][t['name']][0]['fraction_lower'] for v in tr['budget_attainment'][t['name']])])
 
     def cost(row):

@@ -1,10 +1,8 @@
-"""
-Logging helpers for driver and worker processes.
+"""Scoped verbose logging and optional file/console setup for scientific utilities.
 
-- Adds a custom VERBOSE level (between INFO and DEBUG) for detailed progress logs.
-- Adds a stack-based indented formatter for all log messages.
-- Driver logger writes to outputs/log.txt (or outputs/logs/s{scenario_id}.txt when scenario_id is provided) and optionally to console (INFO-only).
-- Worker loggers write a dedicated file per scenario under outputs/logs/.
+Scientific and generation modules use the VERBOSE level and indentation scopes.
+Utilities may create one ``log.txt`` file and an optional INFO-level console
+handler in their explicitly selected output directory.
 """
 
 from __future__ import annotations
@@ -194,21 +192,13 @@ class ConsoleVisibilityFilter(logging.Filter):
         return not getattr(record, "file_only", False)
 
 
-def _make_console_handler(verbose: bool) -> logging.Handler:
-    """Create a console handler.
+def _make_console_handler() -> logging.Handler:
+    """Create the console handler with INFO-level output.
 
-        Note: Always INFO-only on console (never VERBOSE), regardless of 'verbose' flag.
-
-        Parameters
-        ----------
-        verbose : bool
-            Retained for API compatibility; console output remains INFO-only.
-
-        Returns
-        -------
-        logging.Handler
-            Configured console logging handler.
-        
+    Returns
+    -------
+    logging.Handler
+        Console handler with scoped indentation and file-only filtering.
     """
     ch = logging.StreamHandler()
     ch.addFilter(StackIndentFilter(indent_unit="  "))
@@ -263,19 +253,16 @@ def _reset_logger(logger: logging.Logger) -> None:
 def make_logger(
     outputs_dir: Path,
     verbose: bool = True,
-    scenario_id: Optional[int] = None,
     console: bool = True,
 ) -> Tuple[logging.Logger, Optional[Path]]:
-    """Create a driver logger.
+    """Create a file logger with optional console output.
 
     Parameters
     ----------
     outputs_dir : Path
         Root outputs directory.
     verbose : bool, default True
-        If True, include VERBOSE messages in log files (driver/workers).
-    scenario_id : Optional[int]
-        If provided, writes to outputs/logs/s{scenario_id}.txt; otherwise writes to outputs/log.txt.
+        If True, include VERBOSE messages in the log file.
     console : bool, default True
         If True, also log to console (INFO-only).
 
@@ -285,9 +272,7 @@ def make_logger(
         The logger and the log file path.
     """
     outputs_dir = Path(outputs_dir)
-    # Do not create the worker log directory before native output reservation.
     outputs_dir.mkdir(parents=True, exist_ok=True)
-    logs_dir = outputs_dir / "logs"
 
     logger = logging.getLogger("bmp-sim")
     _reset_logger(logger)
@@ -299,62 +284,12 @@ def make_logger(
     # Default threshold is INFO; when verbose is True, lower to VERBOSE
     logger.setLevel(VERBOSE_LEVEL_NUM if verbose else logging.INFO)
 
-    # File handler
-    if scenario_id is not None:
-        logs_dir.mkdir(parents=True, exist_ok=True)
-        log_path = logs_dir / f"s{scenario_id}.txt"
-    else:
-        log_path = outputs_dir / "log.txt"
+    log_path = outputs_dir / "log.txt"
     logger.addHandler(_make_file_handler(log_path, verbose=verbose))
 
     # Console handler: attach only when console True (INFO-only)
     if console:
-        logger.addHandler(_make_console_handler(verbose=verbose))
+        logger.addHandler(_make_console_handler())
 
-    logger.log(VERBOSE_LEVEL_NUM, "Driver logger initialized")
+    logger.log(VERBOSE_LEVEL_NUM, "Logger initialized")
     return logger, log_path
-
-
-def make_worker_logger(outputs_dir: Path, scenario_id: int, verbose: bool = False) -> logging.Logger:
-    """Create a per-scenario logger writing into outputs/logs/s{scenario_id}.txt.
-
-        Parameters
-        ----------
-        outputs_dir : Path
-            Directory where model outputs are written.
-        scenario_id : int
-            Scenario identifier.
-        verbose : bool
-            Whether verbose logging is enabled.
-
-        Returns
-        -------
-        logging.Logger
-            Logger configured for one scenario worker.
-
-        Notes
-        -----
-        Workers do not log to console to avoid interleaving stdout with the driver.
-        
-    """
-    outputs_dir = Path(outputs_dir)
-    logs_dir = outputs_dir / "logs"
-    logs_dir.mkdir(parents=True, exist_ok=True)
-
-    logger = logging.getLogger(f"bmp-sim-s{scenario_id}")
-    _reset_logger(logger)
-    logger.propagate = False
-
-    # Attach indent filter at logger level
-    logger.addFilter(StackIndentFilter(indent_unit="  "))
-
-    # Default threshold is INFO; lower to VERBOSE when verbose True
-    logger.setLevel(VERBOSE_LEVEL_NUM if verbose else logging.INFO)
-
-    log_path = logs_dir / f"s{scenario_id}.txt"
-    logger.addHandler(_make_file_handler(log_path, verbose=verbose))
-
-    # Initialization message (using VERBOSE)
-    logger.log(VERBOSE_LEVEL_NUM, f"Worker logger initialized for scenario {scenario_id}")
-
-    return logger

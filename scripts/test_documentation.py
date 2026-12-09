@@ -51,7 +51,8 @@ def test_independent_tutorial(tmp_path):
     """
     import json
     from basin_bmp_sim.execution.generate_inventory import generate_inventories
-    from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
+    from basin_bmp_sim.execution.stream_inventory import stream_ensemble
+    from basin_bmp_sim.outputs.streaming import iter_retained_evaluations
 
     example = ROOT / "examples/independent"
     inventories = tmp_path / "inventories"
@@ -61,24 +62,26 @@ def test_independent_tutorial(tmp_path):
     assert source["completed_realizations"] == 12
     for filename, output, count in [("evaluation.yaml", "evaluation", 12),
                                     ("experiment.yaml", "experiment", 144)]:
-        path = evaluate_ensemble(example / filename, inventories, tmp_path / output)
+        path = stream_ensemble(inventories, example / filename, tmp_path / output,
+                               source_kind="inventory", retention="detailed")
         result = json.loads(path.read_text(encoding="utf-8"))
         assert result["status"] == "complete"
-        assert result["completed_realizations"] == 12
-        assert len(list(path.parent.glob("evaluation_*.json"))) == count
+        assert result["completed_inventories"] == 12
+        assert result["completed_evaluations"] == count
+        assert len(list(iter_retained_evaluations(path.parent))) == count
         summary = json.loads((path.parent / "summary.json").read_text(encoding="utf-8"))
         assert summary["bmp_count"]["n"] == 12
-        assert summary["targets"]["recharge_goal"]["n"] == count
+        assert summary["decisions"]["targets"]["recharge_goal"]["n"] == count
     assert json.loads(manifest.read_text(encoding="utf-8")) == source
     from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
     import yaml
     analysis = yaml.safe_load((example / "analysis.yaml").read_text(encoding="utf-8"))
-    analysis["strategies"][0].update(inventory_dir="inventories", evaluation_dir="experiment")
+    analysis["strategies"][0] = {"name": "illustrative_strategy", "results_dir": "experiment"}
     config_path = tmp_path / "analysis.yaml"
     config_path.write_text(yaml.safe_dump(analysis), encoding="utf-8")
     report_path = analyze_strategies(config_path, tmp_path / "decision_report.json")
     report = json.loads(report_path.read_text(encoding="utf-8"))["strategies"][0]
-    assert report["implementation"]["n_inventories"] == 12
+    assert report["evaluated_implementation"]["n_inventories"] == 12
     assert report["decisions"]["n_evaluations"] == 144
     assert len(report["decisions_by_parameter_set"]) == 3
 
@@ -105,7 +108,7 @@ def test_example_configuration_is_documented_and_valid(path):
     assert cfg["feedlot_bmp_cps"] == [313]
     assert Path(cfg["manure_loading"]["excretion_factors"]).is_file()
     for key in ("domain", "parcels", "outlets", "huc_parameters", "bmp_efficiency",
-                "bmp_cost", "animal_operations", "bmp_sel"):
+                "animal_operations"):
         if cfg.get(key):
             assert Path(cfg[key]).is_file(), f"{path.name}: {key}"
 
@@ -193,7 +196,6 @@ def test_canonical_east_fork_studies(tmp_path):
     from basin_bmp_sim.common.io import read_config
     import yaml
     assert len(MODEL_CONFIGS) == 4
-    assert not (EXAMPLES / 'native').exists()
     assert not (EXAMPLES / 'inputs').exists()
     assert not (EXAMPLES / 'studies').exists()
     assert not (EXAMPLES / 'shared').exists()
@@ -234,7 +236,7 @@ def test_east_fork_parameterization_is_portable(path, tmp_path):
     resolve_config_paths(cfg, model)
     validate_config(cfg)
     for key in ("domain", "parcels", "outlets", "huc_parameters", "bmp_efficiency",
-                "bmp_cost", "animal_operations", "bmp_sel"):
+                "animal_operations"):
         if cfg.get(key):
             asset = Path(cfg[key]).resolve(strict=True)
             assert asset.is_relative_to(local), key

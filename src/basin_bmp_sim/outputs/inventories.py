@@ -6,13 +6,12 @@ import re
 
 import yaml
 
-from basin_bmp_sim.common.io import decode_yaml
 from basin_bmp_sim.common.json_io import decode_json, replace_reserved_json, write_json
 from basin_bmp_sim.common.provenance import (
     _file_content_sha256, read_bytes_with_sha256, read_verified_bytes, source_file_sha256,
 )
 from basin_bmp_sim.common.validation import integer
-from basin_bmp_sim.domain.inventory import INVENTORY_SCHEMA_VERSION, validate_inventory
+from basin_bmp_sim.domain.inventory import INVENTORY_SCHEMA_VERSION
 
 
 INVENTORY_PATTERN = "inventory_{realization_id}.json"
@@ -24,7 +23,7 @@ def inventory_filename(realization_id: int) -> str:
     Parameters
     ----------
     realization_id : int
-        Positive one-based physical inventory or native realization identifier.
+        Positive one-based physical inventory identifier.
 
     Returns
     -------
@@ -59,7 +58,7 @@ def stage_inventory_ensemble(
     seed_policy : str
         Identifier of the physical inventory seed-derivation policy.
     requested : int
-        Number of physical inventories or annual realizations requested.
+        Number of physical inventories requested.
     landscape_sha256 : str
         Digest identifying the resolved physical landscape.
     software : dict
@@ -171,7 +170,7 @@ def read_inventory(root, realization_id, hashes):
     root : pathlib.Path
         Resolved directory containing the run artifacts.
     realization_id : int
-        Positive one-based physical inventory or native realization identifier.
+        Positive one-based physical inventory identifier.
     hashes : mapping of str to str
         Expected artifact SHA-256 digests keyed by filename.
 
@@ -248,31 +247,3 @@ def inventory_source(root):
         if source_file_sha256(root / name) != expected:
             raise ValueError(f"Inventory hash mismatch: {name}")
     return manifest["requested_realizations"], hashes, digest
-
-
-def load_inventories(root):
-    """Load verified records and the strategy snapshot used to generate them.
-
-    Parameters
-    ----------
-    root : pathlib.Path
-        Resolved directory containing the run artifacts.
-
-    Returns
-    -------
-    tuple
-        Physical records by ID, resolved strategy, record-file hashes and
-        inventory manifest digest.
-    """
-    manifest, digest = _inventory_manifest(root)
-    hashes = manifest["inventory_sha256"]
-    if "resolved_strategy_sha256" in manifest:
-        strategy = read_verified_bytes(root / "resolved_strategy.yaml", manifest["resolved_strategy_sha256"])
-    else:
-        strategy = read_verified_bytes(root / "strategy.yaml", manifest["strategy_sha256"])
-    inventories = {}
-    for i in range(1, manifest["requested_realizations"] + 1):
-        inv, _ = read_inventory(root, i, hashes)
-        validate_inventory(inv)
-        inventories[i] = inv
-    return inventories, decode_yaml(strategy), hashes, digest

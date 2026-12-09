@@ -1,4 +1,4 @@
-"""Model-independent, replayable BMP placement designs.
+"""Model-independent physical BMP placement designs.
 
 The existing wetland and grassed-waterway design heuristics are retained
 exactly. No water-quality state is consulted here. Only geometry, upstream
@@ -32,14 +32,14 @@ DESIGN_FAMILIES = frozenset({"infield", "grassed", "wetland"})
 
 
 def sample_bmp_design(ctx: Any, parcel_idx: int, cps: int, *, family: str | None = None) -> BMPDesign:
-    """Sample one BMP's design, preserving original drawing order and rules.
+    """Construct one physical design using the configured geometry assumptions.
 
-    Native annual execution calls this after efficiency/failure draws to preserve its
-    RNG sequence. Standalone generation has no scientific response draws.
+    Design sampling uses only physical state and its random stream. Scientific
+    loading, efficiency and failure draws occur later during evaluation.
 
     Parameters
     ----------
-    ctx : AnnualPlacementContext or object
+    ctx : object
         Placement context providing ordered site/practice candidates,
         eligibility, physical dimensions, configuration, RNG, and selection
         cursors; scientific loads are not required.
@@ -56,8 +56,7 @@ def sample_bmp_design(ctx: Any, parcel_idx: int, cps: int, *, family: str | None
     -------
     BMPDesign
         Realized immutable design containing physical metadata, treated parcel
-        fractions, and the cost quantity in hectares. Design sampling preserves
-        the native random-draw order.
+        fractions, and the cost quantity in hectares.
     """
     family = design_family(cps) if family is None else family
     if family not in DESIGN_FAMILIES:

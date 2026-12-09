@@ -1,6 +1,5 @@
 # Master study: execution, implementation alternatives and decision analysis.
 schema_version: 1
-workflow: streaming
 evaluation: evaluation.yaml
 strategy_defaults:
   schema_version: 1
@@ -20,7 +19,7 @@ strategies:
   max_placements: 20
   practices:
   - 340
-streaming:
+execution:
   retention: summary
   workers: 1
   batch_size: 2

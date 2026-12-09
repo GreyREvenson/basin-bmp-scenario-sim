@@ -1,8 +1,7 @@
-"""Shared parcel/BMP eligibility for deterministic and stochastic placement.
+"""Track explicit physical eligibility and exhausted sites during sampling.
 
-Eligibility is a property of a parcel/CPS combination, independent of the
-algorithm that chooses among eligible combinations. Keep additional siting
-rules in ``eligible_indices`` so both selection modes use the same rules.
+A site/practice pair can be accepted once. Positive site and practice weights
+make eligible pairs selectable; no scientific model state enters these rules.
 """
 
 from __future__ import annotations
@@ -14,38 +13,16 @@ import numpy as np
 
 
 class BMPEligibilityPool:
-    """Track feasible placements and exclude exhausted parcels from sampling.
-
-    Parameters
-    ----------
-    selection_pids : Sequence[str]
-        The BMP-placement universe (not the full hydrologic parcel universe).
-    bmp_cps : Sequence[int]
-        Configured CPS codes, in the same order as ``bmp_probabilities``.
-    bmp_probabilities : Sequence[float]
-        Relative conditional weights for stochastic BMP selection.
-    feedlot_bmp_cps : Iterable[int]
-        CPS codes restricted to AFO host parcels.
-    afo_host_pids : Iterable[str]
-        Parcel IDs hosting AFOs.
-    parcel_probabilities : Sequence[float]
-        Relative weights for stochastic parcel selection.
-    deterministic_parcels, deterministic_bmps : bool
-        Selection strategies; eligibility rules are shared between them.
-    """
+    """Track eligible physical pairs and exclude exhausted sites from sampling."""
 
     def __init__(
         self,
         selection_pids: Sequence[str],
         bmp_cps: Sequence[int],
         bmp_probabilities: Sequence[float],
-        feedlot_bmp_cps: Iterable[int],
-        afo_host_pids: Iterable[str],
         parcel_probabilities: Sequence[float],
         *,
-        deterministic_parcels: bool = False,
-        deterministic_bmps: bool = False,
-        eligible_cps_by_pid: Mapping[str, Iterable[int]] | None = None,
+        eligible_cps_by_pid: Mapping[str, Iterable[int]],
     ) -> None:
         """Prepare the physical site/practice eligibility state for one realization.
 
@@ -58,21 +35,10 @@ class BMPEligibilityPool:
         bmp_probabilities : Sequence[float]
             Relative practice-selection weights aligned with configured practice
             codes.
-        feedlot_bmp_cps : Iterable[int]
-            Practice codes explicitly configured to target feedlot sources.
-        afo_host_pids : Iterable[str]
-            Parcels hosting configured animal feeding operations.
         parcel_probabilities : Sequence[float]
             Relative site-selection weights aligned with selection identifiers.
-        deterministic_parcels : bool
-            Whether parcel or practice selection follows configured order instead
-            of weighted random draws.
-        deterministic_bmps : bool
-            Whether parcel or practice selection follows configured order instead
-            of weighted random draws.
-        eligible_cps_by_pid : Mapping[str, Iterable[int]] | None
-            Explicit physical practice eligibility by site; ``None`` uses the
-            default site rules.
+        eligible_cps_by_pid : Mapping[str, Iterable[int]]
+            Explicit eligible practice codes for each physical selection site.
         """
         self.selection_pids = tuple(str(pid) for pid in selection_pids)
         self.bmp_cps = tuple(int(cps) for cps in bmp_cps)
@@ -82,13 +48,9 @@ class BMPEligibilityPool:
             raise ValueError("BMP CPS codes and selection probabilities must align")
         if len(self.parcel_probabilities) != len(self.selection_pids):
             raise ValueError("Parcel IDs and selection probabilities must align")
-        self.feedlot_bmp_cps = {int(cps) for cps in feedlot_bmp_cps}
-        self.afo_host_pids = {str(pid) for pid in afo_host_pids}
-        self.eligible_cps_by_pid = (None if eligible_cps_by_pid is None else
-                                    {str(pid): frozenset(codes) for pid, codes in eligible_cps_by_pid.items()})
-        self.deterministic_parcels = bool(deterministic_parcels)
-        self.deterministic_bmps = bool(deterministic_bmps)
-        self._deterministic_cps_order = tuple(sorted(set(self.bmp_cps)))
+        self.eligible_cps_by_pid = {
+            str(pid): frozenset(codes) for pid, codes in eligible_cps_by_pid.items()
+        }
         self.applied_by_pid: dict[str, set[int]] = defaultdict(set)
         self._selection_indices_by_pid: dict[str, list[int]] = defaultdict(list)
         for idx, pid in enumerate(self.selection_pids):
@@ -105,8 +67,8 @@ class BMPEligibilityPool:
     def eligible_indices(self, pid: str) -> list[int]:
         """Indices of CPS codes physically eligible on ``pid``.
 
-        A CPS cannot be repeated on a parcel, and feedlot-only BMPs require
-        an AFO host parcel. This is the *only* place for siting rules.
+        The supplied mapping owns siting constraints. Previously accepted
+        pairs are excluded regardless of their remaining probability weights.
 
         Parameters
         ----------
@@ -124,16 +86,14 @@ class BMPEligibilityPool:
         return [
             idx for idx, cps in enumerate(self.bmp_cps)
             if cps not in applied
-            and (self.eligible_cps_by_pid is None or cps in self.eligible_cps_by_pid.get(pid, ()))
-            and (cps not in self.feedlot_bmp_cps or pid in self.afo_host_pids)
+            and cps in self.eligible_cps_by_pid.get(pid, ())
         ]
 
     def selectable_indices(self, pid: str) -> list[int]:
-        """Eligible CPS indices with positive probability if BMPs are random.
+        """Return eligible practice indices with positive sampling weight.
 
-        A zero BMP probability does not make a practice physically ineligible:
-        deterministic BMP order may still select it. In stochastic mode it
-        cannot be drawn, so it cannot keep a parcel active.
+        A zero weight preserves physical eligibility but excludes sampling;
+        such a practice cannot keep an exhausted site active.
 
         Parameters
         ----------
@@ -144,11 +104,9 @@ class BMPEligibilityPool:
         Returns
         -------
         list[int]
-            Eligible CPS indices with positive probability if BMPs are random.
+            Eligible practice indices with positive sampling weight.
         """
         eligible = self.eligible_indices(pid)
-        if self.deterministic_bmps:
-            return eligible
         return [idx for idx in eligible if np.isfinite(self.bmp_probabilities[idx])
                 and self.bmp_probabilities[idx] > 0.0]
 
@@ -163,11 +121,8 @@ class BMPEligibilityPool:
         Returns
         -------
         bool
-            Whether the selection row is usable under deterministic selection or
-            carries positive stochastic parcel weight.
+            Whether the selection row carries finite positive sampling weight.
         """
-        if self.deterministic_parcels:
-            return True
         weight = self.parcel_probabilities[selection_index]
         return bool(np.isfinite(weight) and weight > 0.0)
 
@@ -181,40 +136,33 @@ class BMPEligibilityPool:
         """
         return np.flatnonzero(self._active)
 
-    def select_bmp(self, pid: str, rng: np.random.Generator, cursor: int) -> tuple[int, int]:
-        """Select a BMP after parcel selection; return CPS and updated cursor.
+    def select_bmp(self, pid: str, rng: np.random.Generator) -> int:
+        """Choose a practice conditional on one selected site's eligibility.
 
         Parameters
         ----------
         pid : str
-            Canonical parcel identifier; a host identifies the physical placement
-            site.
+            Canonical physical site identifier.
         rng : np.random.Generator
-            Random generator for the current evaluation or selection step.
-        cursor : int
-            Current position in the deterministic practice-selection sequence.
+            Generator supplying this inventory's physical selection draws.
 
         Returns
         -------
-        tuple of int
-            Selected conservation-practice code and updated deterministic practice
-            cursor, respectively.
+        int
+            Selected practice code from the site's positive-weight candidates.
+
+        Raises
+        ------
+        ValueError
+            If no selectable practice remains at the supplied site.
         """
         indices = self.selectable_indices(pid)
         if not indices:
             raise ValueError(f"Parcel {pid} has no selectable BMPs")
-        if self.deterministic_bmps:
-            eligible = {self.bmp_cps[i] for i in indices}
-            for offset in range(len(self._deterministic_cps_order)):
-                idx = (cursor + offset) % len(self._deterministic_cps_order)
-                cps = self._deterministic_cps_order[idx]
-                if cps in eligible:
-                    return cps, idx + 1
-            raise AssertionError("Active BMP eligibility pool has no deterministic choice")
         probabilities = self.bmp_probabilities[indices]
         probabilities = probabilities / probabilities.sum()
         selected = int(rng.choice(len(indices), p=probabilities))
-        return self.bmp_cps[indices[selected]], cursor
+        return self.bmp_cps[indices[selected]]
 
     def record_placement(self, pid: str, cps: int) -> None:
         """Consume a parcel/CPS combination after successful implementation.

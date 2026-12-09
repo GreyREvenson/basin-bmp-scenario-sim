@@ -4,14 +4,14 @@ Use the deterministic statistical study to check installation and compare two co
 
 ## Uncertainty-informed water-quality planning tutorial
 
-**Start with the six-evaluation smoke study.** From the repository root, install the model and plotting dependencies with `python -m pip install -e ".[native]"`. Choose a fresh output directory and run these two commands.
+**Start with the six-evaluation smoke study.** From the repository root, install the model and plotting dependencies with `python -m pip install -e ".[annual]"`. Choose a fresh output directory and run these two commands.
 
 ```bash
 basin-bmp-run examples/east_fork/statistical/deterministic/study.yaml outputs/east_fork_smoke_study
 basin-bmp-report outputs/east_fork_smoke_study
 ```
 
-The first command runs both strategies. One allows up to 20 cover crop placements per inventory and the other allows 10. Each strategy file defines 12 possible realizations. The study streams only the three IDs selected in `evaluation.yaml` (1, 2 and 3). Scientific inputs and design assumptions are fixed while parcel placement can vary. Each inventory receives one evaluation of annual total nitrogen (TN), total phosphorus (TP) and total suspended solids (TSS) export at outlet `1`.
+The first command runs both strategies. One allows up to 20 cover crop placements per inventory and the other allows 10. Each strategy file defines 12 possible realizations. The study generates and evaluates only the three inventory IDs selected in `evaluation.yaml` (1, 2 and 3). Scientific inputs and design assumptions are fixed while parcel placement can vary. Each inventory receives one evaluation of annual total nitrogen (TN), total phosphorus (TP) and total suspended solids (TSS) export at outlet `1`.
 
 The second command verifies the completed study and produces its report. Open `outputs/east_fork_smoke_study/report/decision_report.json` and compare each strategy's `decisions.targets` with `decisions.joint_budget_targets`. In the shipped, seeded example, both strategies meet the 100 kg/yr TN reduction target in all three evaluations. Adding the $20,000 budget changes the count to zero of three for the 20-placement strategy and two of three for the 10-placement strategy. Each outcome changes the fraction by one third. This is enough to check the meaning of the two measures.
 
@@ -19,7 +19,7 @@ Open `report/figures/plot_index.json` under the same study directory to find the
 
 ## Choose a study
 
-All four studies use summary-only streaming. The table counts distinct inventories **evaluated per strategy**. Total evaluations are the product of strategies, evaluated inventories per strategy, parameter sets and replicates per set.
+All four studies use the common batch engine with `execution.retention: summary`. The table counts distinct inventories **evaluated per strategy**. Total evaluations are the product of strategies, evaluated inventories per strategy, parameter sets and replicates per set.
 
 | Study configuration | Strategies and maximum placements per inventory | Inventories per strategy | Parameter sets × replicates | Total evaluations | Scientific configuration |
 |---|---|---:|---:|---:|---|
@@ -56,18 +56,44 @@ basin-bmp-report outputs/east_fork_preview
 
 The preview evaluates 9 distinct inventories across the three strategies and produces 36 evaluations. It exercises the same placement limits, targets and budget grid as the full demonstration. Use the preview to check how to read the report before running the larger experiment.
 
-### Streaming and comparing management strategies
+### Retain and reuse inventories for formulation comparisons
 
-Each completed study records its plan and manifest at the root and its strategy outputs under `runs/`. Reporting reads the saved results. To resume an interrupted streaming study, repeat its run command with `--resume`. To produce another report from a completed study, pass a fresh directory with `basin-bmp-report STUDY_DIR --output-dir NEW_REPORT_DIR`.
+Each completed study records its resolved plan and completion metadata at the root, with one named ensemble under each `runs/` subdirectory. Reporting reads the saved results. To resume an interrupted study, repeat its run command with `--resume`. To produce another report with the completed study's saved settings, pass a fresh directory with `basin-bmp-report STUDY_DIR --output-dir NEW_REPORT_DIR`.
 
-For a comparison that evaluates identical physical inventories with different scientific formulations, copy a study, set `workflow` to `decoupled` and remove the `streaming` block. Run it in a fresh directory to retain the inventories. Then reuse those inventories with the second evaluation configuration and a compatible scientific landscape. See the [study execution guide](../../docs/study_execution.md), [fixed-inventory evaluation guide](../../docs/bundled_models/annual_execution.md) and [ensemble analysis guide](../../docs/ensemble_analysis.md).
+For a formulation comparison, copy the chosen study and its local inputs. Set `execution.retention` to `detailed`, keep the other execution settings, and run it in a fresh output directory. This saves every evaluated physical inventory in its run database. In a second study, select another compatible evaluation definition and point each `inventory_source` entry to a completed run directory from the first study, such as `outputs/retained_study/runs/up_to_20_placements`. Paths resolve relative to the second study YAML. The second run reads the original placements, designs, costs and IDs; it does not generate replacements. The same workers, batching and resume controls remain available. See the [complete reuse example](../../docs/study_execution.md#reuse-identical-inventories) and [scientific compatibility requirements](../../docs/bundled_models/annual_execution.md#compatible-physical-and-scientific-inputs).
+
+Changing a target or comparison budget can use the existing responses instead of new model evaluations. For a run with complete retained response records, create a separate analysis configuration with `analysis_mode: records`. This supports new scalar target, budget and cost-effectiveness questions and exact distributions for retained metrics. Curve reconstruction additionally requires complete full inventories and their individual BMP contributions or actual modeled sequence states. A new records-analysis `trajectory` block can choose new budgets, count grids and history retention. The default summary analysis uses the original decision settings. See [ensemble analysis](../../docs/ensemble_analysis.md#analyze-completed-runs) for the record requirements and commands.
+
+### Inspect scientific tables and actual ordered effects
+
+For a diagnostic run, copy the entire small `statistical/deterministic`
+parameterization directory to `local_studies/east_fork_diagnostics`. In its
+`evaluation.yaml`, add `diagnostics: true`. In its `study.yaml`, set
+`execution.retention: detailed` and `analysis.analysis_mode: records`. Keep the
+existing settings and scientific inputs. Optionally add `history: all` inside
+the evaluation's existing `trajectory` block to retain all six ordered paths.
+
+```bash
+basin-bmp-run local_studies/east_fork_diagnostics/study.yaml outputs/east_fork_diagnostics
+basin-bmp-report outputs/east_fork_diagnostics --diagnostics
+```
+
+The report's `diagnostics/index.json` identifies CSV tables for parcel loads,
+BMP effects and AFO accounting, with inventory, parameter-set and replicate
+identifiers on every row. The retained evaluation also includes actual modeled
+outlet values after each original-order BMP. These paths describe the model's
+serial response; a reordered plan or arbitrary subset still requires another
+evaluation. The [annual diagnostic guide](../../docs/bundled_models/annual_execution.md#scientific-diagnostics)
+explains the tables, optional positive outlet-mean references and memory/storage
+tradeoffs. Full parcel tables for 3,000 evaluations can be much larger than a
+summary report, so choose retained detail to match the planned analysis.
 
 ## Inputs and model options
 
-Each parameterization directory contains its own inputs. `study.yaml` defines the management alternatives and analysis, `evaluation.yaml` defines the experiment and metrics, and `formulation.yaml` selects the model settings and scientific data. The deterministic statistical study references reusable strategies under `strategies/`. The other studies define strategies inline. When copying a study, include the local GeoPackages, CSVs and reference files. See the [configuration guide](../../docs/bundled_models/input_output_reference.md) and [GIS workflow](../../docs/standalone_generation.md).
+Each parameterization directory contains its own inputs. `study.yaml` defines the management alternatives and analysis, `evaluation.yaml` defines the experiment and metrics, and `formulation.yaml` selects the model settings and scientific data. The deterministic statistical study references reusable strategies under `strategies/`. The other studies write each strategy's settings directly in `study.yaml`, with shared physical inputs under `strategy_defaults`. When copying a study, include the local GeoPackages, CSVs and reference files. See the [configuration guide](../../docs/bundled_models/input_output_reference.md) and [GIS workflow](../../docs/standalone_generation.md).
 
 All four studies include mass-based loading from illustrative animal feeding operations (AFOs). The animal populations and feedlot efficiencies are fixed. The statistical calculations assume their background loads exclude these added sources. The study strategies place field practices. To study a feedlot intervention (CPS 313), specify eligible AFO features and supply the facility cost if the comparison uses cost objectives. See the [AFO input metadata](../../docs/bundled_models/animal_feeding_operations.md) and [feedlot evaluation guide](../../docs/bundled_models/annual_execution.md#animal-feeding-operations-and-features).
 
-The same four `formulation.yaml` files support native annual runs with feedback between placement and response. Their native placement settings apply to that workflow. PLET/RUSLE also includes an alternative concentration-increment input under `plet_rusle/reference/`. See the [native commands](../../docs/study_execution.md) and [alternative AFO configuration](../../docs/bundled_models/animal_feeding_operations.md#bundled-examples-and-inspection).
+The four `formulation.yaml` files contain scientific settings only. Inventory design, selection and costs belong in the strategy inputs; execution and retention belong in the study. PLET/RUSLE also includes an alternative concentration-increment input under `plet_rusle/reference/`; see [alternative AFO configuration](../../docs/bundled_models/animal_feeding_operations.md#bundled-examples-and-inspection).
 
-With the development and native extras installed, `python -m pytest scripts/test_water_quality_integration.py` checks common field and feedlot inventories across the bundled formulations and exercises streaming and decoupled analysis.
+With the development and annual extras installed, `python -m pytest scripts/test_water_quality_integration.py` checks common field and feedlot inventories across the bundled formulations and exercises generated and saved inventory sources through the common database workflow.

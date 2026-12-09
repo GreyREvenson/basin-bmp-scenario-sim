@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 
 from basin_bmp_sim.analysis.evaluation_summaries import statistics, summarize_inventory_attributes
-from basin_bmp_sim.analysis.objectives import metric_value, target_attained
+from basin_bmp_sim.analysis.decision_support import decision_summary
 from basin_bmp_sim.common.validation import finite
 
 
@@ -27,12 +27,13 @@ def summarize_targets(results, targets):
     """
     if not results:
         raise ValueError("Cannot summarize targets for an empty ensemble")
-    summary = {}
-    for target in targets:
-        count = sum(target_attained(metric_value(row, target), target) for row in results)
-        summary[target["name"]] = {"definition": target, "n": len(results), "attained": count,
-                                   "fraction": count / len(results)}
-    return summary
+    decisions = decision_summary(results, targets)['targets']
+    return {
+        target['name']: {'definition': target, 'n': decisions[target['name']]['n'],
+                         'attained': decisions[target['name']]['attained'],
+                         'fraction': decisions[target['name']]['fraction_lower']}
+        for target in targets
+    }
 
 
 def crossed_variance(values):

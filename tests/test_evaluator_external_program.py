@@ -1,9 +1,11 @@
-"""Exercise a file/program integration through the public evaluation runner."""
+"""Exercise an external program through the shared ensemble execution engine."""
 from __future__ import annotations
 
+from contextlib import closing
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 
@@ -11,6 +13,11 @@ import pytest
 import yaml
 
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
+from basin_bmp_sim.outputs.streaming import (
+    iter_retained_evaluations,
+    iter_retained_inventories,
+    load_streaming_summary,
+)
 from executable_evaluator_fixture import METRICS
 
 
@@ -19,7 +26,7 @@ PROGRAM = ROOT / "tests/fixtures/evaluator_external_program.py"
 
 
 def _read(path):
-    """Read a JSON result or manifest from the test output directory.
+    """Read a JSON inventory or external-program audit record.
 
     Parameters
     ----------
@@ -99,8 +106,9 @@ def _run(tmp_path, inventories, name, *, fail_inventory=None):
         [str(ROOT / "src"), str(ROOT / "tests"), env.get("PYTHONPATH", "")]
     )
     completed = subprocess.run(
-        [sys.executable, "-m", "basin_bmp_sim.execution.evaluate_inventory",
-         str(source), str(inventories), str(output)],
+        [sys.executable, "-m", "basin_bmp_sim.execution.stream_inventory",
+         str(inventories), str(source), str(output), "--source-kind", "inventory",
+         "--retention", "detailed", "--batch-size", "1"],
         env=env, cwd=tmp_path, capture_output=True, text=True, check=False,
     )
     return completed, output, audit
@@ -117,11 +125,17 @@ def test_external_program_contract_isolation_and_cleanup(tmp_path):
     inventories = _prepare(tmp_path)
     first, output, audit = _run(tmp_path, inventories, "first")
     assert first.returncode == 0, first.stdout + first.stderr
-    manifest = _read(output / "run_manifest.json")
+    manifest, summary, _ = load_streaming_summary(output)
     assert manifest["status"] == "complete"
     assert manifest["evaluator_rng_policy"] == "external-program-fixture-seed-v1"
-    assert manifest["input_files"]["program"][0]["path"] == str(PROGRAM.resolve())
-    assert manifest["software"]["external_factory_source"]["sha256"]
+    assert manifest["provenance"]["assets"]["program"][0]["path"] == str(PROGRAM.resolve())
+    assert manifest["provenance"]["software"]["external_factory_source"]["sha256"]
+    assert summary["n_inventories"] == summary["n_evaluations"] == 2
+    rows = {row["realization_id"]: row for row in iter_retained_evaluations(output)}
+    assert set(rows) == {1, 2}
+    assert list(iter_retained_inventories(output)) == [
+        _read(inventories / f"inventory_{i}.json") for i in (1, 2)
+    ]
 
     workdirs = []
     for i in (1, 2):
@@ -131,7 +145,7 @@ def test_external_program_contract_isolation_and_cleanup(tmp_path):
         assert request["inventory"] == _read(inventories / f"inventory_{i}.json")
         amount = sum(t["fraction"] for p in request["inventory"]["placements"]
                      for t in p["design"]["treated"]) + request["seed"] % 7
-        result = _read(output / f"evaluation_{i}.json")
+        result = rows[i]
         assert result["values"]["event_recharge_proxy"]["basin"] == {
             "baseline": 100.0, "scenario": 100.0 + amount,
             "change": pytest.approx(amount),
@@ -144,10 +158,7 @@ def test_external_program_contract_isolation_and_cleanup(tmp_path):
 
     second, repeated, _ = _run(tmp_path, inventories, "repeat")
     assert second.returncode == 0, second.stdout + second.stderr
-    for i in (1, 2):
-        assert (output / f"evaluation_{i}.json").read_bytes() == (
-            repeated / f"evaluation_{i}.json"
-        ).read_bytes()
+    assert list(iter_retained_evaluations(output)) == list(iter_retained_evaluations(repeated))
 
 
 def test_external_program_failure_closes_and_leaves_incomplete_run(tmp_path):
@@ -165,8 +176,12 @@ def test_external_program_failure_closes_and_leaves_incomplete_run(tmp_path):
     assert completed.returncode != 0
     assert "External program failed with exit code 7" in completed.stderr
     assert "deliberate external fixture failure" in completed.stderr
-    assert _read(output / "run_manifest.json")["status"] == "incomplete"
+    assert not (output / "run_manifest.json").exists()
     assert not (output / "summary.json").exists()
+    with closing(sqlite3.connect(output / "stream.sqlite")) as database:
+        assert database.execute("SELECT next_index,status FROM checkpoint").fetchone() == (1, "running")
+        assert database.execute("SELECT inventory_id FROM evaluations").fetchall() == [(1,)]
+        assert database.execute("SELECT inventory_id FROM inventories").fetchall() == [(1,)]
     closed = _read(audit / "closed.json")
     assert closed["calls"] == 2
     assert not Path(closed["working_directory"]).exists()

@@ -1,7 +1,7 @@
 """Integration regressions at PLET/RUSLE-to-scenario boundaries."""
 
 from __future__ import annotations
-from basin_bmp_sim.config.annual import delivery, spatial, strategy
+from basin_bmp_sim.config.annual import delivery, spatial
 
 from types import SimpleNamespace
 
@@ -87,13 +87,6 @@ def _patch_loader_preamble(monkeypatch) -> None:
         "_load_parcel_outlets",
         lambda cfg, logger: pd.DataFrame({"pid": [1], "oid": ["O1"]}),
     )
-    monkeypatch.setattr(
-        strategy,
-        "_load_parcel_selection",
-        lambda cfg, parcels, logger: pd.DataFrame(
-            {"pid": [1], "probability": [1.0]}
-        ),
-    )
     monkeypatch.setattr(input_config, "_load_pollutants", lambda cfg: ["TN"])
     monkeypatch.setattr(input_config, "_load_cps", lambda cfg: [340])
     monkeypatch.setattr(
@@ -108,30 +101,13 @@ def _patch_loader_preamble(monkeypatch) -> None:
     )
 
 
-def test_removed_pathway_mode_key_is_rejected(monkeypatch) -> None:
-    """Ensure stale PLET configuration cannot silently imply old behavior.
+def test_removed_pathway_mode_key_is_rejected() -> None:
+    """Reject undeclared scientific configuration before reading model assets."""
+    from basin_bmp_sim.config.annual.settings import normalize_config, validate_config
 
-    Parameters
-    ----------
-    monkeypatch : pytest.MonkeyPatch
-        Fixture for temporarily replacing attributes, paths or environment values.
-    """
-    import logging
-
-    import pytest
-
-    from basin_bmp_sim.config.annual.inputs import load_and_validate_all
-
-    _patch_loader_preamble(monkeypatch)
-    cfg = {
-        "load_generation": {
-            "mode": "plet_rusle",
-            "pathway_mode": "derive_from_plet",
-        }
-    }
-
-    with pytest.raises(ValueError, match="load_generation.pathway_mode has been removed"):
-        load_and_validate_all(cfg, logging.getLogger("test_removed_pathway_mode"))
+    cfg = normalize_config({"load_generation": {"mode": "plet_rusle", "pathway_mode": "derive_from_plet"}})
+    with pytest.raises(ValueError, match="Unknown load_generation"):
+        validate_config(cfg)
 
 
 def test_unknown_load_generation_mode_is_rejected(monkeypatch) -> None:

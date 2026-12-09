@@ -1,191 +1,82 @@
-"""Regression tests for cost-dependent BMP selection validation."""
+"""Current physical budgets require defined costs and never accept overspending."""
 
-from __future__ import annotations
-
-from contextlib import contextmanager
-from types import SimpleNamespace
-
-import numpy as np
-import pandas as pd
 import pytest
 
-from basin_bmp_sim.common.columns import COL_CPS, COL_PROBABILITY, COL_UNIT
-from basin_bmp_sim.domain.annual_input_keys import (
-    DATA_AVG_AREA_HA,
-    DATA_AVG_PERIM_M,
-    DATA_BMP_COST,
-    DATA_CPS,
-)
-from basin_bmp_sim.bmp_generation.costs import _estimate_costs_for_probabilities
-from basin_bmp_sim.bmp_generation.costs import _select_cost_rate_median
+from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 
 
-class DummyLogger:
-    """Minimal logger implementing the interface used by cost helpers."""
-
-    def log(self, *args, **kwargs):
-        """Accept a log message in the test logger.
-
-        Parameters
-        ----------
-        *args : tuple
-            Positional arguments accepted by the fixture or patched callable.
-        **kwargs : dict
-            Keyword options used to configure the synthetic input or patched call.
-        """
-        return None
-
-    def verbose(self, *args, **kwargs):
-        """Accept a verbose-level message in the test logger.
-
-        Parameters
-        ----------
-        *args : tuple
-            Positional arguments accepted by the fixture or patched callable.
-        **kwargs : dict
-            Keyword options used to configure the synthetic input or patched call.
-        """
-        return None
-
-    def warning(self, *args, **kwargs):
-        """Accept a warning-level message in the test logger.
-
-        Parameters
-        ----------
-        *args : tuple
-            Positional arguments accepted by the fixture or patched callable.
-        **kwargs : dict
-            Keyword options used to configure the synthetic input or patched call.
-        """
-        return None
-
-    def info(self, *args, **kwargs):
-        """Accept a info-level message in the test logger.
-
-        Parameters
-        ----------
-        *args : tuple
-            Positional arguments accepted by the fixture or patched callable.
-        **kwargs : dict
-            Keyword options used to configure the synthetic input or patched call.
-        """
-        return None
-
-
-def _model(cost_df: pd.DataFrame | None, cps: list[int]) -> SimpleNamespace:
-    """Build the model double used to validate cost-based selection.
+def _strategy(components=None, budget=None):
+    """Define two eligible field placements and an optional generation budget.
 
     Parameters
     ----------
-    cost_df : pd.DataFrame | None
-        BMP cost components used by the fixture.
-    cps : list[int]
-        Conservation practice code selected for the test.
+    components : list of dict or None, optional
+        Additive cost definitions; None leaves implementation cost unknown.
+    budget : float or None, optional
+        USD limit imposed before accepting a placement.
 
     Returns
     -------
-    SimpleNamespace
-        Constructed or selected ``model`` fixture value.
+    dict
+        Physical strategy configuration with two equally weighted fields.
     """
-    model = SimpleNamespace(
-        logger=DummyLogger(),
-        data={
-            DATA_BMP_COST: cost_df,
-            DATA_CPS: cps,
-            DATA_AVG_AREA_HA: 2.0,
-            DATA_AVG_PERIM_M: 100.0,
-        },
-    )
-    model._select_cost_rate_median = lambda row, cps=None: _select_cost_rate_median(
-        model, row, cps=cps
-    )
-    return model
+    practice = {'cps': 340, 'weight': 1}
+    if components is not None:
+        practice['cost_components'] = components
+    config = {'schema_version': 1, 'base_seed': 42, 'n_realizations': 1,
+              'max_placements': 2, 'practices': [practice],
+              'parcels': [{'pid': pid, 'area_ha': 1, 'perim_m': 400,
+                           'weight': 1, 'eligible_cps': [340]} for pid in ('a', 'b')]}
+    if budget is not None:
+        config['budget_usd'] = budget
+    return config
 
 
-def test_cost_based_selection_requires_cost_table() -> None:
-    """Verify cost based selection requires cost table."""
-    model = _model(None, [340, 590])
-
-    with pytest.raises(
-        ValueError,
-        match="Cost-based BMP selection requires BMP cost data for every configured CPS",
-    ):
-        _estimate_costs_for_probabilities(model)
+def test_budget_requires_known_cost_for_every_selectable_practice():
+    """Unknown physical costs cannot be used to enforce a generation budget."""
+    with pytest.raises(ValueError, match='Budget requires'):
+        BMPStrategy(_strategy(budget=100))
+    inventory = BMPStrategy(_strategy()).generate(1, 42)
+    assert inventory['bmp_count'] == 2
+    assert inventory['total_cost_usd'] is None
 
 
-def test_cost_based_selection_rejects_missing_cps_cost_entry() -> None:
-    """Verify cost based selection rejects missing cps cost entry."""
-    costs = pd.DataFrame(
-        [{COL_CPS: 340, COL_UNIT: "usd/project", "value": 100.0}]
-    )
-    model = _model(costs, [340, 590])
+@pytest.mark.parametrize('budget,placements,total', [(100, 1, 70), (140, 2, 140)])
+def test_budget_acceptance_uses_complete_placement_cost(budget, placements, total):
+    """The inventory includes exact-budget placements and excludes overshoots.
 
-    with pytest.raises(
-        ValueError,
-        match=r"missing cost entries for cps=\[590\]",
-    ):
-        _estimate_costs_for_probabilities(model)
-
-
-def test_cost_based_selection_rejects_cost_row_without_usable_value() -> None:
-    """Verify cost based selection rejects cost row without usable value."""
-    costs = pd.DataFrame(
-        [
-            {COL_CPS: 340, COL_UNIT: "usd/project", "value": 100.0},
-            {
-                COL_CPS: 590,
-                COL_UNIT: "usd/project",
-                "value": np.nan,
-                "mean": np.nan,
-                "min": np.nan,
-                "max": np.nan,
-            },
-        ]
-    )
-    model = _model(costs, [340, 590])
-
-    with pytest.raises(ValueError, match="Could not determine finite cost rate for cps=590"):
-        _estimate_costs_for_probabilities(model)
+    Parameters
+    ----------
+    budget : float
+        Maximum permitted inventory cost in USD.
+    placements : int
+        Expected number of accepted physical placements.
+    total : float
+        Expected cost of those accepted placements in USD.
+    """
+    config = _strategy([{'unit': 'usd/project', 'statistics': {'value': 70}}], budget)
+    inventory = BMPStrategy(config).generate(1, 42)
+    assert inventory['bmp_count'] == placements
+    assert inventory['total_cost_usd'] == total
+    assert inventory['total_cost_usd'] <= budget
 
 
-def test_cost_based_selection_allows_blank_value_when_distribution_is_defined() -> None:
-    """Verify cost based selection allows blank value when distribution is defined."""
-    costs = pd.DataFrame(
-        [
-            {
-                COL_CPS: 340,
-                COL_UNIT: "usd/project",
-                "value": np.nan,
-                "min": 100.0,
-                "max": 200.0,
-            },
-            {COL_CPS: 590, COL_UNIT: "usd/project", "value": 300.0},
-        ]
-    )
-    model = _model(costs, [340, 590])
-
-    probabilities = _estimate_costs_for_probabilities(model)
-
-    assert probabilities[COL_CPS].tolist() == [340, 590]
-    assert probabilities[COL_PROBABILITY].sum() == pytest.approx(1.0)
-    # Representative costs are 150 and 300, so inverse-cost weighting is 2:1.
-    assert probabilities.loc[
-        probabilities[COL_CPS] == 340, COL_PROBABILITY
-    ].iloc[0] == pytest.approx(2.0 / 3.0)
+def test_explicit_zero_cost_is_distinct_from_unknown_cost():
+    """Defined zero cost permits physical placements under a zero budget."""
+    inventory = BMPStrategy(_strategy([], 0)).generate(1, 42)
+    assert inventory['bmp_count'] == 2
+    assert inventory['total_cost_usd'] == 0
+    assert all(row['cost_usd'] == 0 for row in inventory['placements'])
 
 
-def test_cost_based_selection_returns_finite_probabilities_with_complete_costs() -> None:
-    """Verify cost based selection returns finite probabilities with complete costs."""
-    costs = pd.DataFrame(
-        [
-            {COL_CPS: 340, COL_UNIT: "usd/ha", "value": 100.0},
-            {COL_CPS: 590, COL_UNIT: "usd/project", "value": 500.0},
-        ]
-    )
-    model = _model(costs, [340, 590])
+@pytest.mark.parametrize('statistics', [{'value': -1}, {'mean': 10}, {'min': 20, 'max': 10}])
+def test_invalid_cost_distributions_fail_before_sampling(statistics):
+    """Missing or nonphysical economic distributions fail during preparation.
 
-    probabilities = _estimate_costs_for_probabilities(model)
-
-    assert probabilities[COL_CPS].tolist() == [340, 590]
-    assert np.all(np.isfinite(probabilities[COL_PROBABILITY]))
-    assert probabilities[COL_PROBABILITY].sum() == pytest.approx(1.0)
+    Parameters
+    ----------
+    statistics : dict
+        Invalid cost statistics exercising bounds and distribution coverage.
+    """
+    with pytest.raises(ValueError):
+        BMPStrategy(_strategy([{'unit': 'usd/project', 'statistics': statistics}]))

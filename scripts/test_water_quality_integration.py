@@ -2,7 +2,7 @@
 
 These intentionally use the real parcel domain and illustrative scientific
 inputs, so they do not belong to the ordinary synthetic regression suite.
-Run from the repository root with the native and development extras installed:
+Run from the repository root with the annual and development extras installed:
     python -m pytest scripts/test_water_quality_integration.py
 """
 from pathlib import Path
@@ -58,8 +58,6 @@ def _config(name, concentration=False):
 
 @pytest.fixture(scope='module')
 def inventories(tmp_path_factory):
-    # Use one common clipped landscape, in the native domain's metric CRS,
-    # so each group evaluates exactly the same physical inventory.
     """Generate compatible physical inventories for water-quality integration.
 
     Parameters
@@ -110,7 +108,7 @@ def test_fixed_inventory_on_full_watershed(name, afo, concentration, inventories
         Shared physical inventory records from the module-scoped fixture.
     """
     cfg = _config(name, concentration)
-    science = PreparedAnnualInputs.from_loaded(cfg, load_and_validate_all(cfg, LOGGER, include_strategy=False), LOGGER)
+    science = PreparedAnnualInputs.from_loaded(cfg, load_and_validate_all(cfg, LOGGER), LOGGER)
     assert len(science.parcel_ids) > 1000
     inventory = inventories[afo]
     assert inventory['bmp_count'] == (2 if afo else 20)
@@ -127,7 +125,7 @@ def test_fixed_inventory_on_full_watershed(name, afo, concentration, inventories
 
 
 def test_end_to_end_water_quality_tutorial(tmp_path):
-    """Exercise the shipped GIS, fixed evaluation, streaming and decision configurations.
+    """Exercise generated/saved sources, diagnostic retention and current analysis.
 
     Parameters
     ----------
@@ -139,51 +137,73 @@ def test_end_to_end_water_quality_tutorial(tmp_path):
     from contextlib import closing
     import yaml
     from basin_bmp_sim.execution.generate_inventory import generate_inventories
-    from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
     from basin_bmp_sim.execution.stream_inventory import stream_ensemble
     from basin_bmp_sim.outputs.streaming import iter_retained_evaluations
     from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
 
     example = ROOT / 'examples/east_fork/statistical/deterministic'
-    inv, ev, stream, limited = [tmp_path / name for name in ('inv', 'ev', 'stream', 'limited')]
+    inv, saved, stream, limited = [tmp_path / name for name in ('inv', 'saved', 'stream', 'limited')]
     generate_inventories(example / 'strategies/cover_20.yaml', inv, gis_tables=True)
-    evaluate_ensemble(example / 'evaluation.yaml', inv, ev)
+    evaluation = yaml.safe_load((example / 'evaluation.yaml').read_text(encoding='utf-8'))
+    evaluation['input_files']['model_config'] = str(example / 'formulation.yaml')
+    evaluation['diagnostics'] = True
+    evaluation_path = tmp_path / 'evaluation.yaml'
+    evaluation_path.write_text(yaml.safe_dump(evaluation), encoding='utf-8')
     study = yaml.safe_load((example / 'study.yaml').read_text(encoding='utf-8'))
-    analysis = dict(schema_version=1, targets=yaml.safe_load((example / 'evaluation.yaml').read_text(encoding='utf-8'))['targets'],
-                    **study['analysis'])
-    options = dict(retention='summary', batch_size=2, budget_usd=analysis['budget_usd'],
+    analysis = dict(schema_version=1, targets=evaluation['targets'], **study['analysis'])
+    options = dict(batch_size=2, budget_usd=analysis['budget_usd'],
                    cost_effectiveness=analysis['cost_effectiveness'], quantile_sample_size=32)
-    stream_ensemble(example / 'strategies/cover_20.yaml', example / 'evaluation.yaml', stream,
-                    detail_ids=[1], **options)
-    stream_ensemble(example / 'strategies/cover_10.yaml', example / 'evaluation.yaml', limited, **options)
-    retained = list(iter_retained_evaluations(stream))
-    assert len(retained) == 1
-    for row in retained:
-        path = ev / f"evaluation_{row['realization_id']}_{row['parameter_set_id']}_{row['replicate_id']}.json"
-        assert row == json.loads(path.read_text(encoding='utf-8'))
+    stream_ensemble(inv, evaluation_path, saved, source_kind='inventory', retention='detailed', **options)
+    stream_ensemble(example / 'strategies/cover_20.yaml', evaluation_path, stream,
+                    retention='summary', detail_ids=[1], **options)
+    limited_evaluation = tmp_path / 'limited_evaluation.yaml'
+    limited_evaluation.write_text(yaml.safe_dump(dict(evaluation, diagnostics=False)), encoding='utf-8')
+    stream_ensemble(example / 'strategies/cover_10.yaml', limited_evaluation, limited,
+                    retention='summary', **options)
+    complete = list(iter_retained_evaluations(saved))
+    selected = list(iter_retained_evaluations(stream))
+    assert len(complete) == 3 and len(selected) == 1
+    assert selected[0] == next(row for row in complete if row['realization_id'] == 1)
+    assert len(selected[0]['diagnostics']['tables']['parcels']) > 1000
+    assert len(selected[0]['diagnostics']['sequence']) == 20
     with closing(sqlite3.connect(limited / 'stream.sqlite')) as db:
         for table in ('inventories', 'evaluations'):
             assert db.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0] == 0
-    analysis['strategies'] = [{'name': 'decoupled', 'inventory_dir': 'inv', 'evaluation_dir': 'ev'},
-                              {'name': 'streamed', 'stream_dir': 'stream'}]
+
+    analysis['strategies'] = [{'name': 'saved', 'results_dir': 'saved'},
+                              {'name': 'generated', 'results_dir': 'stream'}]
     path = tmp_path / 'analysis.yaml'
     path.write_text(yaml.safe_dump(analysis), encoding='utf-8')
     a, b = json.loads(analyze_strategies(path, tmp_path / 'report.json').read_text())['strategies']
-    assert a['implementation']['n_inventories'] == 12
     assert a['evaluated_implementation']['n_inventories'] == b['evaluated_implementation']['n_inventories'] == 3
     assert a['decisions']['n_evaluations'] == 3
     assert a['trajectories'] == b['trajectories']
+    assert a['trajectories']['semantics'] == 'sequential_model_states'
     assert b['distributions']['TN_export']['1']['change']['sample_size'] == 3
-    for key in ('targets', 'within_budget', 'joint_budget_all_targets'):
-        assert a['decisions'][key] == b['decisions'][key]
-    for metric, locations in a['metrics'].items():
-        for loc, quantities in locations.items():
-            for quantity, stats in quantities.items():
-                assert stats['mean'] == pytest.approx(b['metrics'][metric][loc][quantity]['pooled']['mean'])
-    config = dict(analysis, strategies=[dict(name=row['name'], stream_dir=folder)
+    assert a['decisions'] == b['decisions']
+    assert a['metrics'] == b['metrics']
+
+    config = dict(analysis, strategies=[dict(name=row['name'], results_dir=folder)
                                         for row, folder in zip(study['strategies'], ('stream', 'limited'))])
     path.write_text(yaml.safe_dump(config), encoding='utf-8')
     report = json.loads(analyze_strategies(path, tmp_path / 'comparison.json').read_text())
     assert set(report['pareto_nondominated']) == {'up_to_20_placements', 'up_to_10_placements'}
     assert any(report['pareto_nondominated'].values())
     assert report['strategies'][1]['evaluated_implementation']['bmp_count']['mean'] == 10
+
+    exact = dict(analysis, analysis_mode='records', strategies=[{'name': 'saved', 'results_dir': 'saved'}])
+    exact.pop('objectives', None)
+    exact['trajectory'] = dict(evaluation['trajectory'], history='all')
+    path.write_text(yaml.safe_dump(exact), encoding='utf-8')
+    diagnostic_dir = tmp_path / 'diagnostics'
+    exact_report = json.loads(analyze_strategies(path, tmp_path / 'exact.json',
+                                               diagnostics_dir=diagnostic_dir).read_text())
+    row, = exact_report['strategies']
+    assert row['analysis_method'] == 'retained_records'
+    assert row['trajectories']['n_retained_paths'] == 3
+    index = json.loads((diagnostic_dir / 'index.json').read_text())
+    tables = index['sources'][0]['tables']
+    parcels = next(table for table in tables if table['name'] == 'parcels')
+    assert parcels['n_rows'] > 3000
+    assert {'evaluation.inventory_id', 'evaluation.parameter_set_id', 'evaluation.replicate_id'} <= set(parcels['columns'])
+    assert (diagnostic_dir / parcels['file']).is_file()

@@ -111,6 +111,7 @@ def test_statistical_parcel_baseline_samples_areal_load_rate() -> None:
         pollutant_load_rate_stats=[[{"value": 12.5}]], pollutant_load_rate_is_aggregate=True,
         pollutant_load_rate_pathway_fractions={"surface": 0.8, "subsurface": 0.2},
         _sample_from_stats=sample, afo_inputs=None,
+        rng=np.random.default_rng(7), scientific_seed=7,
     )
     state = AnnualResponseState()
     rates, _, _, _ = initialize_statistical_baseline(

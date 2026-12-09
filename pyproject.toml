@@ -19,10 +19,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Bundled annual watershed formulations, native CLI, geospatial IO and plots.
-native = [
-  "joblib", "python-calamine", "xlsxwriter", "geopandas", "shapely>=2.1",
-  "pyproj", "matplotlib", "pyarrow", "requests", "rasterio", "pyogrio", "fiona",
+# Bundled annual watershed formulations, geospatial IO and plots.
+annual = [
+  "python-calamine", "xlsxwriter", "geopandas", "shapely>=2.1",
+  "pyproj", "matplotlib", "requests", "rasterio", "pyogrio", "fiona",
 ]
 reporting = ["matplotlib>=3.6"]
 dev = ["pytest"]
@@ -46,9 +46,7 @@ include = ["basin_bmp_sim*", "reference_backend*"]
 basin_bmp_sim = ["data/afo/manure_excretion_reference.csv"]
 
 [project.scripts]
-basin-bmp-sim = "basin_bmp_sim.execution.cli:main"
 basin-bmp-generate = "basin_bmp_sim.execution.generate_inventory:main"
-basin-bmp-evaluate = "basin_bmp_sim.execution.evaluate_inventory:main"
 basin-bmp-analyze = "basin_bmp_sim.execution.analyze_inventory:main"
 basin-bmp-stream = "basin_bmp_sim.execution.stream_inventory:main"
 basin-bmp-plot = "basin_bmp_sim.execution.plot_inventory:main"

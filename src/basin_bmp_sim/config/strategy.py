@@ -1,4 +1,4 @@
-"""Resolve explicitly declared physical strategy assets without native science."""
+"""Resolve explicitly declared physical strategy assets without importing scientific formulations."""
 from copy import deepcopy
 import logging
 from pathlib import Path

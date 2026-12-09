@@ -127,7 +127,7 @@ def test_synthetic_inputs_are_copied_and_use_valid_distributions(tmp_path: Path)
     parcels = tmp_path / "parcels_plet_stochastic.gpkg"
     hucs = tmp_path / "huc12s_plet_stochastic.gpkg"
     _write_synthetic_package(parcel_source, "parcels", "pid", 1)
-    _write_synthetic_package(huc_source, "huc12", "huc12", "123456789001")
+    _write_synthetic_package(huc_source, "hucs", "huc_id", "123456789001")
     _write_input_table(
         parcel_source,
         "input_curve_number",
@@ -158,32 +158,32 @@ def test_synthetic_inputs_are_copied_and_use_valid_distributions(tmp_path: Path)
     _write_input_table(
         huc_source,
         "input_avg_rain_in",
-        "huc12",
-        [_input_row("huc12", "123456789001", 2.0)],
+        "huc_id",
+        [_input_row("huc_id", "123456789001", 2.0)],
     )
     _write_input_table(
         huc_source,
         "input_rusle_r",
-        "huc12",
+        "huc_id",
         [
-            _input_row("huc12", "123456789001", 150.0, land_cover=cover)
+            _input_row("huc_id", "123456789001", 150.0, land_cover=cover)
             for cover in ("cropland", "pastureland", "forest", "user_defined")
         ],
     )
     _write_input_table(
         huc_source,
         "input_surface_concentration",
-        "huc12",
+        "huc_id",
         [
-            _input_row("huc12", "123456789001", 5.0, pollutant="TN"),
-            _input_row("huc12", "123456789001", 0.0, pollutant="TP"),
+            _input_row("huc_id", "123456789001", 5.0, pollutant="TN"),
+            _input_row("huc_id", "123456789001", 0.0, pollutant="TP"),
         ],
     )
     _write_input_table(
         huc_source,
         "input_rusle_p",
-        "huc12",
-        [_input_row("huc12", "123456789001", 1.0, land_cover="cropland")],
+        "huc_id",
+        [_input_row("huc_id", "123456789001", 1.0, land_cover="cropland")],
     )
 
     summary = utility.create_vary_inputs(
@@ -199,7 +199,7 @@ def test_synthetic_inputs_are_copied_and_use_valid_distributions(tmp_path: Path)
 
     for basin_bmp_sim, dst, spatial in (
         (parcel_source, parcels, "parcels"),
-        (huc_source, hucs, "huc12"),
+        (huc_source, hucs, "hucs"),
     ):
         assert _sql(basin_bmp_sim, f'SELECT COUNT(*) FROM "{spatial}"') == _sql(dst, f'SELECT COUNT(*) FROM "{spatial}"')
         with sqlite3.connect(basin_bmp_sim) as con_src, sqlite3.connect(dst) as con_dst:
@@ -227,7 +227,7 @@ def test_synthetic_inputs_are_copied_and_use_valid_distributions(tmp_path: Path)
     assert _sql(hucs, 'SELECT value FROM input_surface_concentration WHERE pollutant="TP"')[0][0] == 0
     assert _sql(hucs, 'SELECT value FROM input_rusle_p')[0][0] == 1
 
-    groups = _sql(hucs, "SELECT huc12,COUNT(DISTINCT sample_group) FROM input_rusle_r GROUP BY huc12")
+    groups = _sql(hucs, "SELECT huc_id,COUNT(DISTINCT sample_group) FROM input_rusle_r GROUP BY huc_id")
     assert groups == [("123456789001", 1)]
 
     # Distinct outcomes are produced by the actual shared sampler.
@@ -257,14 +257,14 @@ def test_existing_output_is_not_overwritten_without_flag(tmp_path: Path) -> None
     parcel_source = tmp_path / "parcels_source.gpkg"
     huc_source = tmp_path / "hucs_source.gpkg"
     _write_synthetic_package(parcel_source, "parcels", "pid", 1)
-    _write_synthetic_package(huc_source, "huc12", "huc12", "123456789001")
+    _write_synthetic_package(huc_source, "hucs", "huc_id", "123456789001")
     _write_input_table(
         parcel_source, "input_curve_number", "land_cover",
         [_input_row("land_cover", "cropland", 90.0, hsg="B")],
     )
     _write_input_table(
-        huc_source, "input_avg_rain_in", "huc12",
-        [_input_row("huc12", "123456789001", 2.0)],
+        huc_source, "input_avg_rain_in", "huc_id",
+        [_input_row("huc_id", "123456789001", 2.0)],
     )
     utility.create_vary_inputs(
         parcel_source, huc_source, parcels, hucs,
@@ -293,7 +293,7 @@ def test_refuses_to_replace_source(tmp_path: Path) -> None:
     parcel_source = tmp_path / "parcels_source.gpkg"
     huc_source = tmp_path / "hucs_source.gpkg"
     _write_synthetic_package(parcel_source, "parcels", "pid", 1)
-    _write_synthetic_package(huc_source, "huc12", "huc12", "123456789001")
+    _write_synthetic_package(huc_source, "hucs", "huc_id", "123456789001")
     with pytest.raises(ValueError, match="four distinct"):
         utility.create_vary_inputs(
             parcel_source, huc_source, parcel_source, tmp_path / "test.gpkg",

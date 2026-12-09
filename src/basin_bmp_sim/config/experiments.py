@@ -1,9 +1,13 @@
-"""Validate explicit crossed uncertainty experiments without sampling."""
+"""Define crossed uncertainty experiments and their reproducible parameter sets.
+
+These pure operations parse experiment settings and draw named parameter values.
+They do not import scientific evaluators, open model inputs or execute models.
+"""
 from __future__ import annotations
 from dataclasses import dataclass
 import numpy as np
 from basin_bmp_sim.common.validation import fields, finite, integer, text
-from basin_bmp_sim.common.random_streams import SCOPES
+from basin_bmp_sim.common.random_streams import SCOPES, scoped_rng
 
 CLASSIFICATIONS = frozenset({"aleatory", "epistemic", "structural", "mixed"})
 
@@ -108,3 +112,38 @@ def parse_experiment(value, fixed_parameters: dict) -> ExperimentSpec:
             raise ValueError("Unknown sampling scope")
         text(row["description"], "source description")
     return ExperimentSpec(outer, repeats, draws, ids, tuple(dict(r) for r in sources))
+
+
+def draw_parameter_set(spec: ExperimentSpec, base_seed: int, parameter_set_id: int) -> dict:
+    """Sample independent named epistemic parameters, shared by every inner run.
+
+    Parameters
+    ----------
+    spec : ExperimentSpec
+        Validated outer parameter distributions and requested experiment
+        dimensions.
+    base_seed : int
+        Unsigned 64-bit base seed used to derive reproducible scientific
+        streams.
+    parameter_set_id : int
+        Positive one-based outer scientific parameter-set identifier.
+
+    Returns
+    -------
+    dict of str to float
+        Finite sampled parameter values shared across all inventories and
+        replicates of this outer set.
+    """
+    integer(parameter_set_id, "parameter_set_id", 1, spec.parameter_sets)
+    values = {}
+    for name, row in sorted(spec.parameter_draws.items()):
+        rng = scoped_rng(base_seed, "parameter_set", parameter_set_id, name)
+        kind = row["distribution"]
+        if kind == "uniform":
+            value = rng.uniform(row["low"], row["high"])
+        elif kind == "normal":
+            value = rng.normal(row["mean"], row["sd"])
+        else:
+            value = rng.choice(row["values"])
+        values[name] = finite(value, name)
+    return values

@@ -2,11 +2,10 @@
 
 [Repository overview](../../readme.md) | [Formulations and equations](model_overview.md)
 
-This reference describes the scientific inputs shared by the bundled annual
-evaluator and native annual runner. Native scenario-selection and output
-settings apply to the runner. Fixed-inventory studies supply placement decisions
-through their physical strategy and use the framework's
-[study outputs](../study_execution.md).
+This reference describes the bundled annual evaluator's scientific inputs.
+A physical strategy supplies placement, design and cost choices; the study
+supplies execution, retention and analysis settings. Both annual formulations
+use the same [study outputs](../study_execution.md).
 
 ## Configuration
 
@@ -21,22 +20,14 @@ huc_parameters: ../hucs/hucs.gpkg        # optional
 pollutants: [TN, TP, TSS]
 cps: [340, 329, 590, 412, 656]
 bmp_efficiency: ../bmps/bmp_efficiency.csv
-bmp_cost: ../bmps/bmp_cost.csv           # optional
 load_generation:
   mode: statistical                   # or plet_rusle
-outputs: ../../outputs/run_1
-random_seed: 42
-n_scenarios: 100
-bmp_limit_n: 50
-deterministic_parcel_order: false
-deterministic_bmp_type_order: false
-deterministic_bmp_design_parameters: false
 ```
 
 Relative paths resolve from the YAML file. GeoPackages may be renamed by
 updating those paths, while internal table names remain schema names. Exact
 duplicate YAML mapping keys are rejected, including duplicates introduced by
-merge keys. Native case-insensitive fields also reject case-insensitive
+merge keys. Case-insensitive scientific fields also reject case-insensitive
 collisions. Arbitrary generic parameter identifiers remain case-sensitive.
 
 The optional `simulation.formulation` defaults to `statistical_annual_v1` or
@@ -46,47 +37,10 @@ must agree with that mode. `simulation.bmp_methods` can select the approved
 Unknown formulations or incompatible methods fail validation. New scientific
 models use the [callable evaluator interface](../model_integration.md).
 
-Native parallel settings are optional. Inputs are resolved and loaded before
-workers start.
-
-```yaml
-parallel:
-  n_jobs: -1
-  max_nbytes: "1M"
-  temp_folder: /tmp/bmp-loky
-```
-
-### Native BMP eligibility and selection
-
-The native runner samples parcels from `input_selection_weight`, a fixed-value
-table of finite nonnegative weights. A NULL-pid row may provide a default.
-Absent the table, weights are uniform. BMPs can be placed only on parcels in
-the prepared selection table. Other parcels still participate in load
-accounting and wetland connectivity.
-
-A CPS can occur at most once per parcel. Feedlot-specific CPS codes require an
-AFO host parcel. Other configured practices have no additional land-use or
-physical-suitability filter. Stochastic sampling renormalizes parcel weights
-over parcels with selectable BMPs, then BMP weights over eligible CPS codes
-for the chosen parcel. Zero-weight options cannot be sampled. Exhausted
-parcels consume no selection draws, and the loop ends when no selectable
-placement remains.
-
-Explicit `bmp_sel` CSV weights take precedence over cost-based or equal weights.
-They are validated before worker sampling, preserving file order for choice
-indexing. Direct Python callers with preloaded data must include
-`bmp_selection_table` when `bmp_sel` is configured.
-
-`deterministic_parcel_order: true` cycles through ascending eligible PIDs.
-`deterministic_bmp_type_order: true` cycles through ascending CPS codes, skipping
-already applied or ineligible practices. Each flag works independently and its
-deterministic choice ignores probability weights.
-
-`deterministic_bmp_design_parameters: true` uses a wetland area of 20% of its
-host parcel with a 4:1 catchment-to-wetland ratio, and a grassed-waterway length
-of 25% of parcel perimeter with 25% of parcel area treated. Other scientific
-inputs and selection choices retain their configured uncertainty. Count/cost
-stopping rules, geometry and failure are described in [BMP simulation](bmp_simulation.md).
+Physical eligibility, selection, designs, costs and inventory counts belong in
+[strategy configuration](../standalone_generation.md#strategy-configuration).
+Worker count, batching and retention belong in the study's `execution` block.
+The annual formulation YAML accepts scientific settings only.
 
 ### Optional AFO inputs
 
@@ -126,8 +80,7 @@ there are no selected connections.
 
 Terminal parcels have no `parcel_down` row. Multiple sources can share a
 recipient, but self-links and directed cycles are invalid. The graph is reversed
-in memory for upstream wetland traversal. The old `parcel_up` format is
-unsupported. [Connectivity preparation](create_parcel_down.md) describes
+in memory for upstream wetland traversal. [Connectivity preparation](create_parcel_down.md) describes
 representative whole-parcel routing and unresolved connections.
 
 For each connection `p → q`, outlet memberships must satisfy
@@ -147,8 +100,8 @@ Schema-v3 non-spatial tables require a primary-key row identifier for editing,
 usually technical `id INTEGER PRIMARY KEY`. The model ignores this technical
 ID. For supported defaults, leave
 `pid` NULL, never `*`. Delivery defaults require both `pid` and `oid` NULL.
-Changing a parcel PID requires updating its relationships and inputs as a
-coherent data migration.
+Changing a parcel PID requires updating every relationship and input that
+references that parcel.
 
 ### Domain and outlet GeoPackages
 
@@ -170,14 +123,14 @@ One optional package is selected by `huc_parameters`. Canonical HUC packages
 have a `hucs` polygon layer with unique text `huc_id`, preserving leading
 zeroes. Supported code lengths are 2, 4, 6, 8, 10, 12, 14 and 16 digits.
 Optional `huc_level` must match that length. Each package must have one level,
-valid non-overlapping polygons and a declared CRS. Existing `huc12` layers and
-keys are also supported. The directory is never scanned for additional levels.
+valid non-overlapping polygons and a declared CRS. Twelve-digit HUCs use this
+same `hucs`/`huc_id` schema. The directory is never scanned for additional levels.
 
 Use the same `input_*` table names and distribution columns at every scope.
 
 | Variable tables | Parcel keys | HUC keys | Domain keys |
 |---|---|---|---|
-| PLET/RUSLE scalar parameters, selection weight | `pid` | `huc_id` | None |
+| PLET/RUSLE scalar parameters | `pid` | `huc_id` | None |
 | Statistical load rate | `pid, pollutant`, optional `pathway` | `huc_id, pollutant`, optional `pathway` | `pollutant`, optional `pathway` |
 | Surface/subsurface concentrations | `pid, pollutant` | `huc_id, pollutant` | `pollutant` |
 | Curve number/infiltration fraction | `land_cover, hsg`, optional `pid` | `huc_id, land_cover, hsg` | `land_cover, hsg` |
@@ -201,7 +154,7 @@ exactly once to a known HUC. Without it, the loader computes greatest-area
 overlap using domain-clipped parcels, breaking ties by ascending HUC ID.
 A parcel with no positive HUC overlap is an error. Values are never blended
 across HUC boundaries. Stored `area_fraction` is optional, lies in [0, 1], and
-is logged to `log.txt` without a console warning when below 0.75. Regenerate
+can be inspected to identify weak spatial assignments. Regenerate
 stored assignments after changing either geometry layer.
 
 ```sh
@@ -243,7 +196,7 @@ parcel. An inherited HUC/domain row automatically shares a draw among parcels
 using that row, separately for each variable and natural key. Explicit
 `sample_group` can share draws across rows of the same variable. Draws are
 resampled each scenario and grouping agrees between serial and parallel runs.
-Classification and selection/delivery-weight tables accept fixed values only.
+Classification and delivery-weight tables accept fixed values only.
 
 `common.statistics_validation` validates distribution shape and
 `config.input_distributions` applies parameter bounds during preparation.
@@ -264,13 +217,13 @@ out-of-domain scientific inputs.
 | Sediment nutrient percentages | 0–100 |
 | BMP efficiency | At most 1, with negative values permitted |
 
-For example, these parcel rows define a default precipitation distribution and
-a complete override for parcel 127 in `input_annual_precip_in`.
+For example, these parcel rows define an event-rainfall distribution and a
+complete override for parcel 127 in `input_avg_rain_in`.
 
 ```text
 pid    mean    sd    min    max    units
-NULL   42      3     34     50     in/year
-127    46      2     40     52     in/year
+NULL   0.7     0.05  0.5    0.9    in/event
+127    0.8     0.04  0.6    1.0    in/event
 ```
 
 If an assigned HUC also supplies this variable, its row replaces the NULL-pid
@@ -288,11 +241,9 @@ defaults use SQL NULL for `pid` and exact integer PIDs override them.
 | Tables | Parcel keys | Values and units |
 |---|---|---|
 | `input_pollutant_load_rate` | `pid, pollutant`, optional `pathway` | Statistical annual rates, kg/ha/year |
-| `input_selection_weight` | `pid` | Fixed, nonnegative selection weights |
 | `input_avg_rain_in` | `pid` | Direct PLET event rainfall, inches/event |
-| `input_annual_precip_in` | `pid` | Annual rainfall, inches/year, for derived forcing |
 | `input_rain_days` | `pid` | Rain days/year |
-| `input_rain_correction_fraction`, `input_runoff_day_fraction` | `pid` | Rainfall and runoff-day fractions |
+| `input_runoff_day_fraction` | `pid` | Fraction of rain days used for runoff and annualized event forcing |
 | `input_land_cover`, `input_hsg` | `pid` | Fixed PLET classifications |
 | `input_ia_ratio` | `pid` | Initial abstraction ratio |
 | `input_curve_number`, `input_infiltration_fraction` | `land_cover, hsg`, optional `pid` | Numeric lookup definitions for each used pair |
@@ -303,9 +254,8 @@ defaults use SQL NULL for `pid` and exact integer PIDs override them.
 
 Statistical mode requires effective load-rate coverage for all parcels and
 pollutants. For PLET, every used land-cover/HSG pair needs both lookup variables.
-Direct `avg_rain_in` or derived `annual_precip_in` with
-`rain_correction_fraction` supplies rainfall. Both forms need `rain_days` and
-`runoff_day_fraction`. [Formulation equations](model_overview.md#annual-equations-and-units)
+`avg_rain_in` supplies event rainfall and `rain_days` supplies annual rain-day
+frequency; `runoff_day_fraction` adjusts the effective number of days. [Formulation equations](model_overview.md#annual-equations-and-units)
 define concentration requirements, fallback TSS behavior and optional defaults.
 
 ### Delivery-ratio variables
@@ -324,53 +274,31 @@ and, when applicable, `pathway`. Every statistical pathway needs coverage for
 every configured CPS/pollutant combination. PLET requires surface coverage
 and fills missing or unusable correctly labeled subsurface rows with zero.
 
-Each `bmp_cost` row is an additive component for a CPS. Multiple rows can share
-`cps` with unique `cost_component` names. Omitting the name defines one `total`
-component. Each placement draws every component independently, scales it by
-its realized quantity and unit, then sums components into `cost_usd`. Units
-include `USD/ha`, `USD/m` and `USD/project`. `citations` and `notes` are metadata
-and have no sampling effect.
+Physical cost inputs use the same distribution notation but belong to the
+strategy's `cost_table`, not the scientific formulation. A CPS may have several
+additive components in `USD/ha`, `USD/m` or `USD/project`; generation samples
+and scales them using the realized design, then saves `cost_usd` in the physical
+inventory. Scientific evaluation preserves that known or unknown cost. See
+[costs and physical configuration](../standalone_generation.md#strategy-configuration).
 
-```csv
-cps,cost_component,unit,value
-340,seed,USD/ha,55
-340,establishment,USD/ha,50
-```
+## Retained scientific outputs
 
-## Native annual outputs and replay
+All scientific results use the shared study database and its configured
+retention policy. Scalar records contain declared outlet metrics with paired
+baseline, scenario and signed `change = scenario - baseline` values. Detailed
+records also retain inventories and requested BMP impacts and diagnostics.
 
-The native `outputs` directory must be new or empty and separate from inputs
-and replay sources. `run_manifest.json` records status, requested/completed
-scenario counts and collected scientific filenames. An incomplete manifest
-can accompany partial results and does not establish a completed ensemble.
-Its file inventory excludes the manifest itself and later CLI plots.
-
-| Output | Content |
-|---|---|
-| `bmps/s{scenario}.parquet` | Placements, costs and signed removed mass |
-| `parcels/s{scenario}.parquet` | Parcel pre/post load rates, kg/ha/year |
-| `load_parameters/s{scenario}.parquet` | PLET/RUSLE diagnostics |
-| `scenario_metrics/s{scenario}.parquet` | Scenario metrics |
-| `outlet_trajectories/all_scenarios.parquet` | Cumulative delivered reductions |
-| `scenario_definitions/s{scenario}.json` | Versioned sampled realization for replay |
-| `afo_manure_assignments/s{scenario}.parquet`, `afo_load_components/s{scenario}.parquet` | AFO assignments and components when records exist |
-| `afo_mass_ledger/s{scenario}.parquet`, `afo_operation_budgets/s{scenario}.parquet` | AFO mass accounting when records exist |
-| `afo_manure_bmp_effects/s{scenario}.parquet` | Mass-based BMP effects when records exist |
-
-Logs and summary plots accompany these artifacts. Selected-backend JSON uses
-a separate format described in [annual execution](annual_execution.md).
+Set `diagnostics: true` in the evaluation YAML to expose parcel/BMP tables,
+PLET parameters, AFO accounting and actual original-order outlet states. Keep
+these with `execution.retention: detailed` or selected `detail_ids`. The
+[annual diagnostics guide](annual_execution.md#scientific-diagnostics) lists
+the tables and explains CSV export through the common analyzer.
 
 `removed_mass_{pollutant}_kg` is signed pre-delivery removal summed across all
-treated parcels for one year. Outlet trajectory `total` is the cumulative
-signed change in delivered mass after each affected parcel's delivery factors.
-`target` and `mean` trajectories divide that reduction by the corresponding
-positive reference load and multiply by 100. Negative values indicate an
-increase in loading. [BMP accounting](bmp_simulation.md#bmp-removal-and-outlet-delivered-reductions)
-provides the equations and interpretation limits.
-
-`--scenario-replay-dir` reuses sampled placements, designs, treatment fractions,
-efficiencies, recovery gains and costs from `scenario_definitions`. Replay
-requires the same inputs, seed, scenario count and approved formulation. It
-regenerates stochastic baseline inputs using the original scenario seed.
-Modified or cross-model realization definitions are unsupported. Use the
-fixed-inventory study workflow for comparisons across formulations.
+treated parcels for one annual timestep. Outlet changes account for each
+parcel's delivery factors and outlet relationships. Positive removal and
+negative outlet change both denote a reduction. A positive supplied outlet
+mean can normalize the delivered reduction; it remains separate from the
+modeled paired baseline and a chosen reduction target. See
+[BMP accounting](bmp_simulation.md#bmp-removal-and-outlet-delivered-reductions)
+and [ensemble curves](../ensemble_analysis.md#attributed-trajectories-and-budget-curves).

@@ -6,7 +6,6 @@ The physical inventory JSON has its own validated public schema in inventory.py.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 
 # Physical design metadata shared by inventories and annual BMP records.
@@ -50,39 +49,3 @@ class BMPDesign:
             The design metadata as independent record fields.
         """
         return dict(self.metadata)
-
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize the physical design using its replay-compatible field names.
-
-        Returns
-        -------
-        dict
-            Independent replay-compatible design mapping with family, metadata,
-            treated indices/fractions, and hectare cost quantity.
-        """
-        return {"family": self.family, "metadata": [list(p) for p in self.metadata],
-                "treated": [list(p) for p in self.treated],
-                "cost_quantity_ha": self.cost_quantity_ha}
-
-    @classmethod
-    def from_dict(cls, value: dict[str, Any]) -> "BMPDesign":
-        """Reconstruct an immutable physical design from its serialized fields.
-
-        Parameters
-        ----------
-        value : dict
-            Serialized design fields produced by ``BMPDesign.to_dict`` or the
-            matching replay contract.
-
-        Returns
-        -------
-        BMPDesign
-            Immutable design reconstructed from the serialized family, metadata,
-            treatment fractions, and cost quantity.
-        """
-        return cls(
-            family=str(value["family"]),
-            metadata=tuple((str(k), v) for k, v in value["metadata"]),
-            treated=tuple((int(i), float(f)) for i, f in value["treated"]),
-            cost_quantity_ha=float(value["cost_quantity_ha"]),
-        )

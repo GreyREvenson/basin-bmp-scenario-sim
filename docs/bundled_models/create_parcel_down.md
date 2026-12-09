@@ -8,7 +8,7 @@ The model uses these connections for upstream wetland traversal.
 
 ## Commands
 
-Install `python -m pip install -e ".[native,hydrology]"` for WhiteboxTools, or
+Install `python -m pip install -e ".[annual,hydrology]"` for WhiteboxTools, or
 provide an executable with `--whitebox-exe PATH`.
 
 ```sh

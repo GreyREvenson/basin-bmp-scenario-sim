@@ -92,7 +92,7 @@ def test_missing_csv_cost_is_unknown(tmp_path):
         Isolated temporary directory provided by pytest.
     """
     path = tmp_path / 'cost.csv'
-    path.write_text('cps,unit,value\n329,USD/project,10\n')
+    path.write_text('cps,cost_component,unit,value\n329,installation,USD/project,10\n')
     cfg = dict(strategy(), cost_table=path.name)
     out = tmp_path / 'out'
     generate_inventories(dump(tmp_path / 'strategy.yaml', cfg), out)
@@ -102,23 +102,20 @@ def test_missing_csv_cost_is_unknown(tmp_path):
         generate_inventories(dump(tmp_path / 'budget.yaml', cfg), tmp_path / 'budget')
 
 
-@pytest.mark.parametrize('workflow', ['streaming', 'decoupled'])
-def test_inline_study_and_cost_source(tmp_path, workflow):
+def test_inline_study_and_cost_source(tmp_path):
     """Verify inline study and cost source.
 
     Parameters
     ----------
     tmp_path : pathlib.Path
         Isolated temporary directory provided by pytest.
-    workflow : str
-        Execution workflow selected for the comparison.
     """
     cost = costs(tmp_path)
     defaults = strategy()
     defaults.pop('max_placements'); defaults.pop('practices')
     defaults['cost_table'] = cost.name
     ev = dump(tmp_path / 'evaluation.yaml', config())
-    spec = dict(schema_version=1, workflow=workflow, evaluation=ev.name, strategy_defaults=defaults,
+    spec = dict(schema_version=1, evaluation=ev.name, strategy_defaults=defaults,
                 strategies=[dict(name='one', max_placements=1, practices=[340]),
                             dict(name='two', max_placements=2, practices=[{'cps': 340, 'weight': 1}])])
     path = dump(tmp_path / 'study.yaml', spec)
@@ -129,11 +126,10 @@ def test_inline_study_and_cost_source(tmp_path, workflow):
     assert expanded['cost_table'] == str(cost.resolve())
     assert expanded['practices'] == [{'cps': 340, 'weight': 1}]
     assert expanded['max_placements'] == 1
-    if workflow == 'streaming':
+    study.run_study(path, out, resume=True)
+    cost.write_text(cost.read_text().replace('85','95'))
+    with pytest.raises(ValueError, match='differ'):
         study.run_study(path, out, resume=True)
-        cost.write_text(cost.read_text().replace('85','95'))
-        with pytest.raises(ValueError, match='differ'):
-            study.run_study(path, out, resume=True)
     p.write_text(p.read_text() + '\n# changed')
     with pytest.raises(ValueError, match='snapshot differs'):
         study.report_study(out)
@@ -151,8 +147,7 @@ def test_scientific_asset_discovery_is_explicit_and_protected(tmp_path):
     excretion = tmp_path / 'excretion.csv'; excretion.touch()
     afo = tmp_path / 'afo.gpkg'; afo.touch()
     form = dump(tmp_path / 'formulation.yaml', {'domain': domain.name, 'animal_operations': afo.name,
-                'manure_loading': {'method': 'mass_based', 'excretion_factors': excretion.name},
-                'bmp_cost': 'not_present.csv'})
+                'manure_loading': {'method': 'mass_based', 'excretion_factors': excretion.name}})
     ev = {'factory': ANNUAL_EVALUATOR, 'input_files': {'model_config': form.name}}
     assets = evaluation_input_paths(ev, tmp_path)
     assert set(assets.values()) == {form, domain, excretion, afo}

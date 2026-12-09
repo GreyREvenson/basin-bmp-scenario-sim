@@ -7,7 +7,6 @@ import pytest
 import yaml
 
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
-from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.execution.stream_inventory import main, stream_ensemble
 from basin_bmp_sim.execution.stream_workers import InventoryWorker
@@ -51,7 +50,7 @@ def _key(row):
 
 @pytest.mark.parametrize('nested', [False, True])
 @pytest.mark.parametrize('workers', [1, 2])
-def test_saved_ensemble_matches_decoupled_scientific_records(tmp_path, nested, workers):
+def test_saved_ensemble_matches_generated_scientific_records(tmp_path, nested, workers):
     """Preserve exact seeds, physical hashes and scientific rows through either schedule.
 
     Parameters
@@ -64,14 +63,13 @@ def test_saved_ensemble_matches_decoupled_scientific_records(tmp_path, nested, w
         Parent-only or spawned evaluation process count.
     """
     strategy, evaluation, _ = _write(tmp_path, nested)
-    inventories, decoupled, streamed = (tmp_path / name for name in ('inventories', 'decoupled', 'streamed'))
+    inventories, generated, streamed = (tmp_path / name for name in ('inventories', 'generated', 'streamed'))
     generate_inventories(strategy, inventories)
-    evaluate_ensemble(evaluation, inventories, decoupled)
+    stream_ensemble(strategy, evaluation, generated, retention='detailed')
     before = {path.name: path.read_bytes() for path in inventories.iterdir() if path.is_file()}
     stream_ensemble(inventories, evaluation, streamed, source_kind='inventory',
                     workers=workers, batch_size=2, retention='detailed')
-    expected = {_key(row): row for path in decoupled.glob('evaluation_*.json')
-                for row in [json.loads(path.read_text(encoding='utf-8'))]}
+    expected = _rows(generated)
     assert _rows(streamed) == expected
     assert before == {path.name: path.read_bytes() for path in inventories.iterdir() if path.is_file()}
     for inventory in iter_retained_inventories(streamed):

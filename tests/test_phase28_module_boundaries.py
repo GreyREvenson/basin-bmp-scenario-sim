@@ -47,10 +47,11 @@ def test_config_path_normalization_preserves_relative_file_semantics(tmp_path: P
         Isolated temporary directory provided by pytest.
     """
     config_file = tmp_path / "config" / "run.yaml"
-    config = normalize_config({"parcels": "../parcels.gpkg", "parallel": {}})
+    config = normalize_config({"parcels": "../parcels.gpkg", "load_generation": {"MODE": "plet_rusle"}})
     resolved = resolve_config_paths(config, config_file)
     assert resolved["parcels"] == str((tmp_path / "parcels.gpkg").resolve())
-    assert resolved["parallel"]["n_jobs"] == 1
+    assert resolved["load_generation"] == {"mode": "plet_rusle"}
+    assert resolved["bmp_fail_rate"] == 0.0
 
 
 def test_bundled_afo_reference_still_available_after_package_move() -> None:

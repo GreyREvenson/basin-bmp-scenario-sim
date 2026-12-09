@@ -17,14 +17,11 @@ PLET_LAND_COVERS = ("urban", "cropland", "pastureland", "forest", "user_defined"
 PLET_HSG_VALUES = ("A", "B", "C", "D")
 PLET_DERIVED_PARAMETERS = ("cn", "infiltration_fraction")
 PLET_REQUIRED_INPUTS = (
+    "avg_rain_in",
     "rain_days",
     "runoff_day_fraction",
     "land_cover",
     "hsg",
-)
-PLET_PRECIPITATION_INPUT_ALTERNATIVES = (
-    ("avg_rain_in",),
-    ("annual_precip_in", "rain_correction_fraction"),
 )
 PLET_REQUIRED_RESOLVED_INPUTS = (
     "rain_days",

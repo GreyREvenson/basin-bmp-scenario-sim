@@ -32,7 +32,7 @@ def load_outlet_statistics(
     Parameters
     ----------
     cfg : mapping
-        Native annual model configuration with resolved input paths and the
+        Annual scientific configuration with resolved input paths and the
         scientific settings required by this loader or evaluator.
     logger : logging.Logger
         Logger receiving validation, preparation, or realization diagnostics;
@@ -110,7 +110,7 @@ def _load_delivery_ratios(
     Parameters
     ----------
     cfg : mapping
-        Native annual model configuration with resolved input paths and the
+        Annual scientific configuration with resolved input paths and the
         scientific settings required by this loader or evaluator.
     logger : logging.Logger
         Logger receiving validation, preparation, or realization diagnostics;

@@ -9,7 +9,7 @@ import yaml
 
 from basin_bmp_sim.common.table_normalization import concat_input_rows
 from basin_bmp_sim.config.annual.inputs import load_and_validate_all
-from basin_bmp_sim.config.annual.settings import scientific_config
+from basin_bmp_sim.config.annual.settings import normalize_config
 from basin_bmp_sim.science.annual.evaluator import create_evaluator
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
@@ -17,8 +17,8 @@ from test_input_scopes import inputs, write_tables, plet_domain_tables, Logger
 
 
 @pytest.mark.parametrize('mode', ['statistical', 'plet_rusle'])
-def test_fixed_inventory_ignores_invalid_strategy_inputs(inputs, tmp_path, mode):
-    """Verify fixed inventory ignores invalid strategy inputs.
+def test_science_ignores_unrelated_tables_and_rejects_physical_settings(inputs, tmp_path, mode):
+    """Scientific assets may contain unrelated tables; physical settings are not scientific configuration.
 
     Parameters
     ----------
@@ -49,24 +49,19 @@ def test_fixed_inventory_ignores_invalid_strategy_inputs(inputs, tmp_path, mode)
     # tables and physical landscape remain valid.
     write_tables(paths['parcels'], input_selection_weight=[{'pid': 9999, 'value': -1}])
     write_tables(paths['domain'], input_selection_weight=[{'value': -2}])
-    write_tables(paths['outlets'], outlet_stats=[{'oid': 'unknown', 'pollutant': 'TN', 'mean': -1}])
-    cfg.update(bmp_cost='missing_cost.csv', bmp_sel='missing_selection.csv',
-               bmp_sel_prob_via_costs=True, bmp_limit_n=0, bmp_limit_usd=0, n_scenarios=0,
-               parallel={'n_jobs': 0})
+    result = create_evaluator({}, {**assets, 'model_config': str(clean)})(inv, np.random.default_rng(42))
+    assert result == expected
+    data = load_and_validate_all(copy.deepcopy(cfg), Logger())
+    prepared = PreparedAnnualInputs.from_loaded(normalize_config(cfg), data, logging.getLogger(__name__))
+    assert len(prepared.parcel_ids) == 5
+    assert not hasattr(prepared, 'parcel_selection_ids')
+    assert not hasattr(prepared, 'bmp_selection_probs')
+    assert 'bmp_cost' not in data and 'bmp_selection_table' not in data
+    cfg['bmp_cost'] = 'missing_cost.csv'
     dirty = tmp_path / 'dirty.yaml'
     dirty.write_text(yaml.safe_dump(cfg), encoding='utf-8')
-    result = create_evaluator({}, {**assets, 'model_config': str(dirty)})(inv, np.random.default_rng(42))
-    assert result == expected
-    data = load_and_validate_all(copy.deepcopy(cfg), Logger(), include_strategy=False)
-    prepared = PreparedAnnualInputs.from_loaded(scientific_config(cfg), data, logging.getLogger(__name__))
-    assert len(prepared.parcel_ids) == 5
-    assert not hasattr(prepared, "parcel_selection_ids")
-    assert not hasattr(prepared, "bmp_selection_probs")
-    assert data['bmp_cost'] is None and data['bmp_selection_table'] is None
-    # Coupled mode still requires valid strategy data.
-    cfg.update(n_scenarios=1, parallel={'n_jobs': 1})
-    with pytest.raises(ValueError, match='input_selection_weight'):
-        load_and_validate_all(copy.deepcopy(cfg), Logger())
+    with pytest.raises(ValueError, match='bmp_cost'):
+        create_evaluator({}, {**assets, 'model_config': str(dirty)})
 
 
 def test_sparse_input_concat_preserves_nullable_columns_and_rows():

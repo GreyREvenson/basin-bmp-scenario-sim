@@ -1,4 +1,4 @@
-"""Fixed physical inventories reuse native AFO source and recovery accounting."""
+"""Fixed physical inventories preserve AFO source and recovery accounting."""
 from copy import deepcopy
 import logging
 
@@ -7,9 +7,8 @@ import pytest
 from shapely.geometry import box
 
 from basin_bmp_sim.science.annual.evaluator import evaluate_annual_inventory
-from basin_bmp_sim.execution.annual.runner import _run_one_scenario
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
-from annual_input_fixtures import native_inputs, science_inputs
+from annual_input_fixtures import science_inputs
 from test_plet_end_to_end_regression import _config, _single_mass_afo_payload
 
 LOGGER = logging.getLogger(__name__)
@@ -71,8 +70,8 @@ def _payload(mode):
 
 @pytest.mark.parametrize('mode', ['concentration', 'plet_rusle', 'statistical'])
 @pytest.mark.parametrize('feedlot', [True, False])
-def test_fixed_afo_matches_coupled_delivered_reductions(mode, feedlot, tmp_path, monkeypatch):
-    """Verify fixed AFO matches coupled delivered reductions.
+def test_fixed_afo_diagnostics_match_metric_reductions(mode, feedlot, tmp_path, monkeypatch):
+    """Verify annual diagnostics and scalar metrics describe one scientific realization.
 
     Parameters
     ----------
@@ -96,23 +95,24 @@ def test_fixed_afo_matches_coupled_delivered_reductions(mode, feedlot, tmp_path,
     if not feedlot:
         shared['feedlot_bmp_cps'] = set()
         shared['afo_inputs'].pop('feedlot_manure_effects', None)
-    cfg = _config(tmp_path)
+    cfg = _config()
     inventory = _inventory(shared)
     snapshot = deepcopy(inventory)
     declaration = [340] if feedlot else []
-    written = {}
-    monkeypatch.setattr('basin_bmp_sim.common.io._write_parquet_atomic',
-                        lambda df, path, logger: written.setdefault((path.parent.name, path.name), df.copy()))
-    coupled = _run_one_scenario(native_inputs(shared), cfg, 0, 1234, tmp_path)
+    detailed, impacts, diagnostics = evaluate_annual_inventory(
+        cfg, science_inputs(shared), inventory, np.random.default_rng(1234), LOGGER,
+        feedlot_practice_codes=declaration, diagnostics=True,
+    )
     result = evaluate_annual_inventory(cfg, science_inputs(shared), inventory, np.random.default_rng(1234), LOGGER,
                                        feedlot_practice_codes=declaration)
     assert result == evaluate_annual_inventory(cfg, science_inputs(shared), inventory, np.random.default_rng(1234), LOGGER,
                                                 feedlot_practice_codes=declaration)
+    assert result == detailed
     assert inventory == snapshot
     assert inventory['total_cost_usd'] is None
     for pol in shared['pollutants']:
         row = result[f'{pol}_export']['O1']
-        expected = coupled[(pol, 'O1', 'count', 'total')][0][2]
+        expected = -impacts[0]['changes'][f'{pol}_export']['O1']
         assert row['baseline'] - row['scenario'] == pytest.approx(expected, abs=1e-9)
     assert result['TN_export']['O1']['baseline'] > 0
     # The empty inventory provides the same AFO-inclusive baseline.
@@ -158,7 +158,7 @@ def test_feedlot_recovery_is_signed_at_receiving_outlet(tmp_path):
     """
     shared = _payload('statistical')
     _separate_receiver(shared)
-    cfg = _config(tmp_path)
+    cfg = _config()
     inventory = _inventory(shared)
     result = evaluate_annual_inventory(cfg, science_inputs(shared), inventory, np.random.default_rng(1234), LOGGER,
                                        feedlot_practice_codes=[340])
@@ -192,7 +192,7 @@ def test_feedlot_declaration_required(codes, tmp_path):
     """
     shared = _payload('statistical')
     with pytest.raises(ValueError, match='feedlot_practice_codes'):
-        evaluate_annual_inventory(_config(tmp_path), science_inputs(shared), _inventory(shared),
+        evaluate_annual_inventory(_config(), science_inputs(shared), _inventory(shared),
                                   np.random.default_rng(1), LOGGER, feedlot_practice_codes=codes)
 
 
@@ -207,7 +207,7 @@ def test_feedlot_cannot_be_placed_on_receiving_field(tmp_path):
     shared = _payload('statistical')
     _separate_receiver(shared)
     with pytest.raises(ValueError, match='requires an AFO host'):
-        evaluate_annual_inventory(_config(tmp_path), science_inputs(shared), _inventory(shared, 'P2'),
+        evaluate_annual_inventory(_config(), science_inputs(shared), _inventory(shared, 'P2'),
                                   np.random.default_rng(1), LOGGER, feedlot_practice_codes=[340])
 
 
@@ -228,7 +228,7 @@ def test_afo_sqlite_inputs_closed_and_read_only(tmp_path, monkeypatch):
     package = _mass_package(tmp_path)
     parcel_package = tmp_path / 'parcels.gpkg'
     with sqlite3.connect(parcel_package) as conn:
-        conn.execute('CREATE TABLE parcel_huc12 (pid INTEGER, huc_id TEXT)')
+        conn.execute('CREATE TABLE parcel_huc (pid INTEGER, huc_id TEXT)')
     connect = sqlite3.connect
     connections = []
 

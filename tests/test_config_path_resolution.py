@@ -9,7 +9,6 @@ import yaml
 from basin_bmp_sim.config.keys import (
     CFG_BMP_EFFICIENCY,
     CFG_DOMAIN,
-    CFG_OUTPUTS,
     CFG_PARCELS,
     CFG_OUTLETS,
     CFG_HUC_PARAMETERS,
@@ -42,7 +41,6 @@ def test_resolve_config_paths_uses_yaml_directory_not_cwd(tmp_path, monkeypatch)
                 "huc_parameters": "../inputs/plet_forcing.gpkg",
                 "outlets": "../inputs/outlets.gpkg",
                 "bmp_efficiency": "../inputs/bmp.csv",
-                "outputs": "../outputs/run_1",
                 "load_generation": {"mode": "plet_rusle"},
             },
             sort_keys=False,
@@ -62,7 +60,6 @@ def test_resolve_config_paths_uses_yaml_directory_not_cwd(tmp_path, monkeypatch)
     assert Path(cfg[CFG_HUC_PARAMETERS]) == (input_dir / "plet_forcing.gpkg").resolve()
     assert Path(cfg[CFG_OUTLETS]) == (input_dir / "outlets.gpkg").resolve()
     assert Path(cfg[CFG_BMP_EFFICIENCY]) == (input_dir / "bmp.csv").resolve()
-    assert Path(cfg[CFG_OUTPUTS]) == (tmp_path / "project" / "outputs" / "run_1").resolve()
 
 
 def test_moving_input_only_requires_yaml_path_change(tmp_path) -> None:
@@ -144,93 +141,3 @@ def test_excretion_factors_default_does_not_depend_on_config_directory(tmp_path)
     cfg = normalize_config({"manure_loading": {"method": "mass_based"}})
     resolve_config_paths(cfg, tmp_path / "config" / "model.yaml")
     assert "excretion_factors" not in cfg["manure_loading"]
-
-
-def test_run_from_config_resolves_paths_before_model_is_constructed(tmp_path, monkeypatch) -> None:
-    """Verify run from config resolves paths before model is constructed.
-
-    Parameters
-    ----------
-    tmp_path : pathlib.Path
-        Isolated temporary directory provided by pytest.
-    monkeypatch : pytest.MonkeyPatch
-        Fixture for temporarily replacing attributes, paths or environment values.
-    """
-    from basin_bmp_sim.execution import cli as run_model
-
-    config_dir = tmp_path / "config"
-    config_dir.mkdir()
-    config_path = config_dir / "model.yaml"
-    config_path.write_text(
-        yaml.safe_dump(
-            {
-                "domain": "../inputs/domain.gpkg",
-                "outputs": "../outputs",
-                "random_seed": 42,
-                "verbose": False,
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    seen = {}
-
-    class DummyLogger:
-        """Test double implementing Dummy Logger."""
-        def info(self, *args, **kwargs):
-            """Accept a info-level message in the test logger.
-
-            Parameters
-            ----------
-            *args : tuple
-                Positional arguments accepted by the fixture or patched callable.
-            **kwargs : dict
-                Keyword options used to configure the synthetic input or patched call.
-            """
-            pass
-
-    class DummyModel:
-        """Test double implementing Dummy Model."""
-        def __init__(self, cfg, data, logger):
-            """Initialize the test double and its stored inputs.
-
-            Parameters
-            ----------
-            cfg : object
-                Model or workflow configuration supplied to the helper.
-            data : object
-                Synthetic data consumed or modified by the test helper.
-            logger : object
-                Logger or logger double used to record diagnostic messages.
-            """
-            seen["model_cfg"] = dict(cfg)
-
-        def run_all_scenarios(self):
-            """Run all scenarios for this regression.
-
-            Returns
-            -------
-            list
-                Response supplied by the fixture for this regression.
-            """
-            return []
-
-    monkeypatch.setattr(run_model, "validate_config", lambda cfg: None)
-    monkeypatch.setattr(
-        run_model,
-        "make_logger",
-        lambda outputs_dir, *, verbose, console: (DummyLogger(), Path(outputs_dir) / "log.txt"),
-    )
-    monkeypatch.setattr(
-        run_model,
-        "load_and_validate_all",
-        lambda cfg, logger: seen.setdefault("load_cfg", dict(cfg)) or {},
-    )
-    monkeypatch.setattr(run_model, "AnnualEnsembleRunner", DummyModel)
-
-    run_model.run_from_config(config_path, make_plots=False)
-
-    expected_domain = (tmp_path / "inputs" / "domain.gpkg").resolve()
-    assert Path(seen["load_cfg"][CFG_DOMAIN]) == expected_domain
-    assert Path(seen["model_cfg"][CFG_DOMAIN]) == expected_domain
-    assert Path(seen["load_cfg"][CFG_DOMAIN]).is_absolute()

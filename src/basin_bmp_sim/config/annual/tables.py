@@ -429,7 +429,7 @@ def _load_fixed_numeric_variable_table(
     Parameters
     ----------
     cfg : mapping
-        Native annual model configuration with resolved input paths and the
+        Annual scientific configuration with resolved input paths and the
         scientific settings required by this loader or evaluator.
     table_name : str
         Logical GeoPackage table name.
@@ -482,7 +482,7 @@ def _read_model_input_table(
     Parameters
     ----------
     cfg : mapping
-        Native annual model configuration with resolved input paths and the
+        Annual scientific configuration with resolved input paths and the
         scientific settings required by this loader or evaluator.
     table_name : str
         Logical GeoPackage table name.
@@ -634,32 +634,3 @@ def _normalize_pollutant_column(df: pd.DataFrame, col: str, label: str, logger: 
     except Exception as ex:
         raise ValueError(f"Failed to normalize pollutant labels in {label}: {ex}") from ex
     return df
-
-
-def _normalize_huc12(value: Any, *, label: str) -> str:
-    """Normalize and validate one HUC12 code as a 12-character text value.
-
-    Parameters
-    ----------
-    value : str or int
-        Source HUC12 value whose stripped decimal representation must already
-        contain exactly 12 digits.
-    label : str
-        Input/table label included in validation errors and diagnostics.
-
-    Returns
-    -------
-    str
-        Exactly 12 decimal digits representing the HUC12 code. Leading zeros
-        must already be present; this helper neither pads nor interprets
-        floating-point text.
-    """
-    if value is None or pd.isna(value):
-        raise ValueError(f"{label} must not be null")
-    text = str(value).strip()
-    if not (len(text) == 12 and text.isdigit()):
-        raise ValueError(
-            f"{label}={value!r} must be a 12-digit HUC stored as text "
-            "(for example '050902021001')"
-        )
-    return text

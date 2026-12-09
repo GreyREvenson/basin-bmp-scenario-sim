@@ -83,9 +83,6 @@ def parse_args():
         help="Do not modify the input GeoPackage; requires --out for CSV-only output."
     )
     parser.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"])
-    parser.add_argument("--use-filled-dem", action="store_true",
-                        help="Deprecated compatibility alias for --whitebox-conditioning fill; "
-                             "does not use richdem.")
     parser.add_argument(
         "--whitebox-conditioning", choices=("breach", "fill"), default="breach",
         help="WhiteboxTools depression conditioning. Default: least-cost breach "
@@ -430,9 +427,6 @@ def main():
         from drainage_manifest import write_drainage_manifest
 
     conditioning = args.whitebox_conditioning
-    if args.use_filled_dem:
-        conditioning = 'fill'
-        logging.warning('--use-filled-dem is deprecated; using WhiteboxTools FillDepressions')
 
     dem_path = Path(args.dem).resolve()
     wb_dir = (Path(args.whitebox_output_dir) if args.whitebox_output_dir else

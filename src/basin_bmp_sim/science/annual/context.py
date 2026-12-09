@@ -26,7 +26,7 @@ class AnnualScientificContext:
         Parameters
         ----------
         cfg : mapping
-            Native annual model configuration with resolved input paths and the
+            Annual scientific configuration with resolved input paths and the
             scientific settings required by this loader or evaluator.
         prepared : PreparedAnnualInputs
             Read-only prepared scientific inputs shared across independently
@@ -43,6 +43,7 @@ class AnnualScientificContext:
         self.cfg = cfg
         self.logger = logger
         self.rng = default_rng(seed)
+        self.scientific_seed = seed
         self.parcel_ids = prepared.parcel_ids
         self.pid_to_index = prepared.pid_to_index
         self.pollutants = prepared.pollutants

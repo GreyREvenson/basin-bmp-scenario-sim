@@ -1,4 +1,9 @@
-"""Model-independent implementation frequencies and decision statistics."""
+"""Physical implementation frequencies and shared scientific decision statistics.
+
+Online and retained-record analyses share outcome counters and report fields.
+Their ratio accumulators preserve bounded moments or exact observations as
+appropriate for the requested analysis mode.
+"""
 from collections import Counter, defaultdict
 
 from basin_bmp_sim.analysis.evaluation_summaries import statistics, summarize_inventory_attributes
@@ -90,11 +95,142 @@ def implementation_summary(inventories, parcels, practices, features=()):
                            'inventory_fraction': sum(v > 0 for v in practice_counts[cps])/n} for cps in codes]}
 
 
+def _count(mapping, key, amount=1):
+    """Increment a named decision counter in place.
+
+    Parameters
+    ----------
+    mapping : dict
+        Mutable mapping containing decision counts.
+    key : str
+        Counter name.
+    amount : int
+        Increment added to the selected counter.
+    """
+    mapping[key] = mapping.get(key, 0) + amount
+
+
+def update_decisions(state, row, targets, budget, effectiveness, add_ratio):
+    """Accumulate one scientific evaluation's decision outcomes in place.
+
+    Unknown cost is never zero. An unsuccessful environmental outcome fails
+    joint attainment even when its budget status is unknown. Counters describe
+    scientific evaluations, including every conditional replicate.
+
+    Parameters
+    ----------
+    state : dict
+        Mutable decision state, initially empty. Existing counter keys and
+        ratio accumulators are retained across evaluations and checkpoints.
+    row : dict
+        One verified scientific evaluation with cost and declared metric values.
+    targets : sequence of dict
+        Validated named environmental thresholds with metric, location,
+        quantity and inclusive comparison operator.
+    budget : float or None
+        Whole-inventory affordability threshold in USD; None disables the
+        budget comparison.
+    effectiveness : dict or None
+        Paired-change selector and favorable direction for cost per
+        beneficial unit; None disables this calculation.
+    add_ratio : callable
+        Function accepting an accumulator list and one finite cost-per-benefit
+        value. Exact analysis appends observations; online analysis updates
+        bounded moments. The callable must preserve observation order.
+    """
+    _count(state, 'n')
+    hits = {t['name']: target_attained(metric_value(row, t), t) for t in targets}
+    for name, hit in hits.items():
+        _count(state.setdefault('targets', {}), name, int(hit))
+    if hits:
+        _count(state, 'all_targets', int(all(hits.values())))
+    if budget is not None:
+        cost = row['total_cost_usd']
+        within = None if cost is None else cost <= budget
+        _count(state, 'budget_yes', int(within is True))
+        _count(state, 'budget_unknown', int(within is None))
+        for name, hit in hits.items():
+            pair = state.setdefault('joint', {}).setdefault(name, [0, 0])
+            pair[0] += int(hit and within is True)
+            pair[1] += int(hit and within is None)
+        if hits:
+            _count(state, 'joint_all_yes', int(all(hits.values()) and within is True))
+            _count(state, 'joint_all_unknown', int(all(hits.values()) and within is None))
+    if effectiveness is not None:
+        benefit = signed_benefit(metric_value(row, effectiveness), effectiveness)
+        cost = row['total_cost_usd']
+        e = state.setdefault('effectiveness', {'positive': 0, 'nonpositive': 0, 'unknown': 0, 'ratios': []})
+        e['positive'] += int(benefit > 0)
+        e['nonpositive'] += int(benefit <= 0)
+        e['unknown'] += int(benefit > 0 and cost is None)
+        if benefit > 0 and cost is not None:
+            add_ratio(e['ratios'], finite(cost/benefit, 'cost per beneficial unit'))
+
+
+def decision_report(state, targets, budget, effectiveness, ratio_statistics=None):
+    """Convert shared decision counters into empirical fractions and bounds.
+
+    Parameters
+    ----------
+    state : dict
+        Nonempty accumulated decision state for the scientific population.
+    targets : sequence of dict
+        Validated environmental thresholds used while accumulating the state.
+    budget : float or None
+        Whole-inventory affordability threshold used during accumulation.
+    effectiveness : dict or None
+        Cost-per-benefit selector used during accumulation, or None.
+    ratio_statistics : dict or None
+        Prepared ratio summary from the caller's exact observations or online
+        moments; None when no ratio is available or the analysis is disabled.
+
+    Returns
+    -------
+    dict
+        Environmental attainment, affordability bounds and optional cost-
+        effectiveness statistics using the full scientific denominator.
+    """
+    n = state['n']
+    def bounds(yes, unknown=0):
+        """Summarize confirmed and unknown outcomes using the full denominator.
+
+        Parameters
+        ----------
+        yes : int
+            Number of evaluations with confirmed attainment.
+        unknown : int
+            Number of evaluations whose attainment cannot be decided from
+            recorded information.
+
+        Returns
+        -------
+        dict
+            Counts and empirical fractions for the recorded population.
+        """
+        return {'n': n, 'attained': yes, 'unknown': unknown,
+                'fraction_lower': yes/n, 'fraction_upper': (yes+unknown)/n}
+    result = {'n_evaluations': n, 'targets': {t['name']: bounds(state['targets'][t['name']]) for t in targets}}
+    if targets:
+        result['all_targets'] = bounds(state['all_targets'])
+    if budget is not None:
+        result.update(budget_usd=budget, within_budget=bounds(state['budget_yes'], state['budget_unknown']),
+                      joint_budget_targets={name: bounds(*pair) for name, pair in state.get('joint', {}).items()})
+        if targets:
+            result['joint_budget_all_targets'] = bounds(state['joint_all_yes'], state['joint_all_unknown'])
+    if effectiveness is not None:
+        e = state['effectiveness']
+        result['cost_effectiveness'] = {'definition': effectiveness, 'positive_benefit': e['positive'],
+                                        'nonpositive_benefit': e['nonpositive'], 'unknown_cost_positive_benefit': e['unknown'],
+                                        'cost_per_beneficial_unit': ratio_statistics}
+    return result
+
+
 def decision_summary(results, targets, budget=None, effectiveness=None):
-    """Empirical outcome and cost statistics for a complete balanced grid.
+    """Compute exact decision statistics for a complete balanced evaluation grid.
 
     Unknown cost is never zero. Joint attainment has lower/upper bounds when
-    a successful environmental outcome has unknown budget status.
+    a successful environmental outcome has unknown budget status. Ratio
+    statistics retain exact empirical percentiles from the supplied records.
 
     Parameters
     ----------
@@ -114,47 +250,14 @@ def decision_summary(results, targets, budget=None, effectiveness=None):
     Returns
     -------
     dict
-        Environmental attainment, affordability bounds and optional cost-
-        effectiveness statistics.
+        Environmental attainment, affordability bounds and optional exact
+        cost-effectiveness statistics.
     """
     if not results:
         raise ValueError('Expected nonempty evaluation results')
-    n = len(results)
-    cost = [r['total_cost_usd'] for r in results]
-    def fraction_bounds(states):
-        """Count confirmed and unresolved outcomes and their empirical bounds.
-
-        Parameters
-        ----------
-        states : list of bool or None
-            Attainment decisions, with None marking unresolved status.
-
-        Returns
-        -------
-        dict
-            Counts and empirical fractions for the recorded population.
-        """
-        yes, unknown = states.count(True), states.count(None)
-        return {'n': len(states), 'attained': yes, 'unknown': unknown,
-                'fraction_lower': yes/len(states), 'fraction_upper': (yes+unknown)/len(states)}
-    within = [None if c is None else c <= budget for c in cost] if budget is not None else None
-    hits = {t['name']: [target_attained(metric_value(row, t), t) for row in results] for t in targets}
-    report = {'n_evaluations': n, 'targets': {name: fraction_bounds(vals) for name, vals in hits.items()}}
-    if hits:
-        hits_all = [all(vals) for vals in zip(*hits.values())]
-        report['all_targets'] = fraction_bounds(hits_all)
-    if within is not None:
-        report['budget_usd'] = budget
-        report['within_budget'] = fraction_bounds(within)
-        report['joint_budget_targets'] = {name: fraction_bounds([w if hit else False for w, hit in zip(within, vals)])
-                                          for name, vals in hits.items()}
-        if hits:
-            report['joint_budget_all_targets'] = fraction_bounds([w if hit else False for w, hit in zip(within, hits_all)])
-    if effectiveness is not None:
-        benefit = [signed_benefit(metric_value(row, effectiveness), effectiveness) for row in results]
-        ratios = [finite(c/b, 'cost per beneficial unit') for c, b in zip(cost, benefit) if c is not None and b > 0]
-        report['cost_effectiveness'] = {'definition': effectiveness, 'positive_benefit': sum(b > 0 for b in benefit),
-                                        'nonpositive_benefit': sum(b <= 0 for b in benefit),
-                                        'unknown_cost_positive_benefit': sum(c is None and b > 0 for c,b in zip(cost, benefit)),
-                                        'cost_per_beneficial_unit': statistics(ratios) if ratios else None}
-    return report
+    state = {}
+    for row in results:
+        update_decisions(state, row, targets, budget, effectiveness, list.append)
+    ratios = state.get('effectiveness', {}).get('ratios', [])
+    return decision_report(state, targets, budget, effectiveness,
+                           statistics(ratios) if ratios else None)

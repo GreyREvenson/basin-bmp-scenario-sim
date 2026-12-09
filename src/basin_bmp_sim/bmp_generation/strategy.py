@@ -1,7 +1,7 @@
 """Generate physical BMP inventories without any environmental response model.
 
 The strategy is validated once. Each realization owns its RNG and eligibility
-state. The exported inventory is distinct from a completed annual replay.
+state. The exported inventory contains only physical placement and cost data.
 """
 from __future__ import annotations
 
@@ -307,7 +307,7 @@ class BMPStrategy:
             selection = _PlacementState(**vars(ctx))
             selection.parcel_ids = selection.parcel_selection_ids = site_ids
             selection.selection_source_idxs = range(len(site_ids))
-        selector = PhysicalPlacementSelector(selection, ctx.cfg, eligible_cps_by_pid=eligible)
+        selector = PhysicalPlacementSelector(selection, eligible_cps_by_pid=eligible)
         placements = []
         total = 0.0
         all_costed = True

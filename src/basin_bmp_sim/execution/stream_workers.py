@@ -14,7 +14,8 @@ from basin_bmp_sim.bmp_generation.strategy import BMPStrategy
 from basin_bmp_sim.common.json_io import artifact_json_bytes
 from basin_bmp_sim.config.evaluation import EvaluationPlan
 from basin_bmp_sim.execution.evaluation import load_evaluator_factory, open_evaluator
-from basin_bmp_sim.execution.experiments import draw_parameter_set, iter_evaluation_replicates
+from basin_bmp_sim.config.experiments import draw_parameter_set
+from basin_bmp_sim.execution.experiments import iter_evaluation_replicates
 from basin_bmp_sim.outputs.inventory_sources import SavedInventorySource
 
 
@@ -50,6 +51,7 @@ class InventoryWorker:
                 self.models.append(preparation.enter_context(open_evaluator(
                     factory, {**parameters, **draws}, assets, self.metrics,
                     attributed_impacts=self.attributed_impacts,
+                    diagnostics=plan.diagnostics,
                 )))
             policies = [getattr(m, 'rng_policy', None) for m in self.models]
             if any(p != policies[0] for p in policies):
@@ -248,7 +250,7 @@ def _request_inventory(connection, session_index, realization_id):
     session_index : int
         Zero-based position of the worker session associated with a pipe.
     realization_id : int
-        Positive one-based physical inventory or native realization identifier.
+        Positive one-based physical inventory identifier.
     """
     try:
         _send_session_message(connection, realization_id)

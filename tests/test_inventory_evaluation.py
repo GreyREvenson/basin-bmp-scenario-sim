@@ -12,7 +12,8 @@ import pytest
 import yaml
 
 from basin_bmp_sim.analysis.evaluation_summaries import summarize_evaluations
-from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
+from basin_bmp_sim.execution.stream_inventory import stream_ensemble
+from basin_bmp_sim.outputs.streaming import iter_retained_evaluations, load_streaming_summary
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.contracts.evaluation import parse_metrics
 from basin_bmp_sim.execution.evaluation import evaluate_inventory
@@ -211,38 +212,35 @@ def test_invalid_inventory(mutate, match):
         validate_inventory(inventory)
 
 
-def test_file_evaluation_and_summary(files, tmp_path):
-    """Verify file evaluation and summary.
+def test_saved_evaluation_and_summary(files, tmp_path):
+    """Evaluate saved inventories reproducibly and retain their checked identity.
 
     Parameters
     ----------
-    files : object
-        Files supplied by the fixture or patched caller.
+    files : tuple
+        Evaluation configuration and completed physical inventory directory.
     tmp_path : pathlib.Path
         Isolated temporary directory provided by pytest.
     """
     cfg, root = files
-    first = evaluate_ensemble(cfg, root, tmp_path / "eval1")
-    second = evaluate_ensemble(cfg, root, tmp_path / "eval2")
-    manifest = json.loads(first.read_text())
-    assert manifest["status"] == "complete" and manifest["completed_realizations"] == 3
-    assert manifest["software"]["external_factory_source"]["sha256"]
-    summary = json.loads((first.parent / "summary.json").read_text())
+    first, second = (tmp_path / name for name in ("eval1", "eval2"))
+    for output in (first, second):
+        stream_ensemble(root, cfg, output, source_kind="inventory", retention="detailed")
+    manifest, summary, _ = load_streaming_summary(first)
+    assert manifest["status"] == "complete" and manifest["completed_evaluations"] == 3
+    rows = list(iter_retained_evaluations(first))
+    assert rows == list(iter_retained_evaluations(second))
     values = []
-    for i in range(1, 4):
-        name = f"evaluation_{i}.json"
-        data = (first.parent / name).read_bytes()
-        assert data == (second.parent / name).read_bytes()
-        assert sha256(data).hexdigest() == manifest["evaluation_sha256"][name]
-        r = json.loads(data)
-        assert r["inventory_sha256"] == sha256((root / f"inventory_{i}.json").read_bytes()).hexdigest()
-        values.append(r["values"]["recharge_volume"]["basin"]["change"])
+    for row in rows:
+        source = root / f"inventory_{row['realization_id']}.json"
+        assert row["inventory_sha256"] == sha256(source.read_bytes()).hexdigest()
+        values.append(row["values"]["recharge_volume"]["basin"]["change"])
     assert summary["metrics"]["recharge_volume"]["basin"]["change"]["mean"] == pytest.approx(np.mean(values))
     assert summary["total_cost_usd"]["unknown"] == 3
-    with pytest.raises(ValueError, match="new or empty"):
-        evaluate_ensemble(cfg, root, first.parent)
+    with pytest.raises(ValueError, match="new or empty|resume"):
+        stream_ensemble(root, cfg, first, source_kind="inventory")
     with pytest.raises(ValueError, match="overlap"):
-        evaluate_ensemble(cfg, root, root / "new")
+        stream_ensemble(root, cfg, root / "new", source_kind="inventory")
 
 
 @pytest.mark.parametrize("change,match", [
@@ -277,7 +275,7 @@ def test_bad_source_rejected_before_output(files, tmp_path, change, match):
         else: del data["inventory_sha256"]
         manifest.write_text(json.dumps(data))
     with pytest.raises(ValueError, match=match):
-        evaluate_ensemble(cfg, root, tmp_path / "eval")
+        stream_ensemble(root, cfg, tmp_path / "eval", source_kind="inventory")
     assert not (tmp_path / "eval").exists()
 
 
@@ -313,62 +311,18 @@ def factory(parameters, input_files):
     cfg_path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
     try:
         with pytest.raises(ValueError, match="changed during"):
-            evaluate_ensemble(cfg_path, root, tmp_path / "eval")
-        assert json.loads((tmp_path / "eval/run_manifest.json").read_text())["status"] == "incomplete"
+            stream_ensemble(root, cfg_path, tmp_path / "eval", source_kind="inventory")
+        assert not (tmp_path / "eval/run_manifest.json").exists()
     finally:
         sys.modules.pop("changing_model", None)
 
 
-@pytest.mark.parametrize("filename", ["evaluation.yaml", "evaluation_1.json", "evaluation_extra.json", "summary.json"])
-def test_tampered_evaluation_output_stays_incomplete(files, tmp_path, monkeypatch, filename):
-    """Verify tampered evaluation output stays incomplete.
-
-    Parameters
-    ----------
-    files : object
-        Files supplied by the fixture or patched caller.
-    tmp_path : pathlib.Path
-        Isolated temporary directory provided by pytest.
-    monkeypatch : pytest.MonkeyPatch
-        Fixture for temporarily replacing attributes, paths or environment values.
-    filename : str
-        Path used for the filename fixture or test output.
-    """
-    from basin_bmp_sim.execution import evaluate_inventory as runner
-
-    config_path, inventories = files
-    output = tmp_path / "evaluations"
-    verify_inventories = runner.inventory_source
-
-    def change_output_during_input_recheck(root):
-        """Corrupt a completed output while source inventories are rechecked.
-
-        Parameters
-        ----------
-        root : pathlib.Path
-            Path used for the root fixture or test output.
-
-        Returns
-        -------
-        object
-            Result of the fixture call to ``verify_inventories``.
-        """
-        if (output / "summary.json").exists():
-            (output / filename).write_bytes(b"changed")
-        return verify_inventories(root)
-
-    monkeypatch.setattr(runner, "inventory_source", change_output_during_input_recheck)
-    with pytest.raises(ValueError, match="Exported evaluation files changed"):
-        evaluate_ensemble(config_path, inventories, output)
-    assert json.loads((output / "run_manifest.json").read_bytes())["status"] == "incomplete"
-
-
-def test_evaluator_import_independent_of_native_science_and_generator():
-    """Verify evaluator import independent of native science and generator."""
+def test_evaluator_import_independent_of_scientific_formulation_and_generator():
+    """Keep the single-inventory evaluation contract independent of science code."""
     import basin_bmp_sim
     env = dict(os.environ, PYTHONPATH=str(Path(basin_bmp_sim.__file__).resolve().parents[1]))
-    code = ("import sys; from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble; "
-            "assert not any(m.startswith(('basin_bmp_sim.science', 'basin_bmp_sim.bmp_generation', 'basin_bmp_sim.execution.annual', 'basin_bmp_sim.config.annual')) for m in sys.modules)")
+    code = ("import sys; from basin_bmp_sim.execution.evaluation import evaluate_inventory; "
+            "assert not any(m.startswith(('basin_bmp_sim.science', 'basin_bmp_sim.bmp_generation', 'basin_bmp_sim.config.annual')) for m in sys.modules)")
     subprocess.run([sys.executable, "-c", code], env=env, check=True)
 
 

@@ -10,10 +10,11 @@ from basin_bmp_sim.analysis.objectives import parse_targets, validate_objective
 from basin_bmp_sim.analysis.experiment_analysis import (
     compare_matched_evaluations, crossed_variance, summarize_experiment,
 )
-from basin_bmp_sim.execution.evaluate_inventory import evaluate_ensemble
+from basin_bmp_sim.execution.stream_inventory import stream_ensemble
+from basin_bmp_sim.outputs.streaming import iter_retained_evaluations
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
 from basin_bmp_sim.contracts.evaluation import parse_metrics
-from basin_bmp_sim.execution.experiments import draw_parameter_set
+from basin_bmp_sim.config.experiments import draw_parameter_set
 from basin_bmp_sim.common.random_streams import experiment_evaluation_seed
 from basin_bmp_sim.config.experiments import parse_experiment
 from basin_bmp_sim.common.random_streams import scoped_rng
@@ -147,23 +148,21 @@ def test_experiment_cli_and_matched_comparison(tmp_path):
     e.write_text(yaml.safe_dump(cfg), encoding="utf-8")
     outputs = []
     for j in (1,2):
-        path = evaluate_ensemble(e, root, tmp_path / f"out{j}")
+        path = stream_ensemble(root, e, tmp_path / f"out{j}", source_kind="inventory", retention="detailed")
         manifest = json.loads(path.read_text())
         assert manifest["status"] == "complete"
-        assert manifest["completed_realizations"] == 2
+        assert manifest["completed_inventories"] == 2
         assert manifest["completed_evaluations"] == 24
-        assert len(manifest["experiment"]["sampled_parameters"]) == 3
+        assert len(manifest["sampled_parameters"]) == 3
         outputs.append(path.parent)
-    records = []
-    for path in sorted(outputs[0].glob("evaluation_*.json")):
-        assert path.read_bytes() == (outputs[1]/path.name).read_bytes()
-        records.append(json.loads(path.read_text()))
+    records = list(iter_retained_evaluations(outputs[0]))
+    assert records == list(iter_retained_evaluations(outputs[1]))
     assert len({r["evaluation_seed"] for r in records}) == 24
     assert len({r["inventory_sha256"] for r in records}) == 2
     summary = json.loads((outputs[0]/"summary.json").read_text())
     assert summary["bmp_count"]["n"] == 2 and summary["total_cost_usd"]["unknown"] == 2
-    assert summary["targets"]["positive_change"]["fraction"] == 1
-    assert summary["targets_by_parameter_set"]["1"]["positive_change"]["n"] == 8
+    assert summary["decisions"]["targets"]["positive_change"]["fraction_lower"] == 1
+    assert summarize_experiment(records, parse_metrics(cfg["metrics"]), (1, 3), 3, 4, [target()])["targets_by_parameter_set"]["1"]["positive_change"]["n"] == 8
     response = summary["metrics"]["recharge_volume"]["basin"]["change"]
     assert response["pooled"]["n"] == 24
     assert sum(response["variance"]["fractions"].values()) == pytest.approx(1)
@@ -193,18 +192,18 @@ def test_fixed_inventory_repetitions_and_flat_targets(tmp_path):
     cfg = config()
     cfg["targets"] = [target()]
     e.write_text(yaml.safe_dump(cfg), encoding="utf-8")
-    p = evaluate_ensemble(e, root, tmp_path / "flat")
-    assert json.loads((p.parent/"summary.json").read_text())["targets"]["positive_change"]["n"] == 3
+    p = stream_ensemble(root, e, tmp_path / "flat", source_kind="inventory", retention="detailed")
+    assert json.loads((p.parent/"summary.json").read_text())["decisions"]["targets"]["positive_change"]["n"] == 3
     cfg["experiment"] = {"parameter_sets": 1, "replicates": 4, "inventory_ids": [2]}
     e.write_text(yaml.safe_dump(cfg), encoding="utf-8")
-    p = evaluate_ensemble(e, root, tmp_path / "fixed")
+    p = stream_ensemble(root, e, tmp_path / "fixed", source_kind="inventory", retention="detailed")
     summary = json.loads((p.parent/"summary.json").read_text())
     v = summary["metrics"]["recharge_volume"]["basin"]["change"]["variance"]
     assert v["components"]["within_combination"] > 0
     assert v["fractions"]["within_combination"] == pytest.approx(1)
-    assert summary["n_realizations"] == 1 and summary["n_evaluations"] == 4
+    assert summary["n_inventories"] == 1 and summary["n_evaluations"] == 4
     cfg["experiment"]["inventory_ids"] = [4]
     e.write_text(yaml.safe_dump(cfg), encoding="utf-8")
-    with pytest.raises(ValueError, match="does not exist"):
-        evaluate_ensemble(e, root, tmp_path / "invalid")
+    with pytest.raises(ValueError, match="not retained"):
+        stream_ensemble(root, e, tmp_path / "invalid", source_kind="inventory", retention="detailed")
     assert not (tmp_path / "invalid").exists()

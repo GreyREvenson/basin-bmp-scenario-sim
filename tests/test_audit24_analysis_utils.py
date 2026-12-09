@@ -7,14 +7,12 @@ import pandas as pd
 import pytest
 
 from utils.create_parcel_huc import write_parcel_huc
-from utils.create_parcel_huc12 import write_parcel_huc12
 
 
 @pytest.mark.parametrize(
     'writer,table,key,old_value,new_value',
     [
         (write_parcel_huc, 'parcel_huc', 'huc_id', 'old-huc', 'new-huc'),
-        (write_parcel_huc12, 'parcel_huc12', 'huc12', '050902010001', '050902010002'),
     ],
 )
 @pytest.mark.parametrize('failure', ['insert', 'registration'])

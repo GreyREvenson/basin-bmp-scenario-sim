@@ -28,6 +28,7 @@ class Ctx:
             Seed selecting the reproducible random sequence. Defaults to ``1``.
         """
         self.rng = np.random.default_rng(seed)
+        self.scientific_seed = seed
 
     def _trunc_normal(self, *args, **kwargs):
         """Delegate truncated-normal sampling through the test context.
