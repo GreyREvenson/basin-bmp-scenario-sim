@@ -37,7 +37,7 @@ def test_plet_state_has_single_pathway_array_and_no_legacy_groundwater(tmp_path)
         Isolated temporary directory provided by pytest.
     """
     shared, cfg, seed = _case('mixed_plet')
-    ctx = AnnualScientificContext(cfg, science_inputs(shared), logging.getLogger('phase35.state'), seed)
+    ctx = AnnualScientificContext(cfg, science_inputs(shared), logging.getLogger('phase35.state'), np.random.default_rng(seed), scientific_seed=seed)
     realization = AnnualModelRealization.initialize(ctx, ctx.logger)
     state = realization.load_state
     assert realization.response_state.pathway_load_rates is state.pathway_load_rates

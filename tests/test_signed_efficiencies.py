@@ -74,7 +74,7 @@ def test_cross_zero_efficiency_distribution_retains_adverse_outcomes() -> None:
 
 def test_negative_efficiency_increases_pathway_load() -> None:
     """Verify negative efficiency increases pathway load."""
-    model = SimpleNamespace()
+    model = SimpleNamespace(inputs=SimpleNamespace())
     response_state = AnnualResponseState(
         pathway_load_rates=np.array([[[10.0, 20.0, 30.0]]], dtype=float)
     )

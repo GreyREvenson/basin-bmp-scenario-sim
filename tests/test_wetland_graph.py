@@ -18,6 +18,7 @@ from basin_bmp_sim.config.annual.spatial import _build_parcel_down_map
 from basin_bmp_sim.science.annual.context import AnnualScientificContext
 from basin_bmp_sim.domain.parcel_graph import immediate_upstream_indices, iter_full_upstream_by_distance
 from test_hydrologic_parcel_universe import _model_with_nonselectable_upstream_parcels
+from annual_input_fixtures import physical_design_context
 
 
 def _wetland_run(model, *, wet_area=1.0, catchment_ratio=2.0):
@@ -42,10 +43,10 @@ def _wetland_run(model, *, wet_area=1.0, catchment_ratio=2.0):
         {},
         model,
         logging.getLogger("wetland.graph.test"),
-        seed=123,
+        rng=np.random.default_rng(123), scientific_seed=123,
     )
     draws = iter((wet_area, catchment_ratio))
-    ctx._sample_from_stats = lambda stats, kind=None: next(draws)
+    physical = physical_design_context(model, {}, ctx.logger, lambda stats, kind=None: next(draws))
     response_state = AnnualResponseState(pathway_load_rates=np.full((3, 1, 1), 10.0))
     load_rates = np.full((3, 1), 10.0)
     record = {}
@@ -53,7 +54,7 @@ def _wetland_run(model, *, wet_area=1.0, catchment_ratio=2.0):
         OUTPUT_TREATED: np.zeros(1),
         OUTPUT_REMOVED: np.zeros(1),
     }
-    design = sample_bmp_design(ctx, 2, 656)
+    design = sample_bmp_design(physical, 2, 656)
     _simulate_wetland(ctx, 2, [{"surface": .5}], load_rates, record, outputs,
                       design=design, response_state=response_state)
     return load_rates, record, outputs

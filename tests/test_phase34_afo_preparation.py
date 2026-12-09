@@ -105,21 +105,21 @@ def _run(root, mode, monkeypatch):
     """
     path = _stochastic_package(root, mode)
     ctx = Ctx(seed=543)
-    ctx.pollutants = ["TN", "TP"]
-    ctx.parcel_ids = ["1", "2", "3", "4"]
-    ctx.parcel_area_ha = np.ones(4)
-    ctx.pathway_names = ["surface", "subsurface"]
+    ctx.inputs.pollutants = ["TN", "TP"]
+    ctx.inputs.parcel_ids = ["1", "2", "3", "4"]
+    ctx.inputs.parcel_area_ha = np.ones(4)
+    ctx.inputs.pathway_names = ["surface", "subsurface"]
     state = _state() if mode != "statistical" else None
     response_state = AnnualResponseState(
         pathway_load_rates=state.pathway_load_rates if state is not None else np.ones((4, 2, 2))
     )
     if mode == "concentration_increment":
-        ctx.afo_inputs = load_afo_inputs(path, _parcels(), ctx.pollutants)
+        ctx.inputs.afo_inputs = load_afo_inputs(path, _parcels(), ctx.inputs.pollutants)
         _forbid_reparsing(monkeypatch)
         assignments = initialize_concentration_increment_baseline(ctx, state, response_state=response_state)
         ledger, recovery = [], []
     else:
-        ctx.afo_inputs = _load(path, mode=mode, feedlot_bmp_cps=[313],
+        ctx.inputs.afo_inputs = _load(path, mode=mode, feedlot_bmp_cps=[313],
                                runoff_adjusted_export=True, reference_runoff_mm=200)
         _forbid_reparsing(monkeypatch)
         assignments, ledger = initialize_mass_balance(ctx, state=state, response_state=response_state)

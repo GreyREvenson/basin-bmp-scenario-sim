@@ -5,6 +5,7 @@ from collections import Counter, UserDict
 from dataclasses import replace
 import logging
 
+import numpy as np
 import pytest
 
 from basin_bmp_sim.science.bmp_response.registry import (
@@ -148,7 +149,7 @@ def test_runoff_and_nutrient_registry_dispatch_actually_executed(tmp_path, monke
             PROCESS_IMPLEMENTATIONS[family], identifier,
             ProcessImplementation(family, identifier, wrapper),
         )
-    ctx = AnnualScientificContext(cfg, science_inputs(base), logging.getLogger("phase4.process"), seed)
+    ctx = AnnualScientificContext(cfg, science_inputs(base), logging.getLogger("phase4.process"), np.random.default_rng(seed), scientific_seed=seed)
     scientific = AnnualModelRealization.initialize(ctx, ctx.logger)
     assert scientific.method_plan.formulation.identifier == "plet_rusle_annual_v1"
     assert calls["runoff"] > 0
@@ -229,14 +230,14 @@ def test_bmp_response_registry_dispatch_used_by_realization(tmp_path, monkeypatc
     )
     # Limit the choices to an in-field BMP for the injected dispatch check.
     base["bmp_cps"] = [340]
-    ctx = AnnualScientificContext(cfg, science_inputs(base), logging.getLogger("phase4.bmp"), seed)
+    ctx = AnnualScientificContext(cfg, science_inputs(base), logging.getLogger("phase4.bmp"), np.random.default_rng(seed), scientific_seed=seed)
     scientific = AnnualModelRealization.initialize(ctx, ctx.logger)
     choice, design = _physical_placement(ctx, fixed_inventory(base)["placements"][0], {})
     efficiencies, failed, scale = sample_bmp_response(ctx, choice.cps, identity=(choice.pid, choice.cps))
     placement = BMPResponseInputs(choice, design, efficiencies, failed, scale)
-    pending = scientific.apply_placement(placement, 1)
+    record = scientific.apply_placement(placement, 1)
     assert len(events) == 1 and events[0] is scientific.response_state
-    scientific.complete_placement(pending)
+    assert record["cps"] == choice.cps
 
 
 def test_incomplete_or_unregistered_formulations_rejected_preflight(monkeypatch):

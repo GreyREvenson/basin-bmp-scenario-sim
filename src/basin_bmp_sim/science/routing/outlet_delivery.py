@@ -40,10 +40,10 @@ def _accumulate_delivered_bmp_reductions(
         in kg/yr.
     """
     for idx, removed_mass_kg in changes:
-        pid = str(ctx.parcel_ids[idx])
-        for oid in ctx.parcel_out_oids[idx]:
-            dr = ctx.delivery_coeffs[(pid, str(oid))]
-            for pol_idx, pol in enumerate(ctx.pollutants):
+        pid = str(ctx.inputs.parcel_ids[idx])
+        for oid in ctx.inputs.parcel_out_oids[idx]:
+            dr = ctx.inputs.delivery_coeffs[(pid, str(oid))]
+            for pol_idx, pol in enumerate(ctx.inputs.pollutants):
                 if pol == 'TSS':
                     factor = dr[COL_SDR_F_TO_S] * dr[COL_SDR_S_TO_O]
                 else:

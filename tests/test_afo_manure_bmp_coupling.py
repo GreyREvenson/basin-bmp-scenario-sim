@@ -63,8 +63,8 @@ def test_collection_gain_increases_field_mass_even_at_zero_baseline(tmp_path, mo
     path = _with_recovery(_mass_package(tmp_path), collection=collection)
     inp = _load(path, mode=mode, feedlot_bmp_cps=[313])
     ctx = _ctx(inp)
-    ctx.parcel_ids = ['1', '2', '3', '4']
-    ctx.parcel_area_ha = np.ones(4)
+    ctx.inputs.parcel_ids = ['1', '2', '3', '4']
+    ctx.inputs.parcel_area_ha = np.ones(4)
     if mode == 'plet_rusle':
         from test_afo import _state
         state = _state()
@@ -101,8 +101,8 @@ def test_earlier_field_bmp_still_treats_newly_collected_manure(tmp_path):
     """
     path = _with_recovery(_mass_package(tmp_path), collection=0)
     ctx = _ctx(_load(path, mode='statistical', feedlot_bmp_cps=[313]))
-    ctx.parcel_ids = ['1', '2', '3', '4']
-    ctx.parcel_area_ha = np.ones(4)
+    ctx.inputs.parcel_ids = ['1', '2', '3', '4']
+    ctx.inputs.parcel_area_ha = np.ones(4)
     response = AnnualResponseState(np.ones((4, 2, 2)))
     initialize_mass_balance(ctx, response_state=response)
     # Full future source also needs the previously installed receiving-field BMP.
@@ -128,8 +128,8 @@ def test_recovery_is_opt_in_and_applies_only_at_configured_host(tmp_path):
     """
     path = _mass_package(tmp_path)
     ctx = _ctx(_load(path, mode='statistical'))
-    ctx.parcel_ids = ['1', '2', '3', '4']
-    ctx.parcel_area_ha = np.ones(4)
+    ctx.inputs.parcel_ids = ['1', '2', '3', '4']
+    ctx.inputs.parcel_area_ha = np.ones(4)
     response = AnnualResponseState(np.ones((4, 2, 2)))
     initialize_mass_balance(ctx, response_state=response)
     initial = response.afo.manure_pathway_rates.copy()
@@ -271,8 +271,8 @@ def test_sequential_capture_is_bounded_and_failure_scales_gain(tmp_path):
     with sqlite3.connect(path) as conn:
         conn.execute("INSERT INTO afo_feedlot_manure_effects VALUES ('A1', 314, 0.5)")
     ctx = _ctx(_load(path, mode='statistical', feedlot_bmp_cps=[313, 314]))
-    ctx.parcel_ids = ['1', '2', '3', '4']
-    ctx.parcel_area_ha = np.ones(4)
+    ctx.inputs.parcel_ids = ['1', '2', '3', '4']
+    ctx.inputs.parcel_area_ha = np.ones(4)
     response = AnnualResponseState(np.ones((4, 2, 2)))
     initialize_mass_balance(ctx, response_state=response)
     current = response.pathway_load_rates.sum(axis=2).copy()

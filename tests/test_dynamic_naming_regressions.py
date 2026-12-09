@@ -53,9 +53,11 @@ def _bmp_case() -> tuple[SimpleNamespace, AnnualResponseState]:
         Ordered fixture values assembled for the regression.
     """
     ctx = SimpleNamespace(
-        pathway_names=["surface", "subsurface"],
-        parcel_area_ha=np.asarray([2.0]),
-        pollutants=["TN"],
+        inputs=SimpleNamespace(
+            pathway_names=['surface', 'subsurface'],
+            parcel_area_ha=np.asarray([2.0]),
+            pollutants=['TN'],
+        ),
         logger=_Logger(),
     )
     return ctx, AnnualResponseState(pathway_load_rates=np.asarray([[[6.0, 4.0]]]))
@@ -107,11 +109,18 @@ def test_statistical_parcel_baseline_samples_areal_load_rate() -> None:
         return float(stats["value"])
 
     ctx = SimpleNamespace(
-        parcel_ids=["p1"], pollutants=["TN"], pathway_names=["surface", "subsurface"],
-        pollutant_load_rate_stats=[[{"value": 12.5}]], pollutant_load_rate_is_aggregate=True,
-        pollutant_load_rate_pathway_fractions={"surface": 0.8, "subsurface": 0.2},
-        _sample_from_stats=sample, afo_inputs=None,
-        rng=np.random.default_rng(7), scientific_seed=7,
+        inputs=SimpleNamespace(
+            parcel_ids=['p1'],
+            pollutants=['TN'],
+            pathway_names=['surface', 'subsurface'],
+            pollutant_load_rate_stats=[[{'value': 12.5}]],
+            pollutant_load_rate_is_aggregate=True,
+            pollutant_load_rate_pathway_fractions={'surface': 0.8, 'subsurface': 0.2},
+            afo_inputs=None,
+        ),
+        _sample_from_stats=sample,
+        rng=np.random.default_rng(7),
+        scientific_seed=7,
     )
     state = AnnualResponseState()
     rates, _, _, _ = initialize_statistical_baseline(

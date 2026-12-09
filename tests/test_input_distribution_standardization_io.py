@@ -67,6 +67,7 @@ class Ctx:
         seed : int, optional
             Seed selecting the reproducible random sequence. Defaults to ``1``.
         """
+        self.inputs = SimpleNamespace()
         self.rng = np.random.default_rng(seed)
         self.scientific_seed = seed
 
@@ -188,7 +189,7 @@ def test_hydrology_lookup_accepts_stochastic_cn_and_infiltration(tmp_path):
     table.to_csv(path, index=False)
     loaded = _load_plet_hydrology_lookup(path, Logger())
     ctx = Ctx(seed=123)
-    ctx.load_generation = {"_hydrology_lookup_table": loaded}
+    ctx.inputs.load_generation = {"_hydrology_lookup_table": loaded}
     result = _sample_plet_hydrology(ctx, "cropland", "B", pid="P1", cache={})
     assert 70 <= result["cn"] <= 86
     assert 0.20 <= result["infiltration_fraction"] <= 0.40
@@ -263,10 +264,10 @@ def test_signed_efficiency_still_allows_negative_values():
 def test_plet_initializer_uses_configured_hydrology_table():
     """Verify PLET initializer uses configured hydrology table."""
     ctx = Ctx(seed=5)
-    ctx.parcel_selection_ids = ["P1"]
-    ctx.parcel_ids = ["P1"]
-    ctx.pollutants = ["TN"]
-    ctx.plet_inputs = pd.DataFrame([
+
+    ctx.inputs.parcel_ids = ["P1"]
+    ctx.inputs.pollutants = ["TN"]
+    ctx.inputs.plet_inputs = pd.DataFrame([
         {"pid": None, "parameter": "annual_precip_in", "value": 42.0},
         {"pid": None, "parameter": "rain_days", "value": 120.0},
         {"pid": None, "parameter": "rain_correction_fraction", "value": 0.9},
@@ -274,13 +275,13 @@ def test_plet_initializer_uses_configured_hydrology_table():
         {"pid": None, "parameter": "land_cover", "value": "cropland"},
         {"pid": None, "parameter": "hsg", "value": "B"},
     ])
-    ctx.rusle_inputs = None
-    ctx.pollutant_concentrations = pd.DataFrame([{"pid": None, "pollutant": "TN", "value": 3.0}])
-    ctx.groundwater_concentrations = pd.DataFrame([{"pid": None, "pollutant": "TN", "value": 5.5}])
+    ctx.inputs.rusle_inputs = None
+    ctx.inputs.pollutant_concentrations = pd.DataFrame([{"pid": None, "pollutant": "TN", "value": 3.0}])
+    ctx.inputs.groundwater_concentrations = pd.DataFrame([{"pid": None, "pollutant": "TN", "value": 5.5}])
     table = hydrology_rows()
     table.loc[(table.land_cover == "cropland") & (table.hsg == "B") & (table.parameter == "cn"), "value"] = 61.0
     table.loc[(table.land_cover == "cropland") & (table.hsg == "B") & (table.parameter == "infiltration_fraction"), "value"] = 0.41
-    ctx.load_generation = {"_hydrology_lookup_table": table}
+    ctx.inputs.load_generation = {"_hydrology_lookup_table": table}
     _, state = initialize_plet_rusle_state(ctx)
     assert state.parameters[0]["cn"] == 61.0
     assert state.parameters[0]["infiltration_fraction"] == 0.41

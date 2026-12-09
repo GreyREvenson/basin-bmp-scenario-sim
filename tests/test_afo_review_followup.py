@@ -24,7 +24,7 @@ def test_statistical_feedlot_uses_plet_cn_with_annual_precip(tmp_path):
     """
     inputs = _load(_mass_package(tmp_path), mode="statistical")
     ctx = _ctx(inputs)
-    ctx.parcel_ids = ["1", "2", "3", "4"]
+    ctx.inputs.parcel_ids = ["1", "2", "3", "4"]
     response = AnnualResponseState(np.zeros((4, 2, 2)))
     initialize_mass_balance(ctx, response_state=response)
     op = inputs["operations"][0]
@@ -80,7 +80,7 @@ def test_statistical_rain_days_and_precipitation_distribution(tmp_path):
                     'annual_precip_mm=NULL, annual_precip_mm_value=1200')
     inputs = _load(path, mode="statistical")
     ctx = _ctx(inputs)
-    ctx.parcel_ids = ["1", "2", "3", "4"]
+    ctx.inputs.parcel_ids = ["1", "2", "3", "4"]
     response = AnnualResponseState(np.zeros((4, 2, 2)))
     initialize_mass_balance(ctx, response_state=response)
     animals = [dict(a, count=a["count"]) for a in inputs["animals"]]
@@ -103,8 +103,8 @@ def test_no_feedlot_sediment_source_displaces_background_tss(tmp_path):
     """
     inputs = _load(_mass_package(tmp_path), mode="statistical")
     ctx = _ctx(inputs)
-    ctx.pollutants = ["TN", "TP", "TSS"]
-    ctx.parcel_ids = ["1", "2", "3", "4"]
+    ctx.inputs.pollutants = ["TN", "TP", "TSS"]
+    ctx.inputs.parcel_ids = ["1", "2", "3", "4"]
     response = AnnualResponseState(np.ones((4, 3, 2)))
     response.pathway_load_rates[:, 2, :] = [6, 4]
     initialize_mass_balance(ctx, response_state=response)

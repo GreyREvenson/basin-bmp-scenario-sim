@@ -211,7 +211,7 @@ def _sample_plet_hydrology(
             If the validated hydrology lookup is unavailable, ambiguous, or lacks statistics for the requested class pair.
 
     """
-    load_generation = getattr(ctx, "load_generation", {}) or {}
+    load_generation = getattr(ctx.inputs, "load_generation", {}) or {}
     table = load_generation.get("_hydrology_lookup_table")
     if table is None or not isinstance(table, pd.DataFrame) or table.empty:
         raise ValueError(

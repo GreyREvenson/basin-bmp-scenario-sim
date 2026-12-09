@@ -106,14 +106,14 @@ def build_diagnostics(model, inventory, bmp_records, sequence):
     ctx = model.ctx
     tables = {"bmps": _rows(bmp_records)}
     parcels = []
-    for idx, pid in enumerate(ctx.parcel_ids):
+    for idx, pid in enumerate(ctx.inputs.parcel_ids):
         row = {"realization_id": sid, "pid": str(pid)}
-        for p, pollutant in enumerate(ctx.pollutants):
+        for p, pollutant in enumerate(ctx.inputs.pollutants):
             row[f"baseline_load_rate_{pollutant}_kg_ha_yr"] = float(model.baseline_load_rates[idx, p])
             row[f"final_load_rate_{pollutant}_kg_ha_yr"] = float(model.load_rates[idx, p])
         parcels.append(row)
     tables["parcels"] = _rows(parcels)
-    collector = BMPSummaryCollector(list(ctx.pollutants), scenario_id=sid)
+    collector = BMPSummaryCollector(list(ctx.inputs.pollutants), scenario_id=sid)
     for row in bmp_records:
         collector.add_bmp_record(row)
     summaries = collector.generate_summary_dataframe().to_dict("records")
@@ -142,10 +142,10 @@ def build_diagnostics(model, inventory, bmp_records, sequence):
             dict(realization_id=sid, **row) for row in model.response_state.afo.effect_records
         )
     references = {}
-    for pollutant in ctx.pollutants:
+    for pollutant in ctx.inputs.pollutants:
         values = {}
-        for oid in ctx.outlet_oids:
-            mean = ctx.outlet_mean_map.get((str(oid), pollutant))
+        for oid in ctx.inputs.outlet_oids:
+            mean = ctx.inputs.outlet_mean_map.get((str(oid), pollutant))
             if mean is not None and math.isfinite(float(mean)) and float(mean) > 0:
                 values[str(oid)] = {"outlet_mean": float(mean)}
         if values:

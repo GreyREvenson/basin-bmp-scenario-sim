@@ -10,7 +10,7 @@ from basin_bmp_sim.domain.practices import practice_report_name
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict
 import numpy as np
 from basin_bmp_sim.science.annual.state import AnnualResponseState
 from basin_bmp_sim.science.afo.feedlot_recovery import apply_afo_feedlot_manure_effect
@@ -35,22 +35,12 @@ from basin_bmp_sim.science.bmp_response.records import BMPResponseInputs, OUTPUT
 
 
 @dataclass
-class PendingPlacementResponse:
-    """Applied scientific changes awaiting mass and delivery accounting."""
-    bmp_record: Dict[str, Any]
-    pre_bmp_load_rates: np.ndarray
-    mass_rate_outputs: Dict[str, np.ndarray]
-    direct_removed_mass_rate: np.ndarray
-    manure_changes: list[dict]
-    parcel_index: int
-
-
-@dataclass
 class AnnualModelRealization:
-    """Mutable state of one modeled realization, independent of the driver.
+    """Mutable scientific state for one evaluation of a fixed BMP inventory.
 
-    All scientific methods use this isolated state and the context passed to
-    the scientific kernels; the driver handles placement policy and IO.
+    Scientific kernels use this isolated state and the evaluation context.
+    Each placement completes treatment, mass reconciliation and outlet
+    accounting before the evaluator advances to the next placement.
     """
     ctx: Any
     baseline_load_rates: np.ndarray
@@ -83,15 +73,15 @@ class AnnualModelRealization:
             New realization owning sampled baseline loads, mutable scenario loads,
             pathway/AFO response state, and empty placement accounting.
         """
-        methods = build_method_plan(ctx.cfg, ctx.load_generation_mode)
+        methods = build_method_plan(ctx.cfg, ctx.inputs.load_generation_mode)
         response_state = AnnualResponseState()
         baseline, load_state, afo, ledger = methods.initialize_baseline(
             ctx, logger, response_state=response_state,
         )
         return cls(ctx, baseline, baseline.copy(), load_state, afo, ledger, methods, response_state)
 
-    def apply_placement(self, placement_plan: BMPResponseInputs, sid: int) -> PendingPlacementResponse:
-        """Apply physical treatment and AFO recovery to the current scientific state.
+    def apply_placement(self, placement_plan: BMPResponseInputs, sid: int) -> dict:
+        """Apply fixed treatment and reconcile its mass and outlet impacts.
 
         Parameters
         ----------
@@ -104,14 +94,15 @@ class AnnualModelRealization:
 
         Returns
         -------
-        PendingPlacementResponse
-            Pending treatment record with affected parcels and signed mass changes.
-            Mutable scenario/pathway loads are changed before final accounting.
+        dict
+            Completed scientific placement record with treatment, removal and
+            mass-accounting fields. Scenario/pathway loads, AFO response state
+            and delivered reductions are updated before the record is returned.
         """
         ctx = self.ctx
         load_rates = self.load_rates
         load_state = self.load_state
-        n_pol = len(ctx.pollutants)
+        n_pol = len(ctx.inputs.pollutants)
         parcel_idx = placement_plan.choice.parcel_index
         pid = placement_plan.choice.pid
         cps = placement_plan.choice.cps
@@ -134,7 +125,7 @@ class AnnualModelRealization:
             },
         )
         bmp_rec[OUTPUT_BMP_FAILED] = bool(failed_flag)
-        bmp_rec["load_generation_mode"] = str(ctx.load_generation_mode)
+        bmp_rec["load_generation_mode"] = str(ctx.inputs.load_generation_mode)
 
         bmp_mass_rate_outputs = {OUTPUT_TREATED: np.zeros(n_pol, dtype=float), OUTPUT_REMOVED: np.zeros(n_pol, dtype=float)}
 
@@ -145,8 +136,8 @@ class AnnualModelRealization:
 
         # Feedlot CPS treat feedlot source only; all other CPS treat
         # agricultural/background loads, not the direct feedlot source.
-        targets_feedlot = bool(cps in getattr(ctx, "feedlot_bmp_cps", set()))
-        if targets_feedlot and not getattr(ctx, "afo_inputs", None):
+        targets_feedlot = bool(cps in getattr(ctx.inputs, "feedlot_bmp_cps", set()))
+        if targets_feedlot and not getattr(ctx.inputs, "afo_inputs", None):
             raise ValueError("feedlot-specific CPS requires configured AFO inputs")
         if targets_feedlot and cps in (412, 656, 657):
             raise ValueError("Wetland/buffer CPS cannot be classified as feedlot-only")
@@ -176,45 +167,16 @@ class AnnualModelRealization:
                 # Keep PLET's equivalent manure concentration diagnostic
                 # aligned with the reallocated surface nutrient mass.
                 idx = change["parcel_idx"]
-                pol = str(ctx.pollutants[change["pol_idx"]]).upper()
+                pol = str(ctx.inputs.pollutants[change["pol_idx"]]).upper()
                 runoff_mm = plet_annual_surface_runoff_in(load_state.parameters[idx])[3] * 25.4
                 if runoff_mm > 0 and pol in load_state.concentrations[idx]:
-                    rate = change["added_export_kg"] / float(ctx.parcel_area_ha[idx])
+                    rate = change["added_export_kg"] / float(ctx.inputs.parcel_area_ha[idx])
                     load_state.concentrations[idx][pol] += 100 * rate / runoff_mm
-        for pol_idx, pol in enumerate(ctx.pollutants):
+        for pol_idx, pol in enumerate(ctx.inputs.pollutants):
             bmp_rec[f"induced_manure_{str(pol).lower()}_kg_yr"] = sum(
                 ch["added_export_kg"] for ch in manure_changes if ch["pol_idx"] == pol_idx
             )
 
-        return PendingPlacementResponse(
-            bmp_rec, pre_bmp_load_rates, bmp_mass_rate_outputs, direct_bmp_removed,
-            manure_changes, parcel_idx,
-        )
-
-    def complete_placement(self, response: PendingPlacementResponse) -> dict:
-        """Reconcile parcel changes and compute scientifically derived metrics.
-
-        Parameters
-        ----------
-        response : PendingPlacementResponse
-            Pending scientific changes to reconcile and expose as one completed BMP
-            record.
-
-        Returns
-        -------
-        dict
-            Completed placement record with reconciled treatment/removal metrics
-            and the full mass-accounting boundary. Delivered reductions are
-            accumulated on the realization.
-        """
-        ctx = self.ctx
-        load_rates = self.load_rates
-        bmp_rec = response.bmp_record
-        bmp_mass_rate_outputs = response.mass_rate_outputs
-        pre_bmp_load_rates = response.pre_bmp_load_rates
-        direct_bmp_removed = response.direct_removed_mass_rate
-        manure_changes = response.manure_changes
-        parcel_idx = response.parcel_index
         # Finalize the BMP record using explicit mass fields. The current
         # one-year timestep converts annual mass rates to timestep mass.
         treated_mass_kg = np.asarray(bmp_mass_rate_outputs[OUTPUT_TREATED], dtype=float) * _CURRENT_TIMESTEP_YEARS
@@ -230,19 +192,19 @@ class AnnualModelRealization:
         # Distinguish the physically treated parcels from the wider
         # accounting boundary used for net mass and its percentage.
         bmp_rec["mass_accounting_pids"] = ",".join(
-            str(ctx.parcel_ids[idx]) for idx in accounting_indices
+            str(ctx.inputs.parcel_ids[idx]) for idx in accounting_indices
         )
         baseline_mass_kg = _baseline_mass_before_bmp_kg(
             ctx, pre_bmp_load_rates, parcel_idx, bmp_rec,
             extra_parcel_indices=induced_receiver_indices,
         )
-        for pol_idx, pol in enumerate(ctx.pollutants):
+        for pol_idx, pol in enumerate(ctx.inputs.pollutants):
             bmp_rec[f"direct_bmp_removed_{pol}_kg_yr"] = float(
                 direct_bmp_removed[pol_idx]
             )
         _add_mass_metrics_to_bmp_record(
             bmp_rec,
-            list(ctx.pollutants),
+            list(ctx.inputs.pollutants),
             baseline_mass_kg,
             treated_mass_kg,
             removed_mass_kg,

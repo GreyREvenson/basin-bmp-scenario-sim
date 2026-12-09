@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -27,6 +29,7 @@ class Ctx:
         seed : int, optional
             Seed selecting the reproducible random sequence. Defaults to ``1``.
         """
+        self.inputs = SimpleNamespace()
         self.rng = np.random.default_rng(seed)
         self.scientific_seed = seed
 
@@ -161,7 +164,7 @@ def test_sample_plet_hydrology_uses_cached_value_for_same_pid_and_pair() -> None
     table.loc[mask_cn, ["mean", "sd", "min", "max"]] = [78.0, 2.0, 70.0, 86.0]
     table.loc[mask_inf, "value"] = np.nan
     table.loc[mask_inf, ["mean", "sd", "min", "max"]] = [0.30, 0.03, 0.20, 0.40]
-    ctx.load_generation = {"_hydrology_lookup_table": table}
+    ctx.inputs.load_generation = {"_hydrology_lookup_table": table}
 
     cache: dict[object, object] = {}
     first = _sample_plet_hydrology(ctx, "cropland", "B", pid="P1", cache=cache)
@@ -228,10 +231,10 @@ def test_sample_parameter_table_exact_pid_override_wins_over_wildcard_default() 
 def test_initialize_plet_rusle_state_returns_baseline_and_surface_subsurface_state() -> None:
     """Verify initialize PLET RUSLE state returns baseline and surface subsurface state."""
     ctx = Ctx(seed=5)
-    ctx.parcel_selection_ids = ["P1"]
-    ctx.parcel_ids = ["P1"]
-    ctx.pollutants = ["TN"]
-    ctx.plet_inputs = pd.DataFrame(
+
+    ctx.inputs.parcel_ids = ["P1"]
+    ctx.inputs.pollutants = ["TN"]
+    ctx.inputs.plet_inputs = pd.DataFrame(
         [
             {"pid": None, "parameter": "annual_precip_in", "value": 42.0},
             {"pid": None, "parameter": "rain_days", "value": 120.0},
@@ -241,9 +244,9 @@ def test_initialize_plet_rusle_state_returns_baseline_and_surface_subsurface_sta
             {"pid": None, "parameter": "hsg", "value": "B"},
         ]
     )
-    ctx.rusle_inputs = None
-    ctx.pollutant_concentrations = pd.DataFrame([{"pid": None, "pollutant": "TN", "value": 3.0}])
-    ctx.groundwater_concentrations = pd.DataFrame([{"pid": None, "pollutant": "TN", "value": 5.5}])
+    ctx.inputs.rusle_inputs = None
+    ctx.inputs.pollutant_concentrations = pd.DataFrame([{"pid": None, "pollutant": "TN", "value": 3.0}])
+    ctx.inputs.groundwater_concentrations = pd.DataFrame([{"pid": None, "pollutant": "TN", "value": 5.5}])
 
     table = hydrology_rows()
     table.loc[(table.land_cover == "cropland") & (table.hsg == "B") & (table.parameter == "cn"), "value"] = 61.0
@@ -251,7 +254,7 @@ def test_initialize_plet_rusle_state_returns_baseline_and_surface_subsurface_sta
         (table.land_cover == "cropland") & (table.hsg == "B") & (table.parameter == "infiltration_fraction"),
         "value",
     ] = 0.41
-    ctx.load_generation = {"_hydrology_lookup_table": table}
+    ctx.inputs.load_generation = {"_hydrology_lookup_table": table}
 
     baseline, state = initialize_plet_rusle_state(ctx)
 
@@ -265,10 +268,10 @@ def test_initialize_plet_rusle_state_returns_baseline_and_surface_subsurface_sta
 def test_initialize_plet_rusle_state_preserves_one_parameter_mapping_per_selected_parcel() -> None:
     """Verify initialize PLET RUSLE state preserves one parameter mapping per selected parcel."""
     ctx = Ctx(seed=9)
-    ctx.parcel_selection_ids = ["P1", "P2"]
-    ctx.parcel_ids = ["P1", "P2"]
-    ctx.pollutants = ["TN"]
-    ctx.plet_inputs = pd.DataFrame(
+
+    ctx.inputs.parcel_ids = ["P1", "P2"]
+    ctx.inputs.pollutants = ["TN"]
+    ctx.inputs.plet_inputs = pd.DataFrame(
         [
             {"pid": None, "parameter": "annual_precip_in", "value": 42.0},
             {"pid": None, "parameter": "rain_days", "value": 120.0},
@@ -279,10 +282,10 @@ def test_initialize_plet_rusle_state_preserves_one_parameter_mapping_per_selecte
             {"pid": "P2", "parameter": "annual_precip_in", "value": 50.0},
         ]
     )
-    ctx.rusle_inputs = None
-    ctx.pollutant_concentrations = pd.DataFrame([{"pid": None, "pollutant": "TN", "value": 3.0}])
-    ctx.groundwater_concentrations = pd.DataFrame([{"pid": None, "pollutant": "TN", "value": 5.5}])
-    ctx.load_generation = {"_hydrology_lookup_table": hydrology_rows()}
+    ctx.inputs.rusle_inputs = None
+    ctx.inputs.pollutant_concentrations = pd.DataFrame([{"pid": None, "pollutant": "TN", "value": 3.0}])
+    ctx.inputs.groundwater_concentrations = pd.DataFrame([{"pid": None, "pollutant": "TN", "value": 5.5}])
+    ctx.inputs.load_generation = {"_hydrology_lookup_table": hydrology_rows()}
 
     baseline, state = initialize_plet_rusle_state(ctx)
 

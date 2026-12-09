@@ -28,6 +28,7 @@ from basin_bmp_sim.science.bmp_response.records import OUTPUT_REMOVED, OUTPUT_TR
 from basin_bmp_sim.science.formulations.plet_rusle.baseline import initialize_plet_rusle_state
 from basin_bmp_sim.science.annual.inputs import PreparedAnnualInputs
 from basin_bmp_sim.science.annual.context import AnnualScientificContext
+from annual_input_fixtures import physical_design_context
 
 
 def _three_parcel_data(*, host_area=1.0, downstream=None):
@@ -118,12 +119,12 @@ def test_wetland_treats_nonselectable_upstream_parcels() -> None:
     """Verify wetland treats nonselectable upstream parcels."""
     model = _model_with_nonselectable_upstream_parcels()
     logger = logging.getLogger("test_element18_wetland")
-    ctx = AnnualScientificContext({}, model, logger, seed=1)
+    ctx = AnnualScientificContext({}, model, logger, rng=np.random.default_rng(1), scientific_seed=1)
 
     # Force a 1-ha wetland with a 2:1 catchment ratio, requiring all three
     # 1-ha hydrologic parcels (C plus nonselectable A and B).
     draws = iter([1.0, 2.0])
-    ctx._sample_from_stats = lambda stats, kind=None: next(draws)
+    physical = physical_design_context(model, {}, logger, lambda stats, kind=None: next(draws))
 
     load_rates = np.full((3, 1), 10.0, dtype=float)
     response_state = AnnualResponseState(pathway_load_rates=np.full((3, 1, 1), 10.0, dtype=float))
@@ -133,7 +134,7 @@ def test_wetland_treats_nonselectable_upstream_parcels() -> None:
         OUTPUT_REMOVED: np.zeros(1, dtype=float),
     }
 
-    design = sample_bmp_design(ctx, 2, 656)
+    design = sample_bmp_design(physical, 2, 656)
     _simulate_wetland(ctx,
         2,
         [{"surface": 0.5}],
@@ -154,8 +155,10 @@ def test_deterministic_wetland_design_uses_only_selected_parcel() -> None:
     """Verify deterministic wetland design uses only selected parcel."""
     model = _model_with_nonselectable_upstream_parcels(host_area=2.)
     cfg = {CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS: True}
-    ctx = AnnualScientificContext(cfg, model, logging.getLogger("test_fixed_wetland"), seed=1)
-    ctx._sample_from_stats = lambda *args, **kwargs: pytest.fail("design must not be sampled")
+    ctx = AnnualScientificContext(cfg, model, logging.getLogger("test_fixed_wetland"), rng=np.random.default_rng(1), scientific_seed=1)
+    physical = physical_design_context(
+        model, cfg, ctx.logger, lambda *args, **kwargs: pytest.fail("design must not be sampled"),
+    )
     response_state = AnnualResponseState(pathway_load_rates=np.full((3, 1, 1), 10.0, dtype=float))
     load_rates = np.full((3, 1), 10.0, dtype=float)
     record = {}
@@ -164,7 +167,7 @@ def test_deterministic_wetland_design_uses_only_selected_parcel() -> None:
         OUTPUT_REMOVED: np.zeros(1, dtype=float),
     }
 
-    design = sample_bmp_design(ctx, 2, 656)
+    design = sample_bmp_design(physical, 2, 656)
     _simulate_wetland(ctx, 2, [{"surface": 0.5}], load_rates, record, outputs,
                       design=design, response_state=response_state)
 
@@ -204,7 +207,7 @@ def test_grassed_design_respects_config(
         CFG_DETERMINISTIC_BMP_DESIGN_PARAMETERS: deterministic,
         CFG_BUFFER_DEPTH_FT: 35.0,
     }
-    ctx = AnnualScientificContext(cfg, model, logging.getLogger("test_grassed_design"), seed=1)
+    ctx = AnnualScientificContext(cfg, model, logging.getLogger("test_grassed_design"), rng=np.random.default_rng(1), scientific_seed=1)
     draw_iter = iter(draws)
     sampled = []
 
@@ -226,7 +229,7 @@ def test_grassed_design_respects_config(
         sampled.append(1)
         return next(draw_iter)
 
-    ctx._sample_from_stats = sample
+    physical = physical_design_context(model, cfg, ctx.logger, sample)
     response_state = AnnualResponseState(pathway_load_rates=np.full((3, 1, 1), 10.0, dtype=float))
     load_rates = np.full((3, 1), 10.0, dtype=float)
     record = {}
@@ -235,7 +238,7 @@ def test_grassed_design_respects_config(
         OUTPUT_REMOVED: np.zeros(1, dtype=float),
     }
 
-    design = sample_bmp_design(ctx, 2, 412)
+    design = sample_bmp_design(physical, 2, 412)
     _simulate_grassed(ctx, 2, [{"surface": 0.5}], load_rates, record, outputs,
                       design=design, response_state=response_state)
 
@@ -258,13 +261,14 @@ def test_plet_initialization_uses_full_hydrologic_parcel_universe(monkeypatch) -
     import basin_bmp_sim.science.formulations.plet_rusle.baseline as lg
 
     ctx = SimpleNamespace(
-        parcel_ids=["A", "B", "C"],
-        parcel_selection_ids=["C"],
-        plet_inputs=object(),
-        rusle_inputs=None,
-        pollutant_concentrations=object(),
-        groundwater_concentrations=None,
-        pollutants=["TSS"],
+        inputs=SimpleNamespace(
+            parcel_ids=['A', 'B', 'C'],
+            plet_inputs=object(),
+            rusle_inputs=None,
+            pollutant_concentrations=object(),
+            groundwater_concentrations=None,
+            pollutants=['TSS'],
+        ),
     )
 
     seen_parameter_calls = []
@@ -324,7 +328,7 @@ def test_plet_initialization_uses_full_hydrologic_parcel_universe(monkeypatch) -
             Response supplied by the fixture for this regression.
         """
         ids = list(parcel_ids)
-        if table is ctx.pollutant_concentrations:
+        if table is ctx.inputs.pollutant_concentrations:
             return [{"TSS": 1.0} for _ in ids]
         return [{} for _ in ids]
 

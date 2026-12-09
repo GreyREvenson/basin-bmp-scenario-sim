@@ -74,13 +74,13 @@ def _simulate_wetland(
             raise ValueError(f"Expected wetland design, got {design.family!r}")
         bmp_rec.update(design.record_fields())
         for p_idx, treated_area_fraction in design.treated:
-            parcel_area_ha = float(self.parcel_area_ha[p_idx])
+            parcel_area_ha = float(self.inputs.parcel_area_ha[p_idx])
             self.logger.verbose(
-                f"processing wetland-impacted parcel pid={self.parcel_ids[p_idx]}, "
+                f"processing wetland-impacted parcel pid={self.inputs.parcel_ids[p_idx]}, "
                 f"area={parcel_area_ha:.2f} ha, fraction draining={treated_area_fraction:.2f}"
             )
 
-            for pol_idx, pollutant in enumerate(self.pollutants):
+            for pol_idx, pollutant in enumerate(self.inputs.pollutants):
                 load_rate = float(load_rates[p_idx, pol_idx])
                 pathway_load_rates_by_name = _get_pathway_load_rates(
                     self, p_idx, pol_idx, load_rate,

@@ -45,7 +45,7 @@ def animal_production(
         As-excreted annual TN and TP masses in kg/yr for the requested
         operation, before handling, export, retention, and collection losses.
     """
-    factors = ctx.afo_inputs["excretion_factors"]
+    factors = ctx.inputs.afo_inputs["excretion_factors"]
     if excretion_cache is None:
         excretion_cache = {}
     totals = {"TN": 0.0, "TP": 0.0}

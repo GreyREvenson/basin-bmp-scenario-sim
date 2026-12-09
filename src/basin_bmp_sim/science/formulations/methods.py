@@ -52,7 +52,7 @@ def _initialize_statistical_pathway_loads(ctx, logger, *, response_state):
         when mass-based manure loading is not enabled.
     """
     from basin_bmp_sim.science.formulations.statistical import initialize_statistical_baseline
-    return initialize_statistical_baseline(ctx, len(ctx.pollutants), logger, response_state=response_state)
+    return initialize_statistical_baseline(ctx, len(ctx.inputs.pollutants), logger, response_state=response_state)
 
 
 # Distinct process categories prevent accidentally using a runoff function as

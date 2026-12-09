@@ -111,9 +111,14 @@ def _ctx(inputs, seed=4):
         Result of the fixture call to ``SimpleNamespace``.
     """
     return SimpleNamespace(
-        afo_inputs=inputs, pollutants=["TN", "TP"], rng=np.random.default_rng(seed), scientific_seed=seed,
-        _sample_from_stats=lambda stats, kind=None: float(stats.get("value", stats.get("mean", 0.))),
-        pathway_names=["surface", "subsurface"],
+        inputs=SimpleNamespace(
+            afo_inputs=inputs,
+            pollutants=['TN', 'TP'],
+            pathway_names=['surface', 'subsurface'],
+        ),
+        rng=np.random.default_rng(seed),
+        scientific_seed=seed,
+        _sample_from_stats=lambda stats, kind=None: float(stats.get('value', stats.get('mean', 0.0))),
     )
 
 

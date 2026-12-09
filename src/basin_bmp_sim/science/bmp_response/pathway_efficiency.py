@@ -23,7 +23,7 @@ def _active_pathways(self: Any) -> List[str]:
     List[str]
         Active pathway names in model order.
     """
-    configured = getattr(self, "pathway_names", None)
+    configured = getattr(self.inputs, "pathway_names", None)
     return list(configured) if configured else list(PATHWAY_VALUES)
 
 
@@ -72,7 +72,7 @@ def _get_pathway_load_rates(
             values = direct if targets_feedlot else values - direct
         return {pathways[i]: float(values[i]) for i in range(len(pathways))}
 
-    fractions = getattr(self, "pollutant_load_rate_pathway_fractions", None) or {}
+    fractions = getattr(self.inputs, "pollutant_load_rate_pathway_fractions", None) or {}
     if not fractions:
         if len(pathways) != 1:
             raise ValueError("Multiple active pathways require tracked pathway load_rates or pathway fractions")

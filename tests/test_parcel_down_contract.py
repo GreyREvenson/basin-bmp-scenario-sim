@@ -234,9 +234,9 @@ def test_model_reverses_downstream_links_for_wetland_traversal(tmp_path):
     # P1 and P2 converge to P3. The model has exactly one downstream per PID.
     data['parcel_down_map'] = {'P1':'P3','P2':'P3','P3':None}
     model = PreparedAnnualInputs.from_loaded(cfg,data,logging.getLogger('parcel.down.reverse.test'))
-    scenario = AnnualScientificContext(cfg,model,logging.getLogger('parcel.down.ctx'),123)
-    for ctx in (model, scenario):
-        upstream = ctx.parcel_up_idxs[ctx.pid_to_index['P3']]
-        assert [ctx.parcel_ids[i] for i in upstream] == ['P1', 'P2']
-        assert not ctx.parcel_up_idxs[ctx.pid_to_index['P1']]
-        assert not ctx.parcel_up_idxs[ctx.pid_to_index['P2']]
+    scenario = AnnualScientificContext(cfg,model,logging.getLogger('parcel.down.ctx'),np.random.default_rng(123), scientific_seed=123)
+    assert scenario.inputs is model
+    upstream = scenario.inputs.parcel_up_idxs[scenario.inputs.pid_to_index['P3']]
+    assert [scenario.inputs.parcel_ids[i] for i in upstream] == ['P1', 'P2']
+    assert not scenario.inputs.parcel_up_idxs[scenario.inputs.pid_to_index['P1']]
+    assert not scenario.inputs.parcel_up_idxs[scenario.inputs.pid_to_index['P2']]

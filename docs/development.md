@@ -347,11 +347,13 @@ meaning of the draw determines whether it represents variability, incomplete
 knowledge or a mixture; its position in the execution loop does not establish
 that interpretation.
 
-Prepared arrays can be reused to avoid repeatedly reading and processing the
-same inputs. **Mutable scientific state** is the working information that a
-calculation changes, such as remaining pollutant loads after a BMP is applied.
-It must start fresh for every evaluation. Sharing prepared inputs must not carry
-one inventory's changes into the next evaluation.
+Each prepared annual evaluator keeps a `PreparedAnnualInputs` snapshot for
+its parameter set. Its tables and lookup values are read-only by convention and
+reused across that evaluator's calls, avoiding repeated input processing.
+**Mutable scientific state** is the working information that a calculation
+changes, such as remaining pollutant loads after a BMP is applied. It starts
+fresh for every evaluation; reusing prepared inputs must not carry one
+inventory's changes into the next evaluation.
 
 `open_evaluator` manages the lifetime of prepared resources and calls an optional
 `close()` method after success or failure. A preparation function that fails
@@ -361,11 +363,15 @@ before returning must release any resources it already allocated. See
 ### B3–B4. Initialize a fresh realization and apply scientific methods
 
 Every bundled inventory evaluation creates an
-[`AnnualScientificContext`](../src/basin_bmp_sim/science/annual/context.py) and an
-[`AnnualModelRealization`](../src/basin_bmp_sim/science/annual/realization.py).
-These hold the current evaluation's loads, BMP responses and animal feeding
-operation (AFO) accounting. The evaluator checks that the physical inventory's
-landscape, geometry and practices are compatible with the selected model.
+[`AnnualScientificContext`](../src/basin_bmp_sim/science/annual/context.py).
+The context links the prepared snapshot through `inputs` to that evaluation's
+configuration, logger, supplied random-number generator and scientific seed.
+A separate
+[`AnnualModelRealization`](../src/basin_bmp_sim/science/annual/realization.py)
+owns the sampled baseline, changing loads, BMP responses and animal feeding
+operation (AFO) accounting. Both the context and mutable realization belong to
+one evaluation. The evaluator checks that the physical inventory's landscape,
+geometry and practices are compatible with the selected model.
 
 [Formulation construction](../src/basin_bmp_sim/science/formulations/builder.py)
 chooses statistical or PLET/RUSLE baseline calculations and configured process
@@ -373,8 +379,11 @@ methods. [BMP-response methods](../src/basin_bmp_sim/science/bmp_response/regist
 AFO processes, hydrology, sediment calculations, mass accounting and outlet
 delivery update that evaluation's state. Loads, efficiency, failure and other
 supported scientific draws can vary between replicates while the inventory
-remains fixed. The evaluator returns the completed calculations as the declared
-metrics and any requested individual-BMP impacts. [Bundled formulations](bundled_models/model_overview.md)
+remains fixed. For each ordered placement, the realization applies its response,
+reconciles signed parcel mass changes and accounts for delivery to outlets in
+one operation that returns the completed scientific BMP record. The evaluator
+returns the completed calculations as the declared metrics and any requested
+individual-BMP impacts. [Bundled formulations](bundled_models/model_overview.md)
 and [BMP simulation](bundled_models/bmp_simulation.md) explain the science and units.
 
 Set `diagnostics: true` in the evaluation YAML to request scientific detail in

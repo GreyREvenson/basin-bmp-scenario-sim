@@ -90,9 +90,11 @@ def test_loader_defers_missing_pathway_to_scientific_formulation(tmp_path):
 def test_efficiency_sampler_rejects_incomplete_internal_pathway_state() -> None:
     """Verify efficiency sampler rejects incomplete internal pathway state."""
     model = SimpleNamespace(
-        pollutants=["TN"],
-        bmp_efficiency_stats={340: [{"surface": {"value": 0.25}}]},
-        _sample_from_stats=lambda stats, kind: float(stats["value"]),
+        inputs=SimpleNamespace(
+            pollutants=['TN'],
+            bmp_efficiency_stats={340: [{'surface': {'value': 0.25}}]},
+        ),
+        _sample_from_stats=lambda stats, kind: float(stats['value']),
     )
 
     with pytest.raises(ValueError, match="missing pathways"):

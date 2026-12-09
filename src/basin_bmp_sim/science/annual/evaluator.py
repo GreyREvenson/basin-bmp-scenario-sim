@@ -77,14 +77,14 @@ def _physical_placement(ctx, record, afo_hosts):
         indices.
     """
     pid, cps = record['pid'], record['cps']
-    if cps not in ctx.bmp_cps:
+    if cps not in ctx.inputs.bmp_cps:
         raise ValueError(f'Inventory CPS {cps} is not configured in the annual model')
-    if cps in ctx.feedlot_bmp_cps and pid not in afo_hosts:
+    if cps in ctx.inputs.feedlot_bmp_cps and pid not in afo_hosts:
         raise ValueError(f'Feedlot inventory placement requires an AFO host parcel: {pid}')
     d = record['design']
     family = design_family(cps)
     if d['family'] == 'feature':
-        if cps not in ctx.feedlot_bmp_cps:
+        if cps not in ctx.inputs.feedlot_bmp_cps:
             raise ValueError('Annual model supports feature designs only for configured feedlot practices')
         operations = afo_hosts[pid]
         if len(operations) != 1:
@@ -95,26 +95,26 @@ def _physical_placement(ctx, record, afo_hosts):
         area = d['metadata'].get('area_ha')
         if area is None or not np.isclose(area, float(operation['feedlot_area_ha']), rtol=1e-8, atol=1e-9):
             raise ValueError('Feature area must match configured feedlot area')
-        idx = ctx.pid_to_index[pid]
+        idx = ctx.inputs.pid_to_index[pid]
         # Annual feedlot response targets the complete facility source, not
         # the parcel's background load. Physical quantities remain untouched.
-        return PlacementChoice(idx, pid, cps), BMPDesign('infield', (), ((idx, 1.),), float(ctx.parcel_area_ha[idx]))
+        return PlacementChoice(idx, pid, cps), BMPDesign('infield', (), ((idx, 1.),), float(ctx.inputs.parcel_area_ha[idx]))
     if d['family'] != family:
         raise ValueError(f'Inventory design family does not match annual CPS {cps}')
     try:
-        idx = ctx.pid_to_index[pid]
-        treated = tuple((ctx.pid_to_index[t['pid']], float(t['fraction'])) for t in d['treated'])
+        idx = ctx.inputs.pid_to_index[pid]
+        treated = tuple((ctx.inputs.pid_to_index[t['pid']], float(t['fraction'])) for t in d['treated'])
     except KeyError as exc:
         raise ValueError(f'Inventory parcel ID is absent from the annual model: {exc.args[0]}') from exc
     meta = d['metadata']
     quantity = float(d['cost_quantity_ha'])
     if family == 'wetland':
         # The scientific accounting record uses comma-delimited IDs.
-        ids = [str(ctx.parcel_ids[i]) for i, _ in treated]
+        ids = [str(ctx.inputs.parcel_ids[i]) for i, _ in treated]
         if any(',' in p or p.strip() != p for p in ids):
             raise ValueError('Wetland parcel IDs cannot contain commas or surrounding whitespace')
-    validate_design_dimensions(family, meta, quantity, idx, treated, ctx.parcel_ids,
-                               ctx.parcel_area_ha, ctx.parcel_perim_m, ctx.parcel_up_idxs)
+    validate_design_dimensions(family, meta, quantity, idx, treated, ctx.inputs.parcel_ids,
+                               ctx.inputs.parcel_area_ha, ctx.inputs.parcel_perim_m, ctx.inputs.parcel_up_idxs)
     return PlacementChoice(idx, pid, cps), BMPDesign(family, tuple(meta.items()), treated, quantity)
 
 
@@ -139,7 +139,7 @@ def _outlet_loads(ctx, rates):
     """
     delivered = defaultdict(lambda: defaultdict(float))
     _accumulate_delivered_bmp_reductions(ctx, [
-        (i, rates[i] * float(ctx.parcel_area_ha[i])) for i in range(len(ctx.parcel_ids))
+        (i, rates[i] * float(ctx.inputs.parcel_area_ha[i])) for i in range(len(ctx.inputs.parcel_ids))
     ], delivered)
     return delivered
 
@@ -189,16 +189,20 @@ def evaluate_annual_inventory(cfg, prepared: PreparedAnnualInputs, inventory, rn
         model.
     """
     validate_inventory(inventory)
-    ctx = AnnualScientificContext(deepcopy(cfg), prepared, logger, seed=0)
+    if not isinstance(prepared, PreparedAnnualInputs):
+        raise TypeError("AnnualScientificContext requires PreparedAnnualInputs")
+    model_config = deepcopy(cfg)
     if "landscape_sha256" in inventory and inventory["landscape_sha256"] != prepared.landscape_sha256:
         raise ValueError("Inventory landscape fingerprint does not match the annual model")
-    ctx.rng = rng
-    ctx.scientific_seed = int(rng.integers(0, 2**64, dtype=np.uint64))
-    _validate_feedlot_practices(ctx.feedlot_bmp_cps,
+    ctx = AnnualScientificContext(
+        model_config, prepared, logger, rng,
+        scientific_seed=int(rng.integers(0, 2**64, dtype=np.uint64)),
+    )
+    _validate_feedlot_practices(ctx.inputs.feedlot_bmp_cps,
                                 [] if feedlot_practice_codes is None else feedlot_practice_codes,
-                                ctx.afo_inputs)
+                                ctx.inputs.afo_inputs)
     afo_hosts = defaultdict(list)
-    for op in (ctx.afo_inputs or {}).get('operations', []):
+    for op in (ctx.inputs.afo_inputs or {}).get('operations', []):
         afo_hosts[str(op['pid'])].append(op)
     pairs = [(r['pid'], r['cps']) for r in inventory['placements']]
     if len(set(pairs)) != len(pairs):
@@ -213,28 +217,26 @@ def evaluate_annual_inventory(cfg, prepared: PreparedAnnualInputs, inventory, rn
         identity = (choice.pid, choice.cps, "feature", record["feature_id"]) if "feature_id" in record else (choice.pid, choice.cps, "parcel")
         efficiencies, failed, scale = sample_bmp_response(ctx, choice.cps, identity=identity)
         placement = BMPResponseInputs(choice, design, efficiencies, failed, scale)
-        with scientific_stream(ctx, "bmp_recovery", *identity):
-            pending = model.apply_placement(placement, inventory['realization_id'])
-        # Complete scientific accounting without an economic value or draw.
         if attributed_impacts or diagnostics:
-            previous = {p: {oid: model.delivered_reductions[p][oid] for oid in ctx.outlet_oids}
-                        for p in ctx.pollutants}
-        bmp_record = model.complete_placement(pending)
+            previous = {p: {oid: model.delivered_reductions[p][oid] for oid in ctx.inputs.outlet_oids}
+                        for p in ctx.inputs.pollutants}
+        with scientific_stream(ctx, "bmp_recovery", *identity):
+            bmp_record = model.apply_placement(placement, inventory['realization_id'])
         if attributed_impacts or diagnostics:
             impacts.append({'placement_id': record['placement_id'], 'changes': {
                 f'{p}_export': {str(oid): previous[p][oid] - model.delivered_reductions[p][oid]
-                                for oid in ctx.outlet_oids} for p in ctx.pollutants}})
+                                for oid in ctx.inputs.outlet_oids} for p in ctx.inputs.pollutants}})
         if diagnostics:
             bmp_records.append(dict(bmp_record, placement_id=record['placement_id'],
                                     cost_usd=record['cost_usd']))
             current = _outlet_loads(ctx, model.load_rates)
             sequence.append({'placement_id': record['placement_id'], 'scenario': {
-                f'{p}_export': {str(oid): current[p][oid] for oid in ctx.outlet_oids}
-                for p in ctx.pollutants}})
+                f'{p}_export': {str(oid): current[p][oid] for oid in ctx.inputs.outlet_oids}
+                for p in ctx.inputs.pollutants}})
     scenario = _outlet_loads(ctx, model.load_rates)
     values = {f'{pol}_export': {str(oid): {'baseline': baseline[pol][oid],
                                          'scenario': scenario[pol][oid]}
-                              for oid in ctx.outlet_oids} for pol in ctx.pollutants}
+                              for oid in ctx.inputs.outlet_oids} for pol in ctx.inputs.pollutants}
     if diagnostics:
         from basin_bmp_sim.science.annual.diagnostics import build_diagnostics
         return values, impacts, build_diagnostics(model, inventory, bmp_records, sequence)

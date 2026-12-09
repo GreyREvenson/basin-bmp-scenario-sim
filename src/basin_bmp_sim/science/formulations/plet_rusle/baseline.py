@@ -44,15 +44,15 @@ def initialize_plet_rusle_state(ctx: Any, *, process_methods=None) -> Tuple[np.n
     """
 
     # The complete hydrologic domain includes parcels ineligible for BMP placement.
-    parcel_ids = [str(pid) for pid in ctx.parcel_ids]
-    plet = _sample_parameter_table(ctx, ctx.plet_inputs, parcel_ids, cache_prefix="plet")
-    rusle = _sample_parameter_table(ctx, ctx.rusle_inputs, parcel_ids, cache_prefix="rusle")
-    concentrations = _sample_concentrations(ctx, ctx.pollutant_concentrations, parcel_ids)
-    groundwater_concentrations = _sample_concentrations(ctx, getattr(ctx, "groundwater_concentrations", None), parcel_ids, process="groundwater_concentrations")
+    parcel_ids = [str(pid) for pid in ctx.inputs.parcel_ids]
+    plet = _sample_parameter_table(ctx, ctx.inputs.plet_inputs, parcel_ids, cache_prefix="plet")
+    rusle = _sample_parameter_table(ctx, ctx.inputs.rusle_inputs, parcel_ids, cache_prefix="rusle")
+    concentrations = _sample_concentrations(ctx, ctx.inputs.pollutant_concentrations, parcel_ids)
+    groundwater_concentrations = _sample_concentrations(ctx, getattr(ctx.inputs, "groundwater_concentrations", None), parcel_ids, process="groundwater_concentrations")
 
     parameters: List[Dict[str, Any]] = []
-    load_rates = np.zeros((len(parcel_ids), len(ctx.pollutants)), dtype=float)
-    pathway_load_rates = np.zeros((len(parcel_ids), len(ctx.pollutants), len(PLET_PATHWAY_VALUES)), dtype=float)
+    load_rates = np.zeros((len(parcel_ids), len(ctx.inputs.pollutants)), dtype=float)
+    pathway_load_rates = np.zeros((len(parcel_ids), len(ctx.inputs.pollutants), len(PLET_PATHWAY_VALUES)), dtype=float)
     hydrology_cache: Dict[Tuple[str, str], float] = {}
     for i, pid in enumerate(parcel_ids):
         # Input completeness and concentration coverage are validated once in
@@ -67,7 +67,7 @@ def initialize_plet_rusle_state(ctx: Any, *, process_methods=None) -> Tuple[np.n
         combined = dict(plet[i])
         combined.update(derived_hydrology)
         combined.update(rusle[i])
-        combined = apply_plet_parameter_defaults(combined, ctx.pollutants)
+        combined = apply_plet_parameter_defaults(combined, ctx.inputs.pollutants)
         parameters.append(combined)
         nutrient_method = (
             process_methods.nutrients if process_methods is not None
@@ -77,7 +77,7 @@ def initialize_plet_rusle_state(ctx: Any, *, process_methods=None) -> Tuple[np.n
             combined,
             concentrations[i],
             groundwater_concentrations[i],
-            ctx.pollutants,
+            ctx.inputs.pollutants,
             **({"process_methods": process_methods} if process_methods is not None else {}),
         )
         pathway_load_rates[i, :, :] = parcel_pathway_load_rates
@@ -88,7 +88,7 @@ def initialize_plet_rusle_state(ctx: Any, *, process_methods=None) -> Tuple[np.n
         parameters=parameters,
         concentrations=concentrations,
         groundwater_concentrations=groundwater_concentrations,
-        pollutants=list(ctx.pollutants),
+        pollutants=list(ctx.inputs.pollutants),
         pathway_load_rates=pathway_load_rates,
         baseline_parameters=[dict(values) for values in parameters],
         baseline_concentrations=[dict(values) for values in concentrations],
@@ -137,7 +137,7 @@ def initialize_plet_rusle_baseline(ctx, logger, *, response_state: AnnualRespons
         ctx, process_methods=process_methods
     )
     response_state.pathway_load_rates = load_state.pathway_load_rates
-    if (ctx.afo_inputs or {}).get("method") == "mass_based":
+    if (ctx.inputs.afo_inputs or {}).get("method") == "mass_based":
         afo_assignments, manure_mass_ledger = initialize_mass_balance(
             ctx, state=load_state, response_state=response_state,
         )

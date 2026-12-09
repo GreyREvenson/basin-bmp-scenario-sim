@@ -36,7 +36,7 @@ def test_prepared_record_cannot_install_worker_fields(tmp_path, field):
     with pytest.raises(TypeError, match=field):
         replace(prepared, **{field: object()})
     with pytest.raises(TypeError, match="PreparedAnnualInputs"):
-        AnnualScientificContext(cfg, {**payload, field: object()}, logging.getLogger(__name__), seed)
+        AnnualScientificContext(cfg, {**payload, field: object()}, logging.getLogger(__name__), np.random.default_rng(seed), scientific_seed=seed)
 
 
 def test_worker_contexts_own_their_state(tmp_path):
@@ -50,8 +50,11 @@ def test_worker_contexts_own_their_state(tmp_path):
     payload, cfg, seed = _case("mixed_plet")
     prepared = science_inputs(payload)
     logger = logging.getLogger(__name__)
-    ctx = AnnualScientificContext(cfg, prepared, logger, seed)
-    other = AnnualScientificContext(cfg, prepared, logger, seed + 1)
+    ctx = AnnualScientificContext(cfg, prepared, logger, np.random.default_rng(seed), scientific_seed=seed)
+    other = AnnualScientificContext(cfg, prepared, logger, np.random.default_rng(seed + 1), scientific_seed=seed + 1)
+    assert ctx.inputs is other.inputs is prepared
+    assert not hasattr(ctx, "parcel_ids")
+    assert not hasattr(ctx, "afo_inputs")
     assert callable(ctx._sample_from_stats)
     assert ctx.logger is logger
     assert not hasattr(ctx, "response_state")

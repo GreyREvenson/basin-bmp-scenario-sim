@@ -41,7 +41,7 @@ def _sample_efficiency_map(self: Any, cps: Union[int, str], pol_idx: int) -> Dic
     ValueError
         If BMP efficiency coverage is incomplete for the requested CPS, pollutant, or active pathway.
     """
-    entry = self.bmp_efficiency_stats[int(cps)][pol_idx]
+    entry = self.inputs.bmp_efficiency_stats[int(cps)][pol_idx]
     pathways = _active_pathways(self)
     missing_paths = (
         list(pathways)
@@ -51,7 +51,7 @@ def _sample_efficiency_map(self: Any, cps: Union[int, str], pol_idx: int) -> Dic
     if missing_paths:
         raise ValueError(
             "Incomplete bmp_efficiency coverage for "
-            f"cps={int(cps)}, pollutant={self.pollutants[pol_idx]}; "
+            f"cps={int(cps)}, pollutant={self.inputs.pollutants[pol_idx]}; "
             f"missing pathways: {missing_paths}"
         )
     return {
@@ -85,7 +85,7 @@ def sample_bmp_response(ctx: Any, cps: int, *, identity=()) -> tuple[tuple[tuple
         placement or design is drawn.
     """
     maps = []
-    for pol_idx, pol in enumerate(ctx.pollutants):
+    for pol_idx, pol in enumerate(ctx.inputs.pollutants):
         with scientific_stream(ctx, "bmp_efficiency", *identity, str(pol)):
             maps.append(ctx._sample_efficiency_map(cps, pol_idx))
     failed_flag = False

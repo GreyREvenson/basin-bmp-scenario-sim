@@ -28,7 +28,7 @@ def test_scientific_model_applies_fixed_placement_without_economic_inputs(case, 
         Isolated temporary directory provided by pytest.
     """
     payload, cfg, seed = _case(case)
-    ctx = AnnualScientificContext(cfg, science_inputs(payload), logging.getLogger(f"p3.{case}"), seed)
+    ctx = AnnualScientificContext(cfg, science_inputs(payload), logging.getLogger(f"p3.{case}"), np.random.default_rng(seed), scientific_seed=seed)
     scientific = AnnualModelRealization.initialize(ctx, ctx.logger)
     initial = scientific.baseline_load_rates.copy()
     np.testing.assert_array_equal(scientific.load_rates, initial)
@@ -38,12 +38,13 @@ def test_scientific_model_applies_fixed_placement_without_economic_inputs(case, 
     choice, design = _physical_placement(ctx, inventory["placements"][0], afo_hosts)
     efficiencies, failed, scale = sample_bmp_response(ctx, choice.cps, identity=(choice.pid, choice.cps))
     plan = BMPResponseInputs(choice, design, efficiencies, failed, scale)
-    pending = scientific.apply_placement(plan, 1)
-    assert pending.bmp_record["cps"] == choice.cps
-    assert pending.bmp_record["pid"] == choice.pid
-    assert "cost_usd" not in pending.bmp_record
-    record = scientific.complete_placement(pending)
+    record = scientific.apply_placement(plan, 1)
+    assert record["cps"] == choice.cps
+    assert record["pid"] == choice.pid
     assert "cost_usd" not in record
+    for pollutant in ctx.inputs.pollutants:
+        assert np.isfinite(record[f"baseline_mass_{pollutant}_kg"])
+        assert np.isfinite(record[f"removed_mass_{pollutant}_kg"])
     assert all(np.isfinite(values) for reductions in scientific.delivered_reductions.values()
                for values in reductions.values())
 
@@ -57,7 +58,7 @@ def test_context_exposes_sampling_not_fixed_science_services(tmp_path):
         Isolated temporary directory provided by pytest.
     """
     payload, cfg, seed = _case("mixed_plet")
-    ctx = AnnualScientificContext(cfg, science_inputs(payload), logging.getLogger("p3.context"), seed)
+    ctx = AnnualScientificContext(cfg, science_inputs(payload), logging.getLogger("p3.context"), np.random.default_rng(seed), scientific_seed=seed)
     for name in (
         "_simulate_wetland", "_simulate_grassed",
         "_simulate_infield", "_apply_pathway_reduction", "_delivery_coeffs",
@@ -67,7 +68,7 @@ def test_context_exposes_sampling_not_fixed_science_services(tmp_path):
     assert callable(ctx._sample_from_stats)
     assert not hasattr(ctx, "_get_bmp_cost")
     assert not hasattr(ctx, "_sample_parcel_index")
-    assert ctx.afo_inputs is None
+    assert ctx.inputs.afo_inputs is None
 
 
 def test_preparation_requires_parcel_identities(tmp_path):
@@ -94,6 +95,6 @@ def test_unsupported_scientific_model_rejected(tmp_path):
     """
     payload, cfg, seed = _case("mixed_plet")
     payload["load_generation_mode"] = "not_a_model"
-    ctx = AnnualScientificContext(cfg, science_inputs(payload), logging.getLogger("p3.invalid"), seed)
+    ctx = AnnualScientificContext(cfg, science_inputs(payload), logging.getLogger("p3.invalid"), np.random.default_rng(seed), scientific_seed=seed)
     with pytest.raises(ValueError, match="Unsupported load-generation mode"):
         AnnualModelRealization.initialize(ctx, ctx.logger)

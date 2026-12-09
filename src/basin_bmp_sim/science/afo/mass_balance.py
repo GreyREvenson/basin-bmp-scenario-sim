@@ -117,10 +117,10 @@ def initialize_mass_balance(
     -----
     The response state receives baseline direct-feedlot and manure-field source arrays and mutable operation recovery state. The returned baseline ledger is not recomputed by later BMP applications.
     """
-    inputs = ctx.afo_inputs
+    inputs = ctx.inputs.afo_inputs
     if not inputs or inputs.get("method") != "mass_based":
         return [], []
-    pids = list(map(str, ctx.parcel_ids))
+    pids = list(map(str, ctx.inputs.parcel_ids))
     idx_map = {pid: i for i, pid in enumerate(pids)}
     areas = inputs["area_ha"]
     ops = inputs["operations"]
@@ -144,9 +144,9 @@ def initialize_mass_balance(
             and areas[pid] - footprint[pid] > 1e-12
         }
         surface = inputs["surface_pathway"]
-        if surface not in ctx.pathway_names:
+        if surface not in ctx.inputs.pathway_names:
             raise ValueError(f"AFO surface pathway {surface!r} not present in statistical pathways")
-        surface_idx = ctx.pathway_names.index(surface)
+        surface_idx = ctx.inputs.pathway_names.index(surface)
     assignments = _select_manure_fields(ctx, inputs, eligible)
     by_op: dict[str, list[dict]] = {}
     for rec in assignments:
@@ -219,7 +219,7 @@ def initialize_mass_balance(
                 reference_runoff_mm=reference_runoff,
             )
             exported = {pol: val * collection for pol, val in exported_full.items()}
-            for pol_idx, pol in enumerate(ctx.pollutants):
+            for pol_idx, pol in enumerate(ctx.inputs.pollutants):
                 pol_upper = str(pol).upper()
                 full_rate = exported_full.get(pol_upper, 0.) / areas[pid]
                 add = full_rate * collection
@@ -258,7 +258,7 @@ def initialize_mass_balance(
         host_idx = idx_map[host]
         if state is not None:
             direct_kg = _feedlot_runoff_kg(
-                op, realized_animals, state.parameters[host_idx], ctx.pollutants
+                op, realized_animals, state.parameters[host_idx], ctx.inputs.pollutants
             )
         else:
             _, host_precip_mm, rain_days = _hydrology(
@@ -272,9 +272,9 @@ def initialize_mass_balance(
                  "rain_days": STAT_FEEDLOT_RAIN_DAYS if rain_days is None else rain_days,
                  "rain_correction_fraction": STAT_FEEDLOT_RAIN_CORRECTION,
                  "runoff_day_fraction": STAT_FEEDLOT_RUNOFF_DAY_FRACTION},
-                ctx.pollutants,
+                ctx.inputs.pollutants,
             )
-        for pol_idx, pol in enumerate(ctx.pollutants):
+        for pol_idx, pol in enumerate(ctx.inputs.pollutants):
             feedlot[host_idx, pol_idx, surface_idx] += (
                 direct_kg.get(str(pol).upper(), 0.) / areas[host]
             )

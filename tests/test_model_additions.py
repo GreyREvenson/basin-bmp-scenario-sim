@@ -14,8 +14,10 @@ from basin_bmp_sim.science.accounting.bmp_mass import _add_mass_metrics_to_bmp_r
 def test_bmp_impacted_parcel_indices_defaults_to_focal_parcel_when_field_missing() -> None:
     """Verify BMP impacted parcel indices defaults to focal parcel when field missing."""
     ctx = SimpleNamespace(
-        parcel_ids=["A", "B", "C"],
-        pid_to_index={"A": 0, "B": 1, "C": 2},
+        inputs=SimpleNamespace(
+            parcel_ids=['A', 'B', 'C'],
+            pid_to_index={'A': 0, 'B': 1, 'C': 2},
+        ),
     )
 
     impacted = _bmp_impacted_parcel_indices(ctx, 1, {})
@@ -26,8 +28,10 @@ def test_bmp_impacted_parcel_indices_defaults_to_focal_parcel_when_field_missing
 def test_bmp_impacted_parcel_indices_defaults_to_focal_parcel_when_field_blank() -> None:
     """Verify BMP impacted parcel indices defaults to focal parcel when field blank."""
     ctx = SimpleNamespace(
-        parcel_ids=["A", "B", "C"],
-        pid_to_index={"A": 0, "B": 1, "C": 2},
+        inputs=SimpleNamespace(
+            parcel_ids=['A', 'B', 'C'],
+            pid_to_index={'A': 0, 'B': 1, 'C': 2},
+        ),
     )
 
     impacted = _bmp_impacted_parcel_indices(ctx, 2, {OUTPUT_IMPACTED_PIDS: ""})
@@ -38,8 +42,10 @@ def test_bmp_impacted_parcel_indices_defaults_to_focal_parcel_when_field_blank()
 def test_bmp_impacted_parcel_indices_preserves_list_order_from_record() -> None:
     """Verify BMP impacted parcel indices preserves list order from record."""
     ctx = SimpleNamespace(
-        parcel_ids=["A", "B", "C"],
-        pid_to_index={"A": 0, "B": 1, "C": 2},
+        inputs=SimpleNamespace(
+            parcel_ids=['A', 'B', 'C'],
+            pid_to_index={'A': 0, 'B': 1, 'C': 2},
+        ),
     )
 
     impacted = _bmp_impacted_parcel_indices(ctx, 2, {OUTPUT_IMPACTED_PIDS: "C,A,B"})
@@ -50,9 +56,11 @@ def test_bmp_impacted_parcel_indices_preserves_list_order_from_record() -> None:
 def test_baseline_mass_before_bmp_defaults_to_focal_parcel_only_when_no_impacted_list() -> None:
     """Verify baseline mass before BMP defaults to focal parcel only when no impacted list."""
     ctx = SimpleNamespace(
-        parcel_ids=["A", "B"],
-        pid_to_index={"A": 0, "B": 1},
-        parcel_area_ha=[2.0, 5.0],
+        inputs=SimpleNamespace(
+            parcel_ids=['A', 'B'],
+            pid_to_index={'A': 0, 'B': 1},
+            parcel_area_ha=[2.0, 5.0],
+        ),
     )
     pre_bmp_load_rates = np.asarray(
         [

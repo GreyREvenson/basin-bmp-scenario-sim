@@ -293,8 +293,9 @@ Consult [study execution](../study_execution.md) for scheduling and resume.
 |---|---|
 | `config/annual/` | Scientific YAML and input validation, spatial preparation and scientific asset discovery. |
 | `science/annual/evaluator.py` | Prepares the bundled evaluator, validates fixed inventory meanings and returns metric values, impacts and optional diagnostics. |
-| `science/annual/context.py`, `inputs.py` | Reusable prepared scientific inputs and the complete hydrologic domain. |
-| `science/annual/realization.py` | Fresh baseline and changing scientific state for one evaluation; ordered treatment and mass accounting. |
+| `science/annual/inputs.py` | Reusable prepared scientific inputs and the complete hydrologic domain, held by a prepared evaluator. |
+| `science/annual/context.py` | Configuration, random generator and scientific seed for one evaluation, with an `inputs` reference to its prepared snapshot. |
+| `science/annual/realization.py`, `state.py` | Fresh baseline and changing scientific state for one evaluation; each ordered placement returns a completed record after treatment, mass accounting and outlet delivery. |
 | `science/formulations/` | Statistical and PLET/RUSLE load generation and process methods. |
 | `science/bmp_response/`, `science/afo/`, `science/accounting/` | BMP response, animal/manure processes and scientific accounting. |
 | `science/annual/diagnostics.py` | JSON-safe scientific tables and actual ordered outlet states. |
@@ -303,9 +304,11 @@ Consult [study execution](../study_execution.md) for scheduling and resume.
 The complete scientific domain includes parcels that cannot host a BMP but
 contribute loads or drainage connections. Preparation validates geometry, IDs,
 coverage, distributions, units, parameter bounds and active AFO relationships.
-Prepared inputs can be reused, while each evaluation gets fresh load arrays,
-manure state and response records. Physical generation owns inventory selection
-and costs; scientific evaluation retains those supplied decisions.
+Prepared tables and lookup values are read-only by convention and reused by
+the same evaluator. Each evaluation creates a new context referring to those
+inputs and a separate realization with fresh load arrays, manure state and
+response records. Physical generation owns inventory selection and costs;
+scientific evaluation retains those supplied decisions.
 
 The shared engine fingerprints configurations, scientific assets and
 discoverable evaluator source, verifies them at batch boundaries and publishes

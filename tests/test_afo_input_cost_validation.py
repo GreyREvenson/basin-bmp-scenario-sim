@@ -91,7 +91,7 @@ def test_valid_bounded_animal_days_normal_is_sampled_within_366(tmp_path):
     _alter(package, 'afo_animals', 'animal_days_sd', 100)
     data = _load(package)
     ctx = Ctx(seed=4)
-    ctx.afo_inputs = {'excretion_factors': data['excretion_factors']}
+    ctx.inputs.afo_inputs = {'excretion_factors': data['excretion_factors']}
     for _ in range(30):
         # Does not raise after validation; physical truncation is applied.
         result = animal_production(ctx, data['animals'], 'A1')

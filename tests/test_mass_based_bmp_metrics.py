@@ -14,9 +14,11 @@ from basin_bmp_sim.science.accounting.bmp_summaries import BMPSummaryCollector
 def test_wetland_baseline_mass_includes_all_impacted_hydrologic_parcels() -> None:
     """Verify wetland baseline mass includes all impacted hydrologic parcels."""
     ctx = SimpleNamespace(
-        parcel_ids=["A", "B", "C"],
-        pid_to_index={"A": 0, "B": 1, "C": 2},
-        parcel_area_ha=[2.0, 3.0, 5.0],
+        inputs=SimpleNamespace(
+            parcel_ids=['A', 'B', 'C'],
+            pid_to_index={'A': 0, 'B': 1, 'C': 2},
+            parcel_area_ha=[2.0, 3.0, 5.0],
+        ),
     )
     # Current pre-BMP areal load rates (kg/ha/yr) immediately before this annual BMP step.
     pre_bmp_load_rates = np.asarray(

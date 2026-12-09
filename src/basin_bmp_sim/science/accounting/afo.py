@@ -60,10 +60,10 @@ def build_operation_budget_rows(ctx, sid: int, manure_df, *, response_state: Ann
                 full = op_state["available_full"][nutrient.upper()]
                 budget[f"final_{nutrient}_available_kg"] = full * op_state["current_collection"]
                 budget[f"final_{nutrient}_applied_kg"] = full * op_state["current_collection"]
-                pol_idx = next(i for i, pol in enumerate(ctx.pollutants)
+                pol_idx = next(i for i, pol in enumerate(ctx.inputs.pollutants)
                                if str(pol).upper() == nutrient.upper())
                 budget[f"final_{nutrient}_exported_kg"] = sum(
-                    source["current_rate"] * float(ctx.parcel_area_ha[source["parcel_idx"]])
+                    source["current_rate"] * float(ctx.inputs.parcel_area_ha[source["parcel_idx"]])
                     for source in op_state["sources"] if source["pol_idx"] == pol_idx
                 )
         for nutrient in ("tn", "tp"):
@@ -100,9 +100,9 @@ def build_load_component_rows(ctx, sid: int, *, response_state: AnnualResponseSt
     if response_state.afo.feedlot_pathway_rates is None:
         return []
     component_rows = []
-    for idx, pid in enumerate(ctx.parcel_ids):
-        area_ha = float(ctx.parcel_area_ha[idx])
-        for pol_idx, pollutant in enumerate(ctx.pollutants):
+    for idx, pid in enumerate(ctx.inputs.parcel_ids):
+        area_ha = float(ctx.inputs.parcel_area_ha[idx])
+        for pol_idx, pollutant in enumerate(ctx.inputs.pollutants):
             row = {"scenario": sid, "pid": str(pid), "pollutant": pollutant}
             for label, initial, final in (
                 ("direct_feedlot", response_state.afo.baseline_feedlot_pathway_rates,
@@ -110,7 +110,7 @@ def build_load_component_rows(ctx, sid: int, *, response_state: AnnualResponseSt
                 ("manure_field", response_state.afo.baseline_manure_pathway_rates,
                  response_state.afo.manure_pathway_rates),
             ):
-                for path_idx, path in enumerate(ctx.pathway_names):
+                for path_idx, path in enumerate(ctx.inputs.pathway_names):
                     row[f"baseline_{label}_{path}_kg_yr"] = float(initial[idx, pol_idx, path_idx]) * area_ha
                     row[f"final_{label}_{path}_kg_yr"] = float(final[idx, pol_idx, path_idx]) * area_ha
             component_rows.append(row)

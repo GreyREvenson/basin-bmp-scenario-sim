@@ -206,8 +206,9 @@ The reference also accepts `g/1000kg/day`. Representative mass must be
 positive and accepts `kg`, `g` or `lb`. Omitted units mean canonical units,
 and conversions apply to every supplied statistic. `source` is provenance
 metadata. A custom `manure_loading.excretion_factors` CSV replaces the
-entire bundled reference and is read once before workers start. Invalid or
-missing files fail validation. This CSV is unused in concentration mode.
+entire bundled reference and is loaded when each evaluator is prepared. The
+prepared tables are reused across that evaluator's calls. Invalid or missing
+files fail validation. This CSV is unused in concentration mode.
 
 The default means and standard deviations retain the reference values in
 [ASAE D384.1 FEB03, Table 1](../../src/basin_bmp_sim/data/afo/ASAE_D384.1.pdf),

@@ -36,14 +36,14 @@ def _bmp_impacted_parcel_indices(ctx: Any, parcel_idx: int, bmp_rec: Dict[str, A
             Indices of parcels represented by the BMP placement.
 
     """
-    pids: List[str] = [str(ctx.parcel_ids[parcel_idx])]
+    pids: List[str] = [str(ctx.inputs.parcel_ids[parcel_idx])]
     raw = str(bmp_rec.get(OUTPUT_IMPACTED_PIDS) or "")
     for token in raw.split(","):
         pid = token.strip()
         if pid and pid not in pids:
             pids.append(pid)
-    pid_to_index = getattr(ctx, "pid_to_index", None) or {
-        str(pid): idx for idx, pid in enumerate(ctx.parcel_ids)
+    pid_to_index = getattr(ctx.inputs, "pid_to_index", None) or {
+        str(pid): idx for idx, pid in enumerate(ctx.inputs.parcel_ids)
     }
     return [int(pid_to_index[pid]) for pid in pids if pid in pid_to_index]
 
@@ -104,7 +104,7 @@ def _removed_mass_by_parcel_kg(
     for idx in sorted(accounted_indices):
         change = (
             np.asarray(pre_bmp_load_rates[idx, :] - post_bmp_load_rates[idx, :], dtype=float)
-            * float(ctx.parcel_area_ha[idx])
+            * float(ctx.inputs.parcel_area_ha[idx])
             * _CURRENT_TIMESTEP_YEARS
         )
         changes.append((idx, change))
@@ -112,7 +112,7 @@ def _removed_mass_by_parcel_kg(
     if not np.allclose(total, recorded_removed_mass_kg, rtol=1e-7, atol=1e-8):
         raise RuntimeError(
             'BMP removal mass does not reconcile with the affected parcel load changes: '
-            f'pid={ctx.parcel_ids[parcel_idx]}, cps={bmp_rec.get("cps")}, '
+            f'pid={ctx.inputs.parcel_ids[parcel_idx]}, cps={bmp_rec.get("cps")}, '
             f'parcel_delta_kg={total.tolist()}, '
             f'recorded_removed_kg={np.asarray(recorded_removed_mass_kg).tolist()}'
         )
@@ -161,7 +161,7 @@ def _baseline_mass_before_bmp_kg(
     accounted_indices = set(_bmp_impacted_parcel_indices(ctx, parcel_idx, bmp_rec))
     accounted_indices.update(int(idx) for idx in extra_parcel_indices)
     for idx in sorted(accounted_indices):
-        area_ha = float(ctx.parcel_area_ha[idx])
+        area_ha = float(ctx.inputs.parcel_area_ha[idx])
         mass += np.asarray(pre_bmp_load_rates[idx, :], dtype=float) * area_ha * _CURRENT_TIMESTEP_YEARS
     return mass
 

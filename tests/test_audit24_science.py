@@ -172,7 +172,7 @@ def test_runoff_adjusted_manure_loading_accepts_zero_unused_rain_correction(tmp_
         for parameters in state.parameters:
             parameters["rain_correction_fraction"] = correction
         context = _ctx(inputs)
-        context.parcel_ids = state.parcel_ids
+        context.inputs.parcel_ids = state.parcel_ids
         response = AnnualResponseState(state.pathway_load_rates)
         assignments, ledger = initialize_mass_balance(
             context, response_state=response, state=state,

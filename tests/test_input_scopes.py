@@ -1,6 +1,8 @@
 """Regression tests for input scopes."""
 
 from __future__ import annotations
+
+from types import SimpleNamespace
 from basin_bmp_sim.config.annual import delivery, tables as annual_tables
 from basin_bmp_sim.config.annual.settings import normalize_config, resolve_config_paths, validate_config
 from basin_bmp_sim.config.annual import plet_rusle
@@ -80,6 +82,7 @@ class Ctx:
         seed : int, optional
             Seed selecting the reproducible random sequence. Defaults to ``7``.
         """
+        self.inputs = SimpleNamespace()
         self.rng = np.random.default_rng(seed)
         self.scientific_seed = seed
 
@@ -333,7 +336,7 @@ def test_plet_domain_and_huc_parameters_reach_runtime(inputs):
     )
     data = input_config.load_and_validate_all(cfg, Logger())
     ctx = Ctx()
-    ctx.load_generation = data["load_generation"]
+    ctx.inputs.load_generation = data["load_generation"]
     cache = {}
     assert _sample_plet_hydrology(ctx, "cropland", "B", pid="1", cache=cache)["cn"] == 90
     assert 70 < _sample_plet_hydrology(ctx, "cropland", "B", pid="2", cache=cache)["cn"] < 90

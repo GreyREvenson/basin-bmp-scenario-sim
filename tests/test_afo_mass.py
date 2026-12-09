@@ -129,7 +129,7 @@ def test_plet_mass_allocation_conserves_and_preserves_subsurface(tmp_path):
     state=_state()
     ctx=_ctx(inp)
     response = AnnualResponseState(state.pathway_load_rates)
-    ctx.parcel_ids = state.parcel_ids
+    ctx.inputs.parcel_ids = state.parcel_ids
     assignments,ledger=initialize_mass_balance(ctx, response_state=response, state=state)
     assert len(assignments)==2 and len(ledger)==2
     assert ledger[0]['tn_applied_kg']/ledger[1]['tn_applied_kg']==pytest.approx(2)
@@ -155,7 +155,7 @@ def test_statistical_mode_loads_direct_feedlot_and_manure(tmp_path):
     """
     inp=_load(_mass_package(tmp_path),mode='statistical')
     ctx=_ctx(inp)
-    ctx.parcel_ids=['1','2','3','4']
+    ctx.inputs.parcel_ids=['1','2','3','4']
     response = AnnualResponseState(np.array([[[3.,2.],[1.,.5]]]*4))
     before=response.pathway_load_rates.copy()
     assignments,ledger=initialize_mass_balance(ctx, response_state=response)
@@ -194,10 +194,10 @@ def test_shared_selection_exact_nonnegative_and_reproducible(tmp_path):
     path=_mass_package(tmp_path)
     inp=_load(path,mode='statistical')
     a_ctx=_ctx(inp,seed=10)
-    a_ctx.parcel_ids=['1','2','3','4']
+    a_ctx.inputs.parcel_ids=['1','2','3','4']
     a_response = AnnualResponseState(np.ones((4,2,2)))
     b_ctx=_ctx(inp,seed=10)
-    b_ctx.parcel_ids=a_ctx.parcel_ids
+    b_ctx.inputs.parcel_ids=a_ctx.inputs.parcel_ids
     b_response = AnnualResponseState(np.ones((4,2,2)))
     _,a=initialize_mass_balance(a_ctx, response_state=a_response)
     _,b=initialize_mass_balance(b_ctx, response_state=b_response)
@@ -220,7 +220,7 @@ def test_distributed_management_fraction_and_count(tmp_path):
         conn.execute('UPDATE afo_animals SET count=NULL, count_value=12')
     inputs = _load(package, mode='statistical')
     ctx = _ctx(inputs)
-    ctx.parcel_ids = ['1','2','3','4']
+    ctx.inputs.parcel_ids = ['1','2','3','4']
     response = AnnualResponseState(np.ones((4,2,2)))
     _, ledger = initialize_mass_balance(ctx, response_state=response)
     assert all(row['tn_surface_export_fraction'] == pytest.approx(.35) for row in ledger)
@@ -306,7 +306,7 @@ def test_statistical_runoff_option_scales_and_caps(tmp_path, runoff, expected_fa
         # For this test the host feedlot runoff is independent of field runoff.
     inp = _load(path,mode='statistical', runoff_adjusted_export=True,reference_runoff_mm=200.)
     ctx=_ctx(inp)
-    ctx.parcel_ids=['1','2','3','4']
+    ctx.inputs.parcel_ids=['1','2','3','4']
     response = AnnualResponseState(np.ones((4,2,2)))
     _,ledger=initialize_mass_balance(ctx, response_state=response)
     assert all(row['runoff_mm'] == runoff for row in ledger)
@@ -328,7 +328,7 @@ def test_default_statistical_requires_only_feedlot_hydrology(tmp_path):
         con.execute('UPDATE afo_hydrology SET annual_runoff_mm=NULL')
     inp=_load(path,mode='statistical')
     ctx=_ctx(inp)
-    ctx.parcel_ids=['1','2','3','4']
+    ctx.inputs.parcel_ids=['1','2','3','4']
     response = AnnualResponseState(np.ones((4,2,2)))
     _,ledger=initialize_mass_balance(ctx, response_state=response)
     assert all(row['runoff_mm'] is None for row in ledger)
@@ -400,7 +400,7 @@ def test_no_manure_months_in_mass_based_allocation(tmp_path):
     """
     inp = _load(_mass_package(tmp_path), mode='statistical')
     ctx=_ctx(inp)
-    ctx.parcel_ids=['1','2','3','4']
+    ctx.inputs.parcel_ids=['1','2','3','4']
     response = AnnualResponseState(np.ones((4,2,2)))
     assigns, ledger=initialize_mass_balance(ctx, response_state=response)
     assert all('manure_months' not in row for row in assigns + ledger)

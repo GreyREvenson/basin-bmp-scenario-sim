@@ -76,7 +76,7 @@ def build_parameter_diagnostics(ctx, sid: int, load_state, *, process_methods=No
     if load_state is None:
         return []
     result: list[dict] = []
-    for parcel_idx, pid_i in enumerate(ctx.parcel_ids):
+    for parcel_idx, pid_i in enumerate(ctx.inputs.parcel_ids):
         initial_params = load_state.baseline_parameters[parcel_idx]
         final_params = load_state.parameters[parcel_idx]
         initial_conc = load_state.baseline_concentrations[parcel_idx]
@@ -95,9 +95,9 @@ def build_parameter_diagnostics(ctx, sid: int, load_state, *, process_methods=No
             label = str(pol).lower()
             row[f"initial_groundwater_concentration_{label}_mg_l"] = initial_gw_conc.get(pol)
             row[f"final_groundwater_concentration_{label}_mg_l"] = final_gw_conc.get(pol)
-        for pol_idx, pol in enumerate(ctx.pollutants):
+        for pol_idx, pol in enumerate(ctx.inputs.pollutants):
             label = str(pol).lower()
-            for path_idx, path in enumerate(ctx.pathway_names):
+            for path_idx, path in enumerate(ctx.inputs.pathway_names):
                 path_label = str(path).lower().replace(" ", "_")
                 initial_pathway_load_rate = float(
                     load_state.baseline_pathway_load_rates[parcel_idx, pol_idx, path_idx]

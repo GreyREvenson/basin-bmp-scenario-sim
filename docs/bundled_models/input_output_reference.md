@@ -200,7 +200,7 @@ Classification and delivery-weight tables accept fixed values only.
 
 `common.statistics_validation` validates distribution shape and
 `config.input_distributions` applies parameter bounds during preparation.
-Preparing scalar/statistics mappings before workers start does not freeze
+Preparing scalar/statistics mappings for an evaluator does not freeze
 stochastic values across realizations.
 
 The supplied means, endpoints and percentile values must respect the variable's

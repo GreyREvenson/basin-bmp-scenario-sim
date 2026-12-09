@@ -65,8 +65,8 @@ def _simulate_infield(
     with log_scope(label="simulate_infield", logger=self.logger):
         self.logger.verbose("calling _simulate_infield")
 
-        parcel_area_ha = float(self.parcel_area_ha[parcel_idx])
-        for pol_idx, pollutant in enumerate(self.pollutants):
+        parcel_area_ha = float(self.inputs.parcel_area_ha[parcel_idx])
+        for pol_idx, pollutant in enumerate(self.inputs.pollutants):
             load_rate = float(load_rates[parcel_idx, pol_idx])
             pathway_load_rates_by_name = _get_pathway_load_rates(
                 self, parcel_idx, pol_idx, load_rate,

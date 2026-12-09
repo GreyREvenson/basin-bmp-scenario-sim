@@ -30,7 +30,7 @@ def test_interleaved_realizations_keep_pathways_and_recovery_separate(statistica
     ]
     logger = logging.getLogger(__name__)
     prepared = science_inputs(payload)
-    ctx = AnnualScientificContext({}, prepared, logger, seed=42)
+    ctx = AnnualScientificContext({}, prepared, logger, rng=np.random.default_rng(42), scientific_seed=42)
     first = AnnualModelRealization.initialize(ctx, logger)
     second = AnnualModelRealization.initialize(ctx, logger)
     first_state, second_state = first.response_state, second.response_state
@@ -41,12 +41,15 @@ def test_interleaved_realizations_keep_pathways_and_recovery_separate(statistica
 
     request = BMPResponseInputs(
         choice=PlacementChoice(0, "P1", 340),
-        design=BMPDesign("infield", (), ((0, 1.0),), float(ctx.parcel_area_ha[0])),
-        efficiency_by_pollutant=tuple(tuple((path, 0.5) for path in ctx.pathway_names)
-                                      for _ in ctx.pollutants),
+        design=BMPDesign("infield", (), ((0, 1.0),), float(ctx.inputs.parcel_area_ha[0])),
+        efficiency_by_pollutant=tuple(tuple((path, 0.5) for path in ctx.inputs.pathway_names)
+                                      for _ in ctx.inputs.pollutants),
         failed=False, recovery_effect_scale=1.0,
     )
-    first.complete_placement(first.apply_placement(request, sid=1))
+    record = first.apply_placement(request, sid=1)
+    assert record["pid"] == "P1"
+    assert first.delivered_reductions
+    assert not second.delivered_reductions
     assert first_state.afo.operations["demo"]["current_collection"] == pytest.approx(0.75)
     assert len(first_state.afo.effect_records) == 1
     assert not np.array_equal(first_state.pathway_load_rates, first_baseline)

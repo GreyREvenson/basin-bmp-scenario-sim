@@ -50,7 +50,7 @@ def initialize_concentration_increment_baseline(
     -----
     The supplied PLET pathway arrays, concentrations, baseline snapshots, and AFO response arrays are initialized in place. No physical inventory placement is generated.
     """
-    inputs = getattr(ctx, "afo_inputs", None)
+    inputs = getattr(ctx.inputs, "afo_inputs", None)
     if not inputs:
         return []
     pid_to_index = {pid: k for k, pid in enumerate(state.parcel_ids)}
@@ -88,7 +88,7 @@ def initialize_concentration_increment_baseline(
             continue
         idx = pid_to_index[pid]
         cover = state.parameters[idx]["land_cover"]
-        for pol_idx, pol in enumerate(ctx.pollutants):
+        for pol_idx, pol in enumerate(ctx.inputs.pollutants):
             pol = str(pol).upper()
             if pol not in {"TN", "TP", "BOD"}:
                 continue
@@ -122,8 +122,8 @@ def initialize_concentration_increment_baseline(
     for op in operations:
         pid = str(op["pid"])
         idx = pid_to_index[pid]
-        loads = _feedlot_runoff_kg(op, animals, state.parameters[idx], ctx.pollutants)
-        for pol_idx, pol in enumerate(ctx.pollutants):
+        loads = _feedlot_runoff_kg(op, animals, state.parameters[idx], ctx.inputs.pollutants)
+        for pol_idx, pol in enumerate(ctx.inputs.pollutants):
             pol = str(pol).upper()
             kg_ha = loads.get(pol, 0.) / areas[pid]
             feedlot_component[idx, pol_idx, 0] += kg_ha

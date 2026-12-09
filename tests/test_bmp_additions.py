@@ -29,7 +29,11 @@ def _pathway_case(*, surface: float, shallow: float, deep: float):
     tuple
         Ordered fixture values assembled for the regression.
     """
-    model = SimpleNamespace(pathway_names=["surface", "shallow subsurface", "deep subsurface"])
+    model = SimpleNamespace(
+        inputs=SimpleNamespace(
+            pathway_names=['surface', 'shallow subsurface', 'deep subsurface'],
+        ),
+    )
     rates = np.array([[[surface, shallow, deep]]], dtype=float)
     return model, AnnualResponseState(pathway_load_rates=rates)
 

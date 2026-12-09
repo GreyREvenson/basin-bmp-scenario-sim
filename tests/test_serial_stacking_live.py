@@ -116,7 +116,7 @@ def _pathway_case(*, surface, shallow, deep):
     data = _minimal_data()
     data["pathways"] = ["surface", "shallow subsurface", "deep subsurface"]
     prepared = PreparedAnnualInputs.from_loaded(cfg, data, logger)
-    model = AnnualScientificContext(cfg, prepared, logger, seed=1)
+    model = AnnualScientificContext(cfg, prepared, logger, rng=np.random.default_rng(1), scientific_seed=1)
     rates = np.array([[[surface, shallow, deep]]], dtype=float)
     return model, AnnualResponseState(pathway_load_rates=rates)
 

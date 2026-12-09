@@ -29,8 +29,10 @@ def test_normalized_downstream_edges_are_all_resolved() -> None:
 def test_wetland_impacted_parcels_use_full_hydrologic_universe() -> None:
     """Ensure upstream wetland parcels are retained for downstream accounting."""
     ctx = SimpleNamespace(
-        parcel_ids=["A", "B", "C"],
-        pid_to_index={"A": 0, "B": 1, "C": 2},
+        inputs=SimpleNamespace(
+            parcel_ids=['A', 'B', 'C'],
+            pid_to_index={'A': 0, 'B': 1, 'C': 2},
+        ),
     )
     bmp_rec = {OUTPUT_IMPACTED_PIDS: "C,A,B"}
 
@@ -42,9 +44,11 @@ def test_wetland_impacted_parcels_use_full_hydrologic_universe() -> None:
 def test_wetland_baseline_mass_inputs_can_preserve_originating_parcels() -> None:
     """Document the parcel-resolved information needed for wetland routing tests."""
     ctx = SimpleNamespace(
-        parcel_ids=["A", "B", "C"],
-        pid_to_index={"A": 0, "B": 1, "C": 2},
-        parcel_area_ha=np.asarray([1.0, 2.0, 3.0]),
+        inputs=SimpleNamespace(
+            parcel_ids=['A', 'B', 'C'],
+            pid_to_index={'A': 0, 'B': 1, 'C': 2},
+            parcel_area_ha=np.asarray([1.0, 2.0, 3.0]),
+        ),
     )
     bmp_rec = {OUTPUT_IMPACTED_PIDS: "C,A,B"}
     pre = np.asarray([[10.0], [20.0], [30.0]])
@@ -52,8 +56,8 @@ def test_wetland_baseline_mass_inputs_can_preserve_originating_parcels() -> None
 
     origin_removed_mass_rates = {}
     for idx in _bmp_impacted_parcel_indices(ctx, 2, bmp_rec):
-        origin_removed_mass_rates[ctx.parcel_ids[idx]] = (
-            (pre[idx, 0] - post[idx, 0]) * ctx.parcel_area_ha[idx]
+        origin_removed_mass_rates[ctx.inputs.parcel_ids[idx]] = (
+            (pre[idx, 0] - post[idx, 0]) * ctx.inputs.parcel_area_ha[idx]
         )
 
     assert origin_removed_mass_rates == {"C": 9.0, "A": 2.0, "B": 10.0}

@@ -50,7 +50,7 @@ def apply_afo_feedlot_manure_effect(
         indices, and added surface export in kg/yr. Pathway loads, total areal
         loads, and collection state are updated in place.
     """
-    inputs = getattr(ctx, "afo_inputs", None) or {}
+    inputs = getattr(ctx.inputs, "afo_inputs", None) or {}
     if inputs.get("method") != "mass_based":
         return []
     operation_state = response_state.afo.operations
@@ -78,9 +78,9 @@ def apply_afo_feedlot_manure_effect(
             load_rates[idx, pol_idx] += delta_rate
             if delta_rate:
                 changes.append(dict(afo_id=op_id, cps=int(cps),
-                                    receiving_pid=str(ctx.parcel_ids[idx]),
+                                    receiving_pid=str(ctx.inputs.parcel_ids[idx]),
                                     parcel_idx=idx, pol_idx=pol_idx,
-                                    added_export_kg=delta_rate * float(ctx.parcel_area_ha[idx])))
+                                    added_export_kg=delta_rate * float(ctx.inputs.parcel_area_ha[idx])))
         op["current_collection"] = new
         response_state.afo.effect_records.append(dict(
             afo_id=op_id, cps=int(cps), host_pid=str(host_pid),
@@ -90,9 +90,9 @@ def apply_afo_feedlot_manure_effect(
             added_available_tp_kg=(new - old) * op["available_full"]["TP"],
             added_surface_tn_kg=sum(rec["added_export_kg"] for rec in changes
                                     if rec["afo_id"] == op_id and
-                                    str(ctx.pollutants[rec["pol_idx"]]).upper() == "TN"),
+                                    str(ctx.inputs.pollutants[rec["pol_idx"]]).upper() == "TN"),
             added_surface_tp_kg=sum(rec["added_export_kg"] for rec in changes
                                     if rec["afo_id"] == op_id and
-                                    str(ctx.pollutants[rec["pol_idx"]]).upper() == "TP"),
+                                    str(ctx.inputs.pollutants[rec["pol_idx"]]).upper() == "TP"),
         ))
     return changes

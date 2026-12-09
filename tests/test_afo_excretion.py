@@ -80,7 +80,7 @@ def _sampling_ctx(factors, seed=7):
         Constructed or selected ``ctx`` fixture value.
     """
     ctx = Ctx(seed)
-    ctx.afo_inputs = {"excretion_factors": factors}
+    ctx.inputs.afo_inputs = {"excretion_factors": factors}
     return ctx
 
 
@@ -469,12 +469,12 @@ def test_mass_realization_uses_loaded_reference_and_preserves_nutrients(tmp_path
     """
     loaded = _load(_mass_package(tmp_path, weight=True), mode=mode)
     ctx = _sampling_ctx(loaded["excretion_factors"])
-    ctx.afo_inputs = loaded
-    ctx.parcel_ids = ["1", "2", "3", "4"]
-    ctx.pathway_names = ["surface", "subsurface"]
+    ctx.inputs.afo_inputs = loaded
+    ctx.inputs.parcel_ids = ["1", "2", "3", "4"]
+    ctx.inputs.pathway_names = ["surface", "subsurface"]
     state = _state() if mode == "plet_rusle" else None
     response = AnnualResponseState(state.pathway_load_rates if state is not None else np.ones((4, 2, 2)))
-    ctx.pollutants = ["TN", "TP"]
+    ctx.inputs.pollutants = ["TN", "TP"]
 
     def unexpected_read(*args, **kwargs):
         """Inject the failure required by the surrounding regression case.

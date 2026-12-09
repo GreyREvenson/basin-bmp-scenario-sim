@@ -48,10 +48,12 @@ def test_plet_infiltration_uses_rain_corrected_precipitation() -> None:
 def test_infield_bmp_preserves_subsurface_load_with_zero_efficiency() -> None:
     """Verify infield BMP preserves subsurface load with zero efficiency."""
     model = SimpleNamespace(
-        logger=logging.getLogger("test-groundwater"),
-        pollutants=["TN"],
-        parcel_area_ha=np.array([2.0]),
-        pathway_names=["surface", "subsurface"],
+        inputs=SimpleNamespace(
+            pollutants=['TN'],
+            parcel_area_ha=np.array([2.0]),
+            pathway_names=['surface', 'subsurface'],
+        ),
+        logger=logging.getLogger('test-groundwater'),
     )
     response_state = AnnualResponseState(pathway_load_rates=np.array([[[10.0, 4.0]]]))
 

@@ -1,6 +1,7 @@
 """Fixed-inventory scientific fixtures for the bundled annual evaluator."""
 from dataclasses import fields
 import logging
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -9,6 +10,34 @@ from basin_bmp_sim.config.annual.settings import normalize_config
 from basin_bmp_sim.science.annual.evaluator import evaluate_annual_inventory
 from basin_bmp_sim.domain.inventory import validate_inventory
 from basin_bmp_sim.domain.practices import design_family
+
+
+def physical_design_context(prepared, cfg, logger, sampler):
+    """Build a physical design fixture with only geometry and design sampling.
+
+    Parameters
+    ----------
+    prepared : PreparedAnnualInputs
+        Shared landscape whose geometry also defines the physical design.
+    cfg : dict
+        Physical wetland or grassed-waterway design settings.
+    logger : logging.Logger
+        Logger receiving design messages.
+    sampler : callable
+        Controlled physical design sampler independent of scientific response.
+
+    Returns
+    -------
+    types.SimpleNamespace
+        Minimal physical design context containing no scientific load state.
+    """
+    return SimpleNamespace(
+        cfg=cfg, logger=logger, _sample_from_stats=sampler,
+        parcel_ids=prepared.parcel_ids,
+        parcel_area_ha=prepared.parcel_area_ha,
+        parcel_perim_m=prepared.parcel_perim_m,
+        parcel_up_idxs=prepared.parcel_up_idxs,
+    )
 
 
 def science_inputs(payload):
