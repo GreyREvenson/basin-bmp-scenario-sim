@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import yaml
 
-from basin_bmp_sim.analysis.objectives import parse_targets, validate_objective
+from basin_bmp_sim.config.analysis import parse_targets, validate_objective
 from basin_bmp_sim.analysis.experiment_analysis import (
     compare_matched_evaluations, crossed_variance, summarize_experiment,
 )

@@ -8,16 +8,16 @@ import re
 
 import yaml
 
-from basin_bmp_sim.analysis.objectives import validate_objective
-from basin_bmp_sim.analysis.attributed_trajectories import parse_trajectory
 from basin_bmp_sim.common.io import decode_yaml
 from basin_bmp_sim.common.paths import confined_child, validate_output_paths
 from basin_bmp_sim.common.provenance import (
     _file_content_sha256, external_factory_source, scientific_software_manifest,
     snapshot_assets, sqlite_companions,
 )
-from basin_bmp_sim.common.validation import fields, finite, integer, list_value, text
-from basin_bmp_sim.config.analysis import PLOT_KINDS
+from basin_bmp_sim.common.validation import fields, integer, list_value, text
+from basin_bmp_sim.config.analysis import (
+    PLOT_KINDS, parse_analysis_options, validate_analysis_criteria,
+)
 from basin_bmp_sim.config.evaluation import evaluation_input_paths, parse_evaluation
 from basin_bmp_sim.config.strategy import absolute_strategy_paths, strategy_sources
 from basin_bmp_sim.outputs.inventory_sources import load_inventory_source
@@ -73,35 +73,89 @@ def _execution_options(cfg):
     return options
 
 
-def _validate_analysis_options(analysis, metrics):
-    """Validate study analysis settings against the declared metric schema.
+def _generated_inventory_ids(physical, experiment, name):
+    """Resolve a generated strategy's selected IDs without preparing its landscape.
 
     Parameters
     ----------
-    analysis : dict
-        Study analysis options, including targets, budget, objectives, or cost-
-        effectiveness settings.
-    metrics : sequence of MetricSpec
-        Declared environmental metrics, including units, locations, and paired-
-        baseline flags.
+    physical : dict
+        Raw or expanded inline strategy with its required realization count.
+    experiment : ExperimentSpec or None
+        Scientific experiment, possibly selecting original inventory IDs.
+    name : str
+        Study strategy name included in actionable validation errors.
+
+    Returns
+    -------
+    range or tuple of int
+        Original selected IDs. An unfiltered population remains a range so
+        planning does not allocate one item for every proposed realization.
     """
-    fields(analysis, set(), {'budget_usd', 'cost_effectiveness', 'objectives',
-                            'scientific_comparability_confirmed', 'pareto_significant_digits',
-                            'analysis_mode', 'trajectory'}, 'analysis options')
-    if analysis.get('analysis_mode', 'summary') not in ('summary', 'records'):
-        raise ValueError('analysis_mode must be summary or records')
-    if 'trajectory' in analysis and analysis.get('analysis_mode', 'summary') != 'records':
-        raise ValueError('An analysis trajectory requires analysis_mode: records')
-    if 'budget_usd' in analysis:
-        finite(analysis['budget_usd'], 'budget_usd', nonnegative=True)
-    if 'cost_effectiveness' in analysis:
-        validate_objective(analysis['cost_effectiveness'], metrics, effectiveness=True)
-    objectives = list_value(analysis.get('objectives', []), 'objectives')
-    for spec in objectives:
-        validate_objective(spec, metrics)
-    _boolean(analysis.get('scientific_comparability_confirmed', False), 'scientific_comparability_confirmed')
-    if 'pareto_significant_digits' in analysis:
-        integer(analysis['pareto_significant_digits'], 'pareto_significant_digits', 1, 17)
+    if not isinstance(physical, dict):
+        raise ValueError(f'Study strategy {name!r} must be a mapping')
+    count = integer(physical.get('n_realizations'), f'Strategy {name!r} n_realizations', 1)
+    selected = experiment.inventory_ids if experiment is not None else None
+    if selected is None:
+        return range(1, count + 1)
+    if any(identifier > count for identifier in selected):
+        raise ValueError(f'Strategy {name!r} requested inventory_id exceeds n_realizations; '
+                         'change the experiment selection or strategy population')
+    return selected
+
+
+def _validate_analysis_retention(options, analysis, selected, metrics, required, trajectory, name):
+    """Check that one strategy will retain the data its requested analysis needs.
+
+    Parameters
+    ----------
+    options : dict
+        Validated execution controls, including retention and optional detail IDs.
+    analysis : dict
+        Normalized analysis options with an explicit summary or records mode.
+    selected : range or sequence of int
+        Actual original inventory IDs to be evaluated for this strategy.
+    metrics : sequence of MetricSpec
+        Complete scientific metric declarations.
+    required : set of str
+        Metrics referenced by targets, objectives, effectiveness, and plot filters.
+    trajectory : dict or None
+        Parsed explicit analysis trajectory request, if any.
+    name : str
+        Strategy name included in validation errors.
+
+    Returns
+    -------
+    set of str
+        Metrics uniformly available to the requested analysis. Published-summary
+        analysis can use every computed metric regardless of row retention.
+    """
+    details = set(options.get('detail_ids', []))
+    membership = selected if isinstance(selected, range) else set(selected)
+    invalid = sorted(identifier for identifier in details if identifier not in membership)
+    if invalid:
+        raise ValueError(f'Strategy {name!r} execution.detail_ids are not selected for evaluation: '
+                         f'{invalid}; use original selected inventory IDs')
+    declared = {metric.name for metric in metrics}
+    if analysis['analysis_mode'] != 'records':
+        return declared
+    retention = options.get('retention', 'compact')
+    complete = retention == 'detailed' or len(details) == len(selected)
+    if retention == 'summary' and not complete:
+        raise ValueError(f'Strategy {name!r} records analysis requires retained evaluations for every '
+                         'selected inventory; choose compact or detailed retention, or retain all '
+                         'selected original IDs in execution.detail_ids')
+    available = declared if complete else set(options.get('retain_metrics', declared))
+    missing = required - available
+    if not available or missing:
+        labels = ', '.join(sorted(missing)) if missing else 'at least one scientific metric'
+        raise ValueError(f'Strategy {name!r} records analysis and plot metrics must be retained '
+                         f'for every evaluation: {labels}; update execution.retain_metrics or '
+                         'retain full details for every selected inventory')
+    if trajectory is not None and not complete:
+        raise ValueError(f'Strategy {name!r} analysis trajectory requires full inventories and '
+                         'scientific details for every selected inventory; choose detailed retention '
+                         'or retain all selected original IDs in execution.detail_ids')
+    return available
 
 
 def _validate_plot_options(plots, metrics):
@@ -194,30 +248,22 @@ def prepare_study(source, root):
     if 'retain_metrics' in options:
         if options.get('retention', 'compact') != 'compact' or not set(list_value(options['retain_metrics'], 'retain_metrics')) <= {m.name for m in metrics}:
             raise ValueError('retain_metrics must select declared metrics in compact mode')
-    analysis = cfg.get('analysis', {})
-    _validate_analysis_options(analysis, metrics)
-    if 'trajectory' in analysis:
-        requested_trajectory = parse_trajectory(analysis['trajectory'], metrics, targets)
+    raw_analysis = cfg.get('analysis', {})
+    analysis = parse_analysis_options(raw_analysis)
+    requested_trajectory = validate_analysis_criteria(analysis, metrics, targets)
+    if requested_trajectory is not None:
         if evaluation_plan.trajectory is None and not evaluation_plan.diagnostics:
             raise ValueError('Analysis trajectories require evaluation attribution or diagnostics')
-        if requested_trajectory and any(row.get('reference') for row in requested_trajectory.get('response_grids', [])) and not evaluation_plan.diagnostics:
+        if any(row.get('reference') for row in requested_trajectory.get('response_grids', [])) and not evaluation_plan.diagnostics:
             raise ValueError('An analysis reference requires scientific diagnostics')
     plots = cfg.get('plots', {})
     _validate_plot_options(plots, metrics)
-    if analysis.get('analysis_mode') == 'records':
-        retention = options.get('retention', 'compact')
-        if retention == 'summary' and not options.get('detail_ids'):
-            raise ValueError('Records analysis requires retained evaluations; choose compact or detailed retention')
-        if retention == 'compact' and 'retain_metrics' in options and not options.get('detail_ids'):
-            retained = set(options['retain_metrics'])
-            required = {target['metric'] for target in targets}
-            required.update(spec['metric'] for spec in analysis.get('objectives', []))
-            if 'cost_effectiveness' in analysis:
-                required.add(analysis['cost_effectiveness']['metric'])
-            if 'metric' in plots:
-                required.add(plots['metric'])
-            if not retained or not required <= retained:
-                raise ValueError('Records analysis and plot metrics must be retained by execution.retain_metrics')
+    required = {target['metric'] for target in targets}
+    required.update(spec['metric'] for spec in analysis['objectives'])
+    if 'cost_effectiveness' in analysis:
+        required.add(analysis['cost_effectiveness']['metric'])
+    if 'metric' in plots:
+        required.add(plots['metric'])
 
     inputs = {f'evaluation:{label}': path for label, path in evaluation_input_paths(ev, evaluation.parent).items()}
     protected = [source, evaluation, Path(__file__).resolve().parents[1], external_factory_source(ev['factory']), *inputs.values()]
@@ -226,6 +272,7 @@ def prepare_study(source, root):
     if not isinstance(defaults, dict):
         raise ValueError('strategy_defaults must be a mapping')
     entries, rows, names = [], [], set()
+    common_analysis_metrics = None
     for row in list_value(cfg['strategies'], 'strategies', nonempty=True):
         if not isinstance(row, dict) or 'name' not in row:
             raise ValueError('study strategy requires a name')
@@ -263,15 +310,31 @@ def prepare_study(source, root):
             entry = dict(name=name, strategy=str(confined_child(root, relative)), directory=rel,
                          inline_strategy=data, inline_path=relative)
         if 'inventory_source' not in row:
+            selected = _generated_inventory_ids(physical, evaluation_plan.experiment, name)
             for path in strategy_sources(physical, base):
                 protected.append(path)
                 inputs[f'landscape:{name}:{path}'] = path
+        available = _validate_analysis_retention(
+            options, analysis, selected, metrics, required, requested_trajectory, name,
+        )
+        if common_analysis_metrics is None:
+            common_analysis_metrics = available
+        elif available != common_analysis_metrics:
+            raise ValueError(f'Strategy {name!r} retains a different analysis metric set from earlier '
+                             'strategies; records comparison requires matching metric declarations. '
+                             'Retain all declared scalar metrics or use detailed retention for every strategy')
+        if not any(metric.name in available and
+                   ('metric' not in plots or metric.name == plots['metric']) and
+                   ('location' not in plots or plots['location'] in metric.location_ids)
+                   for metric in metrics):
+            raise ValueError(f'Strategy {name!r} plot metric/location must be retained for records analysis; '
+                             'update execution.retain_metrics or the plot filters')
         entries.append(entry)
         rows.append(dict(name=name, results_dir=rel))
     if analysis.get('objectives') and (not analysis.get('scientific_comparability_confirmed') or len(rows) < 2):
         raise ValueError('Pareto comparison requires at least two scientifically comparable strategies and explicit confirmation')
     validate_output_paths([root], [*protected, *(p for x in inputs.values() for p in sqlite_companions(x))])
-    analysis_cfg = dict(schema_version=1, strategies=rows, targets=targets, **analysis)
+    analysis_cfg = dict(schema_version=1, strategies=rows, targets=targets, **raw_analysis)
     analysis_raw = yaml.safe_dump(analysis_cfg, sort_keys=False).encode('utf-8')
     plan = dict(schema_version=2, kind='bmp_study_plan', evaluation=str(evaluation),
                 strategies=entries, execution=options, plots=plots,

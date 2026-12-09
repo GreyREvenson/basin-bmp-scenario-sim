@@ -10,8 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import re
 
-from basin_bmp_sim.analysis.objectives import parse_targets
-from basin_bmp_sim.analysis.attributed_trajectories import parse_trajectory
+from basin_bmp_sim.config.analysis import parse_targets, parse_trajectory
 from basin_bmp_sim.common.validation import fields, integer, text
 from basin_bmp_sim.config.experiments import ExperimentSpec, parse_experiment
 from basin_bmp_sim.contracts.evaluation import MetricSpec, parse_metrics

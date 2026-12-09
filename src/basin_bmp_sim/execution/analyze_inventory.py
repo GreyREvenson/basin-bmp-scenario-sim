@@ -9,8 +9,6 @@ import sys
 
 import yaml
 
-from basin_bmp_sim.analysis import attributed_trajectories
-from basin_bmp_sim.analysis.objectives import parse_targets, validate_objective
 from basin_bmp_sim.analysis.strategy_comparison import (
     pareto_comparison, retained_streaming_strategy_row, streaming_strategy_row,
 )
@@ -18,7 +16,10 @@ from basin_bmp_sim.common.io import decode_yaml
 from basin_bmp_sim.common.json_io import write_json
 from basin_bmp_sim.common.paths import validate_output_paths
 from basin_bmp_sim.common.provenance import read_bytes_with_sha256, read_verified_bytes
-from basin_bmp_sim.common.validation import fields, finite, integer, list_value, text
+from basin_bmp_sim.common.validation import fields, integer, list_value, text
+from basin_bmp_sim.config.analysis import (
+    ANALYSIS_OPTION_FIELDS, parse_analysis_options, parse_targets, validate_analysis_criteria,
+)
 from basin_bmp_sim.contracts.evaluation import parse_metrics
 from basin_bmp_sim.outputs.diagnostics import diagnostic_tables, write_diagnostic_tables
 from basin_bmp_sim.outputs.retained_evaluations import load_retained_stream_results
@@ -78,20 +79,14 @@ def analyze_strategies(config_path, output_path, *, diagnostics_dir=None):
     out = Path(output_path).resolve()
     raw, config_digest = read_bytes_with_sha256(source)
     cfg = decode_yaml(raw)
-    fields(cfg, {'schema_version', 'strategies'},
-           {'targets', 'budget_usd', 'cost_effectiveness', 'objectives',
-            'scientific_comparability_confirmed', 'pareto_significant_digits', 'analysis_mode', 'trajectory'}, 'analysis configuration')
+    fields(cfg, {'schema_version', 'strategies'}, {'targets'} | ANALYSIS_OPTION_FIELDS,
+           'analysis configuration')
     if integer(cfg['schema_version'], 'analysis schema') != 1:
         raise ValueError('Unsupported analysis schema')
-    analysis_mode = cfg.get('analysis_mode', 'summary')
-    if analysis_mode not in ('summary', 'records'):
-        raise ValueError('analysis_mode must be summary or records')
-    if 'trajectory' in cfg and analysis_mode != 'records':
-        raise ValueError('Trajectory overrides require analysis_mode: records')
-    confirm = cfg.get('scientific_comparability_confirmed', False)
-    if type(confirm) is not bool:
-        raise ValueError('scientific_comparability_confirmed must be boolean')
-    budget = finite(cfg['budget_usd'], 'budget_usd', nonnegative=True) if 'budget_usd' in cfg else None
+    options = parse_analysis_options({key: cfg[key] for key in ANALYSIS_OPTION_FIELDS if key in cfg})
+    analysis_mode = options['analysis_mode']
+    confirm = options['scientific_comparability_confirmed']
+    budget = options.get('budget_usd')
     sources = _strategy_sources(cfg['strategies'], source.parent)
     diagnostics_out = Path(diagnostics_dir).resolve() if diagnostics_dir is not None else None
     if diagnostics_out is not None and analysis_mode != 'records':
@@ -102,7 +97,7 @@ def analyze_strategies(config_path, output_path, *, diagnostics_dir=None):
         raise ValueError('Diagnostic output must be a new directory')
     if out.exists():
         raise ValueError('Analysis output must be a new file')
-    objectives = list_value(cfg.get('objectives', []), 'objectives')
+    objectives = options['objectives']
     if objectives and (not confirm or len(sources) < 2):
         raise ValueError('Pareto comparison requires at least two scientifically comparable strategies and explicit confirmation')
 
@@ -138,15 +133,13 @@ def analyze_strategies(config_path, output_path, *, diagnostics_dir=None):
                         raise ValueError(f"Records analysis cannot use metric {selector['metric']!r}: "
                                          'it was not retained for every evaluation')
             targets = parse_targets(cfg.get('targets', []), metrics)
-            effectiveness = (validate_objective(cfg['cost_effectiveness'], metrics, effectiveness=True)
-                             if 'cost_effectiveness' in cfg else None)
-            for objective in objectives:
-                validate_objective(objective, metrics)
+            requested_trajectory = validate_analysis_criteria(options, metrics, targets)
+            effectiveness = options.get('cost_effectiveness')
             if retained is not None:
-                if 'trajectory' in cfg:
-                    options = attributed_trajectories.parse_trajectory(cfg['trajectory'], metrics, targets)
-                    if options is not None and any(grid.get('reference') is not None for grid in options['response_grids']) and not retained.configuration.get('diagnostics', False):
-                        raise ValueError('Named trajectory references require retained model diagnostics')
+                if (requested_trajectory is not None
+                        and any(grid.get('reference') is not None for grid in requested_trajectory['response_grids'])
+                        and not retained.configuration.get('diagnostics', False)):
+                    raise ValueError('Named trajectory references require retained model diagnostics')
                 row = retained_streaming_strategy_row(name, ev_dir, retained, targets, budget, effectiveness, objectives,
                                                       trajectory_override=cfg.get('trajectory'))
             else:
@@ -154,8 +147,7 @@ def analyze_strategies(config_path, output_path, *, diagnostics_dir=None):
                                              targets, budget, effectiveness, objectives)
             rows.append(row)
 
-        digits = (integer(cfg['pareto_significant_digits'], 'pareto_significant_digits', 1, 17)
-                  if 'pareto_significant_digits' in cfg else 12)
+        digits = options['pareto_significant_digits']
         frontier = pareto_comparison(rows, objectives, digits)
 
     read_verified_bytes(source, config_digest)

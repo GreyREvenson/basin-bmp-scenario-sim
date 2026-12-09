@@ -11,7 +11,7 @@ import sys
 import yaml
 
 from basin_bmp_sim.analysis import attributed_trajectories, streaming_summary
-from basin_bmp_sim.analysis.objectives import validate_objective
+from basin_bmp_sim.config.analysis import validate_objective
 from basin_bmp_sim.bmp_generation.strategy import BMPStrategy, SEED_POLICY
 from basin_bmp_sim.common.io import decode_yaml
 from basin_bmp_sim.common.paths import validate_output_paths

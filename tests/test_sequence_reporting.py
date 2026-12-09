@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 from basin_bmp_sim.analysis import attributed_trajectories
+from basin_bmp_sim.config.analysis import parse_trajectory
 from basin_bmp_sim.analysis.reporting.inventory_figures import _path_response, plot_report
 from basin_bmp_sim.contracts.evaluation import MetricSpec
 from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
@@ -33,7 +34,7 @@ def _definitions():
                               'reference_values': {'m': {'L': {'outlet_mean': 200.}}}}}
     targets = [dict(name='goal', metric='m', location='L', quantity='change', operator='<=', threshold=-20.)]
     metrics = (MetricSpec('m', 'kg/yr', 'outlet', ('L',), 'annual', True),)
-    options = attributed_trajectories.parse_trajectory({
+    options = parse_trajectory({
         'history': 'all', 'sample_size': 1, 'envelope_sample_size': 1,
         'budgets_usd': [0, 10, 20],
         'response_grids': [dict(metric='m', location='L', direction='decrease',

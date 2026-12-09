@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from basin_bmp_sim.analysis import attributed_trajectories
+from basin_bmp_sim.config.analysis import parse_trajectory
 from basin_bmp_sim.execution import stream_inventory as runner
 from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
 from basin_bmp_sim.execution.generate_inventory import generate_inventories
@@ -242,7 +243,7 @@ def test_normalized_response_grid_counts_and_missing_values():
     """Verify normalized response grid counts and missing values."""
     metrics = (MetricSpec('m', 'kg/yr', 'outlet', ('L',), 'annual', True),)
     targets = [{'name':'goal','metric':'m','location':'L','quantity':'change','operator':'<=','threshold':-10.}]
-    cfg = attributed_trajectories.parse_trajectory({'budgets_usd':[0,10,30], 'sample_size':0, 'envelope_sample_size':10,
+    cfg = parse_trajectory({'budgets_usd':[0,10,30], 'sample_size':0, 'envelope_sample_size':10,
         'response_grids':[{'metric':'m','location':'L','direction':'decrease','bmp_counts':[0,1,2,3],
                            'thresholds_percent':[0,5,10], 'target':'goal'}]}, metrics, targets)
     inv = {'placements':[{'cost_usd':10.}, {'cost_usd':20.}]}
@@ -294,7 +295,7 @@ def test_response_grid_rejects_invalid_specification(override):
     """
     metrics = (MetricSpec('m','kg/yr','outlet',('L',),'annual',True),)
     with pytest.raises(ValueError):
-        attributed_trajectories.parse_trajectory({'budgets_usd':[0,10], 'response_grids':[{
+        parse_trajectory({'budgets_usd':[0,10], 'response_grids':[{
             'metric':'m','location':'L','direction':'decrease', **override}]}, metrics, [])
 
 

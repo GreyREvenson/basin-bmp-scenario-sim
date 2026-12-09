@@ -8,7 +8,8 @@ from basin_bmp_sim.analysis.evaluation_summaries import (
     distribution, summarize_inventory_attributes, summarize_metric_values,
 )
 from basin_bmp_sim.analysis.experiment_analysis import summarize_experiment
-from basin_bmp_sim.analysis.objectives import parse_targets, signed_benefit
+from basin_bmp_sim.analysis.objectives import signed_benefit
+from basin_bmp_sim.config.analysis import parse_targets, parse_trajectory
 from basin_bmp_sim.contracts.evaluation import parse_metrics
 from basin_bmp_sim.analysis.pareto import pareto_flags
 from basin_bmp_sim.common.validation import finite
@@ -206,10 +207,10 @@ def _retained_trajectories(results, inventories, metrics, config, targets, traje
     original_targets = parse_targets(config.get('targets', []), original_metrics)
     # Corrupt original settings are errors; only incompatibility introduced by
     # the new analysis criteria can produce an unavailable derived figure.
-    attributed_trajectories.parse_trajectory(config.get('trajectory'), original_metrics, original_targets)
+    parse_trajectory(config.get('trajectory'), original_metrics, original_targets)
     if all(row['realization_id'] in inventories and ('bmp_impacts' in row or 'sequence' in row.get('diagnostics', {})) for row in results):
         try:
-            options = attributed_trajectories.parse_trajectory(options_raw, metrics, targets)
+            options = parse_trajectory(options_raw, metrics, targets)
         except ValueError as exc:
             return {'trajectory_analysis': {
                 'status': 'unavailable',

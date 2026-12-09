@@ -2,48 +2,7 @@
 from bisect import bisect_right
 from basin_bmp_sim.analysis import attributed_response_grids
 from basin_bmp_sim.analysis.objectives import metric_value, target_attained
-from basin_bmp_sim.common.validation import fields, finite, integer, list_value
-
-
-def parse_trajectory(config, metrics, targets):
-    """Validate optional per-BMP trajectory and response-grid settings.
-
-    Parameters
-    ----------
-    config : dict or None
-        Unvalidated trajectory budget, sample-size and response-grid
-        settings; None disables trajectories.
-    metrics : sequence of MetricSpec
-        Declared scalar metrics, including units, spatial locations and
-        paired-baseline support.
-    targets : sequence of dict
-        Validated named environmental thresholds with metric, location,
-        quantity and inclusive comparison operator.
-
-    Returns
-    -------
-    dict or None
-        Validated trajectory settings, or None when attribution is not
-        requested.
-    """
-    if config is None:
-        return None
-    fields(config, set(), {'budgets_usd', 'sample_size', 'response_grids', 'envelope_sample_size', 'history'}, 'trajectory configuration')
-    history = config.get('history', 'sample')
-    if history not in ('sample', 'all'):
-        raise ValueError('Trajectory history must be sample or all')
-    budgets = [finite(x, 'trajectory budget', nonnegative=True)
-               for x in list_value(config.get('budgets_usd', []), 'trajectory budgets')]
-    if budgets != sorted(set(budgets)):
-        raise ValueError('Trajectory budgets must be strictly increasing')
-    if not any(m.paired_baseline for m in metrics):
-        raise ValueError('Trajectories require paired metrics')
-    if budgets and ((not targets and not config.get('response_grids')) or any(t['quantity'] not in ('change', 'scenario') or
-                    not next(m.paired_baseline for m in metrics if m.name == t['metric']) for t in targets)):
-        raise ValueError('Trajectory budgets require targets on paired scenario/change metrics')
-    return {'history': history, 'budgets_usd': budgets, 'sample_size': integer(config.get('sample_size', 20), 'trajectory sample size', 0, 1000),
-            'response_grids': attributed_response_grids.parse_grids(config, metrics, targets, budgets),
-            'envelope_sample_size': integer(config.get('envelope_sample_size', 1000), 'envelope sample size', 1, 10000)}
+from basin_bmp_sim.common.validation import finite
 
 
 def trajectory(inventory, row):
@@ -97,7 +56,7 @@ def update(state, config, inventory, row, targets):
         Mutable accumulated analysis state; callers retain it across
         successive evaluations.
     config : dict or None
-        Validated trajectory settings returned by parse_trajectory; None
+        Validated settings from config.analysis.parse_trajectory; None
         leaves state unchanged.
     inventory : dict
         Validated physical inventory containing ordered placements, their

@@ -9,63 +9,7 @@ from hashlib import sha256
 import numpy as np
 
 from basin_bmp_sim.analysis.objectives import signed_benefit
-from basin_bmp_sim.common.validation import fields, finite, integer, list_value, text
-
-
-def parse_grids(config, metrics, targets, budgets):
-    """Validate normalized count and budget response-grid definitions.
-
-    Parameters
-    ----------
-    config : dict
-        Trajectory settings containing candidate response_grids definitions.
-    metrics : sequence of MetricSpec
-        Declared scalar metrics, including units, spatial locations and
-        paired-baseline support.
-    targets : sequence of dict
-        Validated named environmental thresholds with metric, location,
-        quantity and inclusive comparison operator.
-    budgets : sequence of float
-        Strictly increasing nonnegative implementation budgets in USD.
-
-    Returns
-    -------
-    list of dict
-        Validated response-grid specifications with resolved target
-        magnitudes.
-    """
-    specs = []
-    seen = set()
-    for spec in list_value(config.get('response_grids', []), 'response grids'):
-        fields(spec, {'metric', 'location', 'direction'}, {'bmp_counts', 'thresholds_percent', 'target', 'reference'}, 'response grid')
-        name, loc = spec['metric'], spec['location']
-        if not isinstance(name, str) or not isinstance(loc, str) or not any(m.name == name and loc in m.location_ids and m.paired_baseline for m in metrics):
-            raise ValueError('Response grid requires a declared paired metric/location')
-        if (name, loc) in seen or spec['direction'] not in ('increase', 'decrease'):
-            raise ValueError('Duplicate response grid or invalid direction')
-        seen.add((name, loc))
-        counts = [integer(x, 'response grid BMP count') for x in list_value(spec.get('bmp_counts', []), 'BMP counts')]
-        thresholds = [finite(x, 'response threshold percent') for x in list_value(spec.get('thresholds_percent', []), 'percent thresholds')]
-        if counts != sorted(set(counts)) or thresholds != sorted(set(thresholds)) or not (counts or budgets):
-            raise ValueError('Response grid counts/thresholds must be strictly increasing; at least one axis required')
-        if thresholds and not budgets:
-            raise ValueError('Percent thresholds require trajectory budgets')
-        reference = text(spec['reference'], 'response reference') if 'reference' in spec else None
-        target = None
-        if 'target' in spec:
-            operator = '<=' if spec['direction'] == 'decrease' else '>='
-            matched = [
-                t for t in targets
-                if t['name'] == spec['target'] and t['metric'] == name and t['location'] == loc
-                and t['quantity'] == 'change' and t['operator'] == operator
-                and signed_benefit(t['threshold'], spec) > 0
-            ]
-            if not matched:
-                raise ValueError('Response grid target must be a nonzero favorable paired change target')
-            target = abs(matched[0]['threshold'])
-        specs.append(dict(metric=name, location=loc, direction=spec['direction'], bmp_counts=counts,
-                          thresholds_percent=thresholds, target_magnitude=target, target=spec.get('target'), reference=reference))
-    return specs
+from basin_bmp_sim.common.validation import finite
 
 
 def update(state, config, path, row):

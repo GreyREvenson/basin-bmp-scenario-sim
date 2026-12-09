@@ -191,6 +191,12 @@ update statistics as each inventory finishes. [Evaluation summaries](../src/basi
 and [experiment analysis](../src/basin_bmp_sim/analysis/experiment_analysis.py)
 provide calculations over retained results.
 
+[`config.analysis`](../src/basin_bmp_sim/config/analysis.py) parses targets,
+objectives, trajectory settings and response grids. It checks basic structure
+and values before checking metric-dependent choices against the declared
+responses. Study planning and standalone analysis use the same rules for
+analysis settings; the analysis modules calculate results from the validated settings.
+
 Both paths use [`decision_support`](../src/basin_bmp_sim/analysis/decision_support.py)
 for target attainment, whole-inventory affordability and cost effectiveness.
 It applies the same rules to each evaluation, including unknown-cost status,

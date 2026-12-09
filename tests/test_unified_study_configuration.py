@@ -58,12 +58,20 @@ def test_full_details_can_supply_metrics_omitted_from_compact_scalars(tmp_path):
         Isolated directory for a study requesting all physical details.
     """
     path, spec, _ = _study(tmp_path)
-    spec['execution'] = dict(retention='compact', retain_metrics=[], detail_ids=[1, 2, 3, 4])
+    spec['execution'] = dict(retention='compact', retain_metrics=[], detail_ids=[1, 3, 5, 7])
     spec['analysis']['analysis_mode'] = 'records'
     path.write_text(yaml.safe_dump(spec), encoding='utf-8')
-    _, analysis, plan, _, _ = prepare_study(path, tmp_path / 'out')
+    root = tmp_path / 'out'
+    _, analysis, plan, _, _ = prepare_study(path, root)
     assert yaml.safe_load(analysis)['analysis_mode'] == 'records'
-    assert plan['execution']['detail_ids'] == [1, 2, 3, 4]
+    assert plan['execution']['detail_ids'] == [1, 3, 5, 7]
+    run_study(path, root)
+    report_study(root)
+    report = json.loads((root / 'report' / 'decision_report.json').read_text(encoding='utf-8'))
+    for row in report['strategies']:
+        assert row['evaluated_inventory_ids'] == [1, 3, 5, 7]
+        assert row['omitted_metrics'] == []
+        assert row['decisions']['n_evaluations'] == 48
 
 
 @pytest.mark.parametrize('extra', [

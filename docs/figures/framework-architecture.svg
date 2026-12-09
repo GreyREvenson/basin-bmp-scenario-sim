@@ -507,7 +507,7 @@
   <text x="500" y="2398" fill="#526579" font-size="15" font-family="DejaVu Sans Mono, monospace" font-weight="400" text-anchor="start">
     <tspan x="500" dy="0">domain.*; contracts.evaluation</tspan>
     <tspan x="500" dy="20">config.* input validation</tspan>
-    <tspan x="500" dy="20">analysis.objectives</tspan>
+    <tspan x="500" dy="20">config.analysis</tspan>
   </text>
   <rect x="890" y="2190" width="390" height="265" rx="14" fill="white" stroke="#7551a4" stroke-width="1.5" />
   <rect x="906" y="2205" width="49" height="30" rx="7" fill="#7551a4" stroke="none" />
