@@ -21,13 +21,36 @@ The study evaluates 12 inventories with three parameter sets and four replicates
 
 [evaluation.yaml](evaluation.yaml) supplies an alternative deterministic scientific definition (`increment_sd_mm: 0`) that can evaluate the same 12 saved inventories. The illustrative response multiplies the maximum treated fraction per parcel by its area, then estimates a recharge increment. The maximum is a proxy, not a geometric union. Baseline and scenario values use identical baseline assumptions. Differences across outcomes arise from the physical inventories; cost has no role in the scientific function.
 
-When separately evaluating the deterministic configuration (see the advanced guide), inspect its `summary.json` for scenario and baseline recharge volume, signed change, treated-area proxies and the fraction attaining the illustrative recharge target. The deterministic calculation should not be interpreted as a physical prediction.
+The comparison below runs this configuration on saved inventories. Inspect its `summary.json` for scenario and baseline recharge volume, signed change, treated-area proxies and the fraction attaining the illustrative recharge target. The deterministic calculation should not be interpreted as a physical prediction.
 
 ## 3. Crossed and nested scientific uncertainty
 
-The shipped study selects [experiment.yaml](experiment.yaml). Three independently sampled mean-increment parameter sets each evaluate all 12 inventories, with four response replicates within each combination. The parameter sets represent uncertainty about the mean response; the replicates draw conditional responses while that mean and the physical inventory stay fixed. The 144 evaluations include conditional variation represented by a nonnegative clamped normal response increment. `run_manifest.json` records sampled parameters; `summary.json` reports the descriptive finite-grid variance partition and target fractions conditional on parameter sets. Costs and BMP counts are counted once per inventory.
+[parameter_perturbation.yaml](parameter_perturbation.yaml) keeps the scientific calculation deterministic while drawing three `increment_mm` values uniformly between 5 and 15 mm. Each parameter set evaluates all 12 inventories once, for 36 evaluations. Within a fixed parameter set, repeating an inventory would reproduce its response, so this example needs only one replicate. Differences across parameter sets show the effect of the uncertain increment while preserving each inventory's placements, designs and costs.
+
+The shipped study selects [experiment.yaml](experiment.yaml), which combines those parameter draws with conditional stochastic variation. Each parameter set evaluates all 12 inventories with four response replicates per combination. Each replicate draws a normal increment centered on its parameter set's `increment_mm`, with standard deviation 2 mm, and clamps negative draws to zero. The physical inventory and parameter set stay fixed across those replicates. `run_manifest.json` records sampled parameters; `summary.json` reports the descriptive finite-grid variance partition and target fractions conditional on parameter sets. Costs and BMP counts are counted once per inventory.
 
 Classifying the mean increment as epistemic and conditional repetitions as aleatory is an illustrative scientific interpretation. In a real study justify those assumptions, distributions and scopes with evidence. Read [uncertainty experiments](../../docs/uncertainty_analysis.md) for limitations of the decomposition.
+
+### Compare scientific modes with fixed inventories
+
+These definitions use the same evaluator, metric declarations and recharge target:
+
+| Definition | `increment_mm` (mm) | `increment_sd_mm` (mm) | Parameter sets × replicates | Evaluations for 12 inventories |
+|---|---|---:|---:|---:|
+| Deterministic: [evaluation.yaml](evaluation.yaml) | Fixed at 10 | 0 | 1 × 1 | 12 |
+| Deterministic with parameter perturbations: [parameter_perturbation.yaml](parameter_perturbation.yaml) | Three uniform draws from 5 to 15 | 0 | 3 × 1 | 36 |
+| Parameter and conditional stochastic variation: [experiment.yaml](experiment.yaml) | Three uniform draws from 5 to 15 | 2 | 3 × 4 | 144 |
+
+Generate the physical inventories once, then run each scientific definition against that completed source. Run these commands from the repository root with fresh output directories:
+
+```bash
+basin-bmp-generate examples/independent/strategy.yaml outputs/independent_modes/inventories
+basin-bmp-stream outputs/independent_modes/inventories examples/independent/evaluation.yaml outputs/independent_modes/deterministic --source-kind inventory --retention detailed
+basin-bmp-stream outputs/independent_modes/inventories examples/independent/parameter_perturbation.yaml outputs/independent_modes/parameter_perturbation --source-kind inventory --retention detailed
+basin-bmp-stream outputs/independent_modes/inventories examples/independent/experiment.yaml outputs/independent_modes/stochastic --source-kind inventory --retention detailed
+```
+
+The two experiments use the same parameter-draw specification and evaluation base seed, so their recorded `increment_mm` values match. Their replicate counts and `increment_sd_mm` settings differ. Detailed retention keeps individual evaluation records for inspection. Each run's `summary.json` still counts 12 physical inventories for costs and BMP counts, alongside its 12, 36 or 144 scientific evaluations. Saved inventory IDs, hashes, designs and costs remain the same across the three runs.
 
 ## 4. Analyze implementation and outcomes
 

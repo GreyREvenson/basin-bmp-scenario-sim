@@ -49,6 +49,7 @@ def test_independent_tutorial(tmp_path):
     tmp_path : pathlib.Path
         Isolated temporary directory provided by pytest.
     """
+    from hashlib import sha256
     import json
     from basin_bmp_sim.execution.generate_inventory import generate_inventories
     from basin_bmp_sim.execution.stream_inventory import stream_ensemble
@@ -60,7 +61,13 @@ def test_independent_tutorial(tmp_path):
     source = json.loads(manifest.read_text(encoding="utf-8"))
     assert source["status"] == "complete"
     assert source["completed_realizations"] == 12
+    inventory_hashes = {
+        i: sha256((inventories / f"inventory_{i}.json").read_bytes()).hexdigest()
+        for i in range(1, 13)
+    }
+    manifests = {}
     for filename, output, count in [("evaluation.yaml", "evaluation", 12),
+                                    ("parameter_perturbation.yaml", "parameter_perturbation", 36),
                                     ("experiment.yaml", "experiment", 144)]:
         path = stream_ensemble(inventories, example / filename, tmp_path / output,
                                source_kind="inventory", retention="detailed")
@@ -68,10 +75,16 @@ def test_independent_tutorial(tmp_path):
         assert result["status"] == "complete"
         assert result["completed_inventories"] == 12
         assert result["completed_evaluations"] == count
-        assert len(list(iter_retained_evaluations(path.parent))) == count
+        records = list(iter_retained_evaluations(path.parent))
+        assert len(records) == count
+        assert {row["realization_id"] for row in records} == set(inventory_hashes)
+        assert all(row["inventory_sha256"] == inventory_hashes[row["realization_id"]]
+                   for row in records)
+        manifests[filename] = result
         summary = json.loads((path.parent / "summary.json").read_text(encoding="utf-8"))
         assert summary["bmp_count"]["n"] == 12
         assert summary["decisions"]["targets"]["recharge_goal"]["n"] == count
+    assert manifests["parameter_perturbation.yaml"]["sampled_parameters"] == manifests["experiment.yaml"]["sampled_parameters"]
     assert json.loads(manifest.read_text(encoding="utf-8")) == source
     from basin_bmp_sim.execution.analyze_inventory import analyze_strategies
     import yaml
