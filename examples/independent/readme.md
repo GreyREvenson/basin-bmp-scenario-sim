@@ -4,14 +4,14 @@
 
 This two-parcel example shows how the framework connects physical BMP implementation to a scientific calculation and its uncertainty. The parcels have different eligible practices, relative selection weights and areas. The generator samples placements and designs, including custom practice code `8001` with a grassed physical design. A small **evaluator**—the model function called for each inventory—then calculates an illustrative recharge response. Its formula and inputs demonstrate the software; they are not a calibrated hydrologic model. The [bundled annual models](../../docs/bundled_models/annual_execution.md) provide the water-quality example.
 
-From the repository root, install with `python -m pip install -e ".[reporting]"` and run:
+From the repository root, install with `python -m pip install -e ".[reporting]"`, choose a fresh output directory and run:
 
 ```bash
 basin-bmp-run examples/independent/study.yaml outputs/independent_study
 basin-bmp-report outputs/independent_study
 ```
 
-The study evaluates 12 inventories with three parameter sets and four replicates per combination: 144 scientific evaluations. It uses `execution.retention: summary`, so the completed run saves aggregate statistics and bounded response samples. Inspect `outputs/independent_study/report/decision_report.json` and its `figures/`. For a new run that keeps full inventories and response records, change `execution.retention` to `detailed`, keep the other execution settings and choose a fresh output directory. The [reuse guide](../../docs/study_execution.md#reuse-identical-inventories) shows how another study can read those saved inventories through `inventory_source`.
+The study evaluates 12 inventories with three parameter sets and four replicates per combination: 144 scientific evaluations. It uses `execution.retention: summary`, so the completed run saves aggregate statistics and bounded response samples. Inspect `outputs/independent_study/report/decision_report.json`; `report/figures/plot_index.json` lists the figures and explains skipped plots. To report the same completed study again, give `basin-bmp-report` a new directory with `--output-dir`. For a new run that keeps full inventories and response records, change `execution.retention` to `detailed`, keep the other execution settings and choose a fresh output directory. The [reuse guide](../../docs/study_execution.md#reuse-identical-inventories) shows how another study can read those saved inventories through `inventory_source`.
 
 ## 1. Implementation variability
 
@@ -54,7 +54,24 @@ The two experiments use the same parameter-draw specification and evaluation bas
 
 ## 4. Analyze implementation and outcomes
 
-The run command writes `analysis.yaml`. The report command reads the completed results and summarizes practice occurrence frequencies, joint budget/recharge attainment and cost per positive recharge increment. The default report uses the saved summaries and their original target and budget settings. If a run retained a complete set of individual responses, a separate analysis configuration with `analysis_mode: records` can evaluate new targets, budgets and cost-effectiveness settings without calling the scientific model again. It can calculate exact distributions for uniformly retained metrics; omitted metrics cannot be recovered. See [analysis of retained results](../../docs/ensemble_analysis.md#analyze-completed-runs) for configuration and memory requirements. The separate [analysis.yaml](analysis.yaml) example reads the direct-engine tutorial's completed results directory. All budgets and targets here are illustrative.
+The opening `basin-bmp-run` command writes the study's `analysis.yaml`. Its `basin-bmp-report` command reads the completed results and summarizes practice occurrence frequencies, joint budget/recharge attainment and cost per positive recharge increment. The default report uses the saved summaries and their original target and budget settings.
+
+### Report the three scientific modes
+
+After the four commands in the mode comparison above, use [mode_comparison.yaml](mode_comparison.yaml) to analyze all three completed runs and create their figures:
+
+```bash
+basin-bmp-analyze examples/independent/mode_comparison.yaml outputs/independent_modes_report/decision_report.json
+basin-bmp-plot outputs/independent_modes_report/decision_report.json outputs/independent_modes_report/figures --metric recharge_volume --location basin
+```
+
+This configuration uses `analysis_mode: records` to read the complete responses saved by `--retention detailed`. It calculates exact empirical distributions and adds the same $1,500 budget, at least 100 m³ recharge-increase target and cost-effectiveness definition to every mode. The scientific model is not called again. In the analysis YAML, `results_dir` paths are relative to that file; the command's output paths are relative to the repository root.
+
+Open the new `decision_report.json`. Its three `strategies` entries are labels for the scientific modes applied to the same physical population. Each entry's `evaluated_implementation.n_inventories` is 12; `decisions.n_evaluations` is 12, 36 or 144. Compare `decisions.targets.recharge_goal` with `decisions.joint_budget_targets.recharge_goal` to distinguish environmental success from success within budget. Read `decisions_by_parameter_set` for conditional attainment. The comparison describes sensitivity to scientific assumptions; it does not rank alternative implementation strategies. Open `figures/plot_index.json` for figure filenames and reasons for skipped plots.
+
+For another target or budget, copy the comparison YAML, adjust its `results_dir` paths for the copy's location, change the criteria and choose a new report file and figures directory. The completed run directories and their saved configurations remain the source record. A complete set of retained responses supports new scalar targets, budgets and cost-effectiveness settings; omitted metrics cannot be recovered. See [analysis of retained results](../../docs/ensemble_analysis.md#analyze-completed-runs) for configuration and memory requirements.
+
+The separate [analysis.yaml](analysis.yaml) is used by the [single-strategy streaming example](../../docs/study_execution.md#single-strategy-streaming), whose output is `outputs/manual/stream`. All budgets and targets in these examples are illustrative.
 
 ## 5. Adapt to your own study
 

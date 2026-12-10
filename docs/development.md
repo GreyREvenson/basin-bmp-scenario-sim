@@ -547,8 +547,13 @@ supports these focused checks.
 
 ```bash
 python -m pip install -e ".[dev,reporting]"
-python -m pytest tests/test_standalone_generation.py tests/test_streaming_ensemble.py tests/test_study.py tests/test_model_independent_core.py
+python -m pytest tests/test_standalone_generation.py tests/test_streaming_ensemble.py tests/test_study.py tests/test_model_independent_core.py tests/test_independent_model_modes.py tests/test_independent_model_analysis.py
 ```
+
+The independent-model checks exercise fixed deterministic, parameter-perturbed
+deterministic and stochastic calculations. They compare serial execution with
+actual spawned participants while blocking the bundled annual stack, and check
+both analysis paths against independently calculated numerical expectations.
 
 With `.[annual,dev]`, check shipped documentation/examples and water-quality
 integration explicitly.

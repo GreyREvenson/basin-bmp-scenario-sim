@@ -52,7 +52,7 @@ Known practice codes select built-in physical design families. Other codes defau
 
 Wetland designs, including default CPS 656/657, require `downstream_pid` on every parcel. A target must be another listed parcel or `null` for a terminal, and the graph must be acyclic. Include ineligible upstream parcels so that wetland treatment represents their contributing area. Other designs may omit drainage unless `complete_landscape: true` is declared, which also requires explicit downstream relationships. Eligibility and detailed siting constraints remain user-defined.
 
-A realization stops at `max_placements`, exhaustion of eligible pairs, or the first candidate that would exceed `budget_usd`. The over-budget placement is rejected and the realization ends without searching for a cheaper substitute. This hard cap differs from the bundled sequential runner's stop-after-crossing options. Zero-placement inventories are valid.
+A realization stops at `max_placements`, exhaustion of eligible pairs, or the first candidate that would exceed `budget_usd`. The over-budget placement is rejected and the realization ends without searching for a cheaper substitute. Zero-placement inventories are valid.
 
 ### Costs
 

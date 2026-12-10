@@ -142,10 +142,12 @@ The parent commits accumulators and retained rows together once per batch. Inven
 Resume the original streaming study with unchanged sources and matching software. A saved-source run requires its saved ensemble to remain available; it does not require the earlier GIS/cost files used to generate that ensemble.
 
 ```bash
-basin-bmp-run study.yaml outputs/study --resume
+basin-bmp-run study.yaml outputs/study --resume --workers 1
 ```
 
-Worker count and batch size may change, while scientific inputs and retention settings must remain unchanged. Use one writer per directory. Resume verifies completed strategies and restarts incomplete ones at committed boundaries. If computation completed but manifest publication failed, it verifies the checkpoint and finishes publication. Already published runs are checked against database identity, counts, configuration snapshots and summary. Failure before a usable checkpoint requires a fresh directory.
+The optional `--workers` override changes the worker count without editing the study. Resume checks the exact submitted study YAML and prepared plan, so keep the file unchanged, including `execution.batch_size`, retention and analysis settings. To change a study's batch size, use a new run directory. For a direct `basin-bmp-stream` run, repeat the original command with `--resume`; its `--workers` and `--batch-size` flags may change while all other run settings remain the same.
+
+Use one writer per directory. Resume verifies completed strategies and restarts incomplete ones at committed boundaries. If computation completed but manifest publication failed, it verifies the checkpoint and finishes publication. Already published runs are checked against database identity, counts, configuration snapshots and summary. Failure before a usable checkpoint requires a fresh directory.
 
 With sampled trajectory history, memory scales with prepared strategy/model state per worker and parameter set, metric/spatial support, reservoirs and one batch of results. Each inventory's complete parameter-set and replicate grid is returned together. Smaller batches reduce buffered results and recomputation but increase repeated asset-hashing overhead. Compact/detailed storage grows with retained records. Summary retention without selected details or full trajectory history avoids per-evaluation record storage; selected inventory IDs still occupy metadata proportional to inventory count. Exact external-storage quantiles remain outside the implemented workflow. The [benchmark command](development.md#measure-study-execution) measures actual execution, reporting and storage for a chosen study.
 
@@ -242,10 +244,11 @@ basin-bmp-analyze outputs/study/analysis.yaml outputs/manual_report/decision_rep
 basin-bmp-plot outputs/manual_report/decision_report.json outputs/manual_report/figures
 ```
 
-For the direct independent example above, run `basin-bmp-analyze examples/independent/analysis.yaml outputs/manual_records/decision_report.json` to analyze its retained records. For other manual runs, write an analysis YAML relative to their parent directory. The following analyzes the retained result database from a manual run. Its decision settings match the single-strategy command above.
+For the direct independent example above, run `basin-bmp-analyze examples/independent/analysis.yaml outputs/manual_records/decision_report.json` to analyze its retained records. To use its published summary instead, save the following as `outputs/manual/analysis_summary.yaml`. The `results_dir: stream` entry resolves to `outputs/manual/stream` because result paths are relative to the analysis YAML. Its decision settings match the single-strategy command above.
 
 ```yaml
 schema_version: 1
+analysis_mode: summary
 strategies:
   - {name: illustrative_strategy, results_dir: stream}
 budget_usd: 1500
@@ -261,6 +264,11 @@ targets:
     quantity: change
     operator: '>='
     threshold: 100
+```
+
+```bash
+basin-bmp-analyze outputs/manual/analysis_summary.yaml outputs/manual_summary/decision_report.json
+basin-bmp-plot outputs/manual_summary/decision_report.json outputs/manual_summary/figures
 ```
 
 Summary-mode comparisons must use exactly the targets used during evaluation, including names, supports and thresholds. Records-mode comparisons can use new criteria when the required responses were retained. Keep report destinations outside input directories. Plot selections map to the study's `plots` fields.

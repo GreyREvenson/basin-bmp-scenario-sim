@@ -30,6 +30,18 @@ All four studies use the common batch engine with `execution.retention: summary`
 
 To run either PLET/RUSLE example, give `basin-bmp-run` its `study.yaml` path from the repository root and a fresh output directory, then give that output directory to `basin-bmp-report`. For example, use `examples/east_fork/plet_rusle/stochastic/study.yaml` and `outputs/plet_stochastic`.
 
+### Choose saved detail before a larger run
+
+Set `execution.retention` in a copied study before starting it:
+
+| Planned use | Retention |
+|---|---|
+| Produce the configured report with its original decision settings | `summary`, as shipped; retains aggregates and configured samples/trajectories. |
+| Ask new scalar target, budget or cost-effectiveness questions from every evaluation | `compact`; retains the complete scalar response grid by default. |
+| Evaluate the same physical inventories under another formulation, or inspect full evaluation details | `detailed`; also retains every evaluated inventory. |
+
+For a later analysis of retained responses, use a separate analysis YAML with `analysis_mode: records`. To use those records in the study's initial report, set `analysis.analysis_mode: records` before execution. Scientific tables additionally require `diagnostics: true` in the evaluation definition, as shown [below](#inspect-scientific-tables-and-actual-ordered-effects). Retention cannot be added to a completed summary run without new execution. The [retention guide](../../docs/study_execution.md#source-execution-and-retention) explains selected detail IDs, metric filtering and trajectory history.
+
 ## Stochastic water-quality planning demonstration
 
 The full statistical study compares two questions. At the same mix of practices, what changes when the placement limit rises from 100 to 300? At the same limit of 300, what changes when all placements are cover crops? The mixed strategies give equal practice-selection weights to cover crops (CPS 340), no-till (329) and nutrient management (590). All three strategies use the 2,563-parcel East Fork landscape and draw costs from the local `bmp_cost.csv`.

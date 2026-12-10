@@ -34,15 +34,24 @@ Both bundled water-quality formulations can use fixed or stochastic scientific i
 
 ## Quick start
 
-From the repository root, use Python 3.10 or later. These commands install the bundled water-quality models and plotting dependencies, run a small East Fork study in a fresh directory, and report the results:
+From the repository root, use Python 3.10 or later. Choose an installation for the workflow you need:
+
+| Workflow | Install command |
+|---|---|
+| Inventory generation, independent evaluation and numerical analysis | `python -m pip install -e .` |
+| Independent tutorial, including figures | `python -m pip install -e ".[reporting]"` |
+| Bundled annual water-quality models, GIS inputs and figures | `python -m pip install -e ".[annual]"` |
+
+After installing `.[annual]`, run the small East Fork study in a fresh output directory and report its results:
 
 ```bash
-python -m pip install -e ".[annual]"
 basin-bmp-run examples/east_fork/statistical/deterministic/study.yaml outputs/east_fork_smoke
 basin-bmp-report outputs/east_fork_smoke
 ```
 
 The study evaluates three physical inventories for each of two implementation strategies. The run command performs the scientific calculations and saves their results. The report command analyzes those completed results and creates figures. Open `outputs/east_fork_smoke/report/decision_report.json` for numerical summaries and `outputs/east_fork_smoke/report/figures/plot_index.json` for the figure list.
+
+This example uses `summary` retention. Before a new run, choose `compact` to preserve individual responses for later target or budget questions, or `detailed` to also preserve every evaluated inventory for another scientific evaluation. See the [retention choices](docs/study_execution.md#source-execution-and-retention) before running a larger experiment. To create another report of a completed study with the same settings, use `basin-bmp-report STUDY_DIR --output-dir NEW_REPORT_DIR` with a new report directory.
 
 The example's input files have distinct roles:
 
@@ -53,7 +62,7 @@ The example's input files have distinct roles:
 | `evaluation.yaml` | The model to call, its scientific inputs, reported quantities and units, parameter sets, replicates and targets. |
 | `formulation.yaml` | The bundled annual model's equations, process options and input datasets. Other scientific models can use their own input formats. |
 
-See the [configuration guide](docs/study_execution.md#configuration-roles) for how these files connect. The [East Fork tutorial](examples/east_fork/readme.md) includes four water-quality configurations and a larger 3,000-evaluation experiment. The [independent tutorial](examples/independent/readme.md) uses a two-parcel recharge example and requires only the `reporting` extra. Install the model-independent core with `python -m pip install -e .`.
+See the [configuration guide](docs/study_execution.md#configuration-roles) for how these files connect. The [East Fork tutorial](examples/east_fork/readme.md) includes four water-quality configurations and a larger 3,000-evaluation experiment. The [independent tutorial](examples/independent/readme.md) uses a two-parcel recharge example and compares fixed deterministic, parameter-perturbed deterministic and stochastic responses on the same saved inventories.
 
 ## Framework guides
 

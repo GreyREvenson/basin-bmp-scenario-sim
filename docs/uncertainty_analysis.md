@@ -92,7 +92,9 @@ Panel D evaluates **complete inventories**. The software also supports budget cu
 
 ## Configure a crossed and nested experiment
 
-Generate inventories once, then reuse them across scientific assumptions. Standalone generation produces reusable inventory files; a study with `execution.retention: detailed` retains every evaluated inventory in its database. Saved `inventory_source` entries in another study, or `basin-bmp-stream --source-kind inventory`, use those inventories with the same parallel execution and checkpoints while holding recorded placements, designs and costs fixed. Source choice is independent of the new run's retention choice; see the [reuse example](study_execution.md#reuse-identical-inventories). Add this block to the evaluation YAML from the [independent tutorial](../examples/independent/readme.md), removing `increment_mm` from fixed `parameters`. It is an illustrative recharge calculation.
+Generate inventories once, then reuse them across scientific assumptions. Standalone generation produces reusable inventory files; a study with `execution.retention: detailed` retains every evaluated inventory in its database. Saved `inventory_source` entries in another study, or `basin-bmp-stream --source-kind inventory`, use those inventories with the same parallel execution and checkpoints while holding recorded placements, designs and costs fixed. Source choice is independent of the new run's retention choice; see the [reuse example](study_execution.md#reuse-identical-inventories).
+
+For the illustrative stochastic recharge calculation below, copy the [independent example directory](../examples/independent/readme.md) to a working location and edit its [experiment.yaml](../examples/independent/experiment.yaml). Replace that file's existing `experiment` and `targets` blocks with the following blocks; keep its factory, metrics, base seed and fixed parameters, including `increment_sd_mm: 2`. Its sampled `increment_mm` is already absent from fixed `parameters`.
 
 ```yaml
 experiment:
@@ -120,6 +122,8 @@ targets:
 ```
 
 Three inventories × 20 parameter sets × ten replicates gives 600 evaluations. Each outer draw is shared across all selected inventories. The common engine calls the model's preparation function once per parameter set in each worker process, with that set's fixed and sampled parameters. The prepared evaluators coexist and are reused across inventory batches; each call must reset its mutable scientific state. The run records all sampled outer values.
+
+The positive `increment_sd_mm` enables conditional response variation in this evaluator. Adding replicates or an `aleatory` source label does not make a deterministic calculation stochastic. For deterministic calculations under uncertain parameters, use [parameter_perturbation.yaml](../examples/independent/parameter_perturbation.yaml), which sets `increment_sd_mm: 0` and one replicate. The [three-mode comparison](../examples/independent/readme.md#compare-scientific-modes-with-fixed-inventories) holds the saved inventories fixed across both choices and the fixed-parameter calculation.
 
 `parameter_sets` and `replicates` must be positive integers. Omit `inventory_ids` to evaluate all available inventories, or supply unique positive IDs forming a nonempty subset. A saved streaming source may retain only selected inventory IDs; those IDs keep their original values even when there are gaps, and a requested missing ID is an error. The complete source ensemble is still integrity-checked. Multiple parameter sets require at least one `parameter_draws` entry. Each draw must be explicitly `epistemic` and absent from fixed `parameters`.
 

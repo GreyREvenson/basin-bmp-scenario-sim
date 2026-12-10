@@ -6,17 +6,20 @@ Analyze a completed study with `basin-bmp-report OUTPUT_DIR`. The default report
 
 ## Analyze completed runs
 
-For manual runs or another report configuration, use a new report path outside the input directories:
+For manual runs or another report configuration, save `analysis.yaml` in the repository root and run the following from that directory. Use a new report path outside the input directories:
 
 ```bash
 basin-bmp-analyze analysis.yaml outputs/comparison/decision_report.json
 basin-bmp-plot outputs/comparison/decision_report.json outputs/comparison/figures
 ```
 
-The analyzer reads verified completed results without rerunning the scientific model. It can use summaries saved during execution or recompute statistics from retained individual responses. YAML paths are relative to the YAML file. Each `strategies` entry supplies a report label and the completed run's `results_dir`, for example:
+The analyzer reads verified completed results without rerunning the scientific model. It can use summaries saved during execution or recompute statistics from retained individual responses. YAML paths are relative to the YAML file. Each `strategies` entry supplies a report label and the completed run's `results_dir`. For a study, use its `runs/<strategy>/` child directory for each entry; `basin-bmp-report` accepts the study root.
+
+This example requests analysis from complete retained responses so its targets and budget can differ from those used during execution:
 
 ```yaml
 schema_version: 1
+analysis_mode: records
 strategies:
   - name: cover_crops
     results_dir: outputs/study/runs/cover_crops
@@ -58,9 +61,11 @@ Set `analysis_mode` in the analysis YAML, or inside a study's `analysis` block:
 | `summary` (default) | Reads the small published summaries. Targets, budget and cost-effectiveness must match the run. New mean-based objectives may use declared metrics. Distribution plots use the sample retained during execution. |
 | `records` | Reads complete saved scalar responses and recomputes statistics. Supports new targets, whole-inventory budgets, cost-effectiveness criteria, exact distributions and conditional summaries without running science. Loads the retained responses into memory. |
 
+A standalone analysis YAML does not inherit decision settings from its result sources. In summary mode, supply the original `targets`, `budget_usd` and `cost_effectiveness` when they were configured; omitting a previously configured setting causes a mismatch. An unchanged study's generated `analysis.yaml` already includes these settings. Use records mode to replace them when complete responses are available.
+
 Both modes use the same target, affordability and cost-per-benefit definitions. For the same evaluated records and criteria, their attainment counts and unknown-cost bounds agree. Running and record-based cost-per-benefit statistics use the same contributing evaluations, with possible floating-point differences in their means and standard deviations. Distribution summaries still use the retained sample or complete records according to the selected mode; sharing decision rules does not make omitted responses available for new analysis criteria.
 
-For example, save this as a **new** analysis YAML outside the completed study to ask a different target and budget question:
+For example, save this as **`revised_analysis.yaml` in the repository root**, outside the completed study, to ask a different target and budget question:
 
 ```yaml
 schema_version: 1
@@ -78,7 +83,14 @@ targets:
     threshold: 9000
 ```
 
-Use paths, metric names and locations from your actual run, then execute `basin-bmp-analyze` and `basin-bmp-plot` as above. Do not edit a completed run's saved `analysis.yaml`, because that file is part of its recorded identity.
+Use paths, metric names and locations from your actual run, then run from the repository root:
+
+```bash
+basin-bmp-analyze revised_analysis.yaml outputs/revised_comparison/decision_report.json
+basin-bmp-plot outputs/revised_comparison/decision_report.json outputs/revised_comparison/figures
+```
+
+Do not edit a completed study's saved `analysis.yaml`, because that file is part of its recorded identity. `basin-bmp-report --output-dir` repeats the saved analysis settings in a new destination; a separate analysis YAML supplies revised criteria.
 
 Record analysis requires every evaluated inventory × parameter set × replicate combination. Compact retention normally supplies these scalar records; detailed retention also saves physical inventories and requested individual BMP impacts. A few retained `detail_ids` from a summary run are not a complete ensemble. If compact retention omitted some metrics, the report identifies those omissions and analysis can only request retained metrics. Missing values are never reconstructed from means or samples.
 
