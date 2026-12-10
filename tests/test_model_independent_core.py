@@ -24,13 +24,13 @@ import sys
 blocked = {'geopandas', 'shapely', 'pyproj', 'joblib', 'matplotlib', 'pyarrow',
            'python_calamine', 'xlsxwriter', 'requests', 'rasterio', 'pyogrio',
            'fiona', 'bmipy'}
-# Some Python site hooks preload optional packages. Simulate absence even
-# in that environment, without affecting the parent pytest process.
+# Some Python site hooks preload optional packages. Purge them before the
+# finder blocks imports, without affecting the parent pytest process.
+# Keep absent modules out of sys.modules: compiled dependency checks can
+# mistake None placeholders for imported modules.
 for name in list(sys.modules):
     if name.split('.')[0] in blocked:
         del sys.modules[name]
-for name in blocked:
-    sys.modules[name] = None
 class BlockNative(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
         if fullname.split('.')[0] in blocked:

@@ -12,7 +12,7 @@ from __future__ import annotations
 from basin_bmp_sim.common.numerics import _safe_mass_ratio
 
 from collections import defaultdict
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Sequence
 
 import numpy as np
 import pandas as pd

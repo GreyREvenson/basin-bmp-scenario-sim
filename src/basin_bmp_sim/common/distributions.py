@@ -14,10 +14,9 @@ from basin_bmp_sim.common.table_normalization import is_nonblank
 import re
 from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
 
-import numpy as np
 import pandas as pd
 
-from basin_bmp_sim.common.units import convert_row_statistics, row_unit
+from basin_bmp_sim.common.units import convert_row_statistics
 from basin_bmp_sim.common.columns import COL_SAMPLE_GROUP as SAMPLE_GROUP
 
 
@@ -32,29 +31,6 @@ DISTRIBUTION_STAT_ALIASES = {
     "p100": "max",
 }
 DISTRIBUTION_NAMED_STATS = ("value", "mean", "sd", "min", "max")
-
-
-def parse_percent_keys(cols: Iterable[Any]) -> Dict[int, Any]:
-    """Parse percentile-style column labels (e.g., 'p5', 'p50', 'p95').
-
-    Parameters
-    ----------
-    cols : Iterable[Any]
-        Column labels to inspect.
-
-    Returns
-    -------
-    Dict[int, Any]
-        Mapping from percentile integer (5, 50, 95, 100, ...) to the original label.
-    """
-    percents: Dict[int, Any] = {}
-    for c in cols:
-        c_l = str(c).lower().strip()
-        m = re.fullmatch(r"p(\d{1,2}|100)", c_l)
-        if m:
-            p = int(m.group(1))
-            percents[p] = c
-    return percents
 
 
 def _percentile_number(name: Any) -> Optional[int]:

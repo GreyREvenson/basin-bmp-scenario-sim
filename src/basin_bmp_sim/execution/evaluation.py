@@ -2,7 +2,8 @@
 
 Factories receive (parameters, input_files); prepared evaluators receive
 (inventory, rng). Model-specific execution stays inside the selected evaluator.
-This module owns the unchanged evaluation seed policy and result envelope.
+This module applies the shared evaluation seed policy from common.random_streams
+and owns the evaluator lifecycle and result envelope.
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from basin_bmp_sim.contracts.evaluation import (
 )
 from basin_bmp_sim.domain.inventory import validate_inventory
 
-from basin_bmp_sim.common.random_streams import evaluation_seed, EVALUATION_SEED_POLICY
+from basin_bmp_sim.common.random_streams import evaluation_seed
 _LOGGER = logging.getLogger(__name__)
 
 

@@ -467,6 +467,20 @@ python -m pytest tests
 python scripts/check_docstrings.py
 ```
 
+[Package metadata](../pyproject.toml) defines the dependencies for every
+installation. The core supports inventory generation and independent model
+execution. The `annual` extra adds the bundled scientific models, GIS and
+workbook input utilities, and plotting; `reporting` adds plotting alone.
+The `dev` extra supplies pytest, PyArrow and XlsxWriter for the regression
+suite, including Arrow string and Excel workbook cases, and psutil for process
+measurements. The `hydrology` extra adds WhiteboxTools for parcel connectivity
+preparation.
+
+From the repository root, `python -m pip install -r requirements.txt` is an
+equivalent convenience command for the editable `.[annual,dev]` installation.
+[The requirements file](../requirements.txt) delegates to the package metadata
+so dependency declarations have one owner.
+
 Every maintained Python module and named function needs a NumPy-style
 docstring, including private and nested helpers, methods, scripts and tests.
 Use a concise purpose statement, document arguments under `Parameters`, and
@@ -505,9 +519,37 @@ python -m pytest tests_cfg/test_study_spawn_integration.py
 ```
 
 Changes to predictions also need review of scientific assumptions, units and
-calibration. For scaling measurements, fix the workload, retention and batch
-size while varying workers. Record total evaluations, formulation, environment,
-elapsed time, peak memory including workers, SQLite size and total output size.
+calibration.
+
+### Measure study execution
+
+With the development dependencies installed, the
+[benchmark script](../scripts/benchmark_study.py) runs the normal study and
+report commands in separate fresh processes. It uses the supplied study
+unchanged. Start with a small representative workload, then compare runs while
+changing one setting at a time; keep seeds, formulations, inventories,
+parameter sets, retention and batch size fixed when comparing worker counts.
+
+```bash
+python scripts/benchmark_study.py study.yaml outputs/benchmark --workers 2
+```
+
+The destination must be new. It contains `run/`, streamed command logs in
+`logs/`, and `measurement.json`. Measurements include separate execution and
+reporting times, sampled process-tree RSS, actual completed counts, software
+and input identities, SQLite row counts and checkpoint sizes, and output bytes
+before and after reporting. The script checks that reporting preserves the
+completed run files. Use `--no-report` to measure execution alone, or
+`--sample-interval 0.1` to sample every tenth of a second. Failed commands keep
+their logs, partial outputs and a failed measurement, and return a nonzero code.
+
+Aggregate RSS sums the command and its observed descendants simultaneously;
+shared pages count in each process, so this is not unique physical memory.
+Sampling can miss brief peaks, and an unknown peak is recorded as `null`.
+The benchmark process and its preflight and artifact inspection are outside
+the measured phases. Output sizes are logical file bytes, with logs measured
+separately. These measurements describe the selected workload and host;
+compare larger ensembles before concluding that memory has reached its bound.
 
 ## Package verification
 

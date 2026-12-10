@@ -56,54 +56,6 @@ def immediate_upstream_indices(
     return tuple(tuple(neighbors) for neighbors in upstream)
 
 
-def validate_acyclic_upstream_map(upstream_by_pid: Mapping[str, Sequence[str]]) -> None:
-    """Reject a directed cycle in modeled immediate upstream connections.
-
-    Uses iterative depth-first traversal rather than recursion so very long
-    upstream chains do not hit the Python recursion limit. The error identifies
-    an actual cycle (rather than a downstream parcel that depends on one).
-
-    Parameters
-    ----------
-    upstream_by_pid : Mapping[str, Sequence[str]]
-        Immediate upstream parcel IDs for every modeled parcel.
-    """
-    # 0 = unseen; 1 = in the current traversal path; 2 = complete.
-    state: dict[str, int] = {}
-    for start in sorted(upstream_by_pid, key=pid_sort_key):
-        if state.get(start, 0):
-            continue
-        state[start] = 1
-        path = [start]
-        positions = {start: 0}
-        stack = [(start, iter(sorted(upstream_by_pid[start], key=pid_sort_key)))]
-        while stack:
-            pid, upstream = stack[-1]
-            try:
-                neighbor = next(upstream)
-            except StopIteration:
-                state[pid] = 2
-                stack.pop()
-                path.pop()
-                positions.pop(pid)
-                continue
-            if neighbor not in upstream_by_pid:
-                raise ValueError(
-                    f"parcel_down references unknown modeled upstream pid {neighbor!r}"
-                )
-            kind = state.get(neighbor, 0)
-            if kind == 1:
-                cycle = path[positions[neighbor]:] + [neighbor]
-                raise ValueError(
-                    "parcel_down contains a directed cycle: " + " -> ".join(cycle)
-                )
-            if kind == 0:
-                state[neighbor] = 1
-                positions[neighbor] = len(path)
-                path.append(neighbor)
-                stack.append((neighbor, iter(sorted(upstream_by_pid[neighbor], key=pid_sort_key))))
-
-
 def iter_full_upstream_by_distance(
     parcel_idx: int,
     immediate_upstream_indices: Sequence[Sequence[int]],

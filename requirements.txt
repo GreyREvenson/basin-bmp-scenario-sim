@@ -1,16 +1,3 @@
-numpy
-joblib
-pandas>=2.2
-python-calamine
-xlsxwriter
-geopandas
-shapely>=2.1
-pyproj
-matplotlib
-pyyaml
-pyarrow
-pytest
-requests
-rasterio
-pyogrio
-fiona
+# Run from the repository root: python -m pip install -r requirements.txt
+# Dependency groups are defined in pyproject.toml.
+-e .[annual,dev]

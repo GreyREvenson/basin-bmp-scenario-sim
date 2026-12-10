@@ -87,11 +87,13 @@ Named collections execute sequentially. `basin-bmp-run ... --workers N` override
 
 | Mode | Retained results |
 |---|---|
-| `summary` | Aggregates and any requested bounded samples. Supports the questions included in the saved summary. |
+| `summary` | Aggregates, configured trajectory history and optional samples. Supports the questions included in the saved summary. |
 | `compact` (default) | Aggregates and scalar evaluation records. Supports new scalar analysis criteria and exact distributions; `retain_metrics` may restrict the available metrics. |
 | `detailed` | Aggregates, inventories and full evaluation records in SQLite, including requested scientific diagnostics. Supports inventory reuse and reconstruction of requested curves from retained impacts or actual modeled sequence states. |
 
 With summary or compact retention, `execution.detail_ids` preserves full details for selected inventory IDs. Compact `retain_metrics` affects saved scalar records, not computed summaries. Set `diagnostics: true` in the evaluation definition to request supported scientific tables and modeled sequence states; the run requires detailed retention or selected `detail_ids` to save them. See [annual diagnostics](bundled_models/annual_execution.md#scientific-diagnostics). A partial set of detailed records is useful for inspection or inventory reuse; it is not a complete record of the original evaluated population.
+
+Trajectory history is a separate retention choice. The default `trajectory.history: sample` bounds stored paths and response-grid samples. Setting `history: all` retains every path and response-grid vector in the accumulator and saved summary, including with summary retention and no `detail_ids`. Its memory and checkpoint storage grow with the evaluation count and path sizes. Use sampled history for bounded trajectory storage; see [trajectory histories](ensemble_analysis.md#attributed-trajectories-and-budget-curves).
 
 Study preparation checks records-mode analysis against the actual inventory IDs selected for each strategy. Summary retention must preserve full details for every selected ID. Compact retention must preserve the required metrics for every evaluation; partial `detail_ids` cannot supply a metric omitted from the other records. If full details supply an omitted metric, they must cover every selected ID, including nonconsecutive IDs from a saved source. Rebuilding trajectory curves also requires complete physical inventories and the requested BMP impacts or actual model sequence states. Incompatible retention settings are rejected before scientific execution.
 
@@ -145,7 +147,7 @@ basin-bmp-run study.yaml outputs/study --resume
 
 Worker count and batch size may change, while scientific inputs and retention settings must remain unchanged. Use one writer per directory. Resume verifies completed strategies and restarts incomplete ones at committed boundaries. If computation completed but manifest publication failed, it verifies the checkpoint and finishes publication. Already published runs are checked against database identity, counts, configuration snapshots and summary. Failure before a usable checkpoint requires a fresh directory.
 
-Memory scales with prepared strategy/model state per worker and parameter set, metric/spatial support, reservoirs and one batch of results. Smaller batches reduce memory and recomputation but increase repeated asset-hashing overhead. Compact/detailed storage grows with retained records. Summary retention without selected details avoids per-evaluation storage. Exact external-storage quantiles and broader performance benchmarking remain outside the implemented workflow.
+With sampled trajectory history, memory scales with prepared strategy/model state per worker and parameter set, metric/spatial support, reservoirs and one batch of results. Each inventory's complete parameter-set and replicate grid is returned together. Smaller batches reduce buffered results and recomputation but increase repeated asset-hashing overhead. Compact/detailed storage grows with retained records. Summary retention without selected details or full trajectory history avoids per-evaluation record storage; selected inventory IDs still occupy metadata proportional to inventory count. Exact external-storage quantiles remain outside the implemented workflow. The [benchmark command](development.md#measure-study-execution) measures actual execution, reporting and storage for a chosen study.
 
 ## Reporting completed studies
 

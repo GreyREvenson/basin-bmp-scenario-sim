@@ -47,6 +47,14 @@ experiment:
     classification: mixed
     scope: realization
     description: Variation in uncertain physical BMP placement under this strategy
+  - name: conditional_scientific_inputs
+    classification: mixed
+    scope: realization
+    description: >-
+      Conditional variability in runoff forcing, RUSLE factors, concentrations,
+      and manure excretion/allocation, including shared HUC draws. Illustrative
+      uncertainty, not an empirical attribution of aleatory versus epistemic
+      variation.
 targets:
 - name: nitrogen_reduction
   metric: TN_export
