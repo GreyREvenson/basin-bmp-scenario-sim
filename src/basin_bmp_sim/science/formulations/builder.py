@@ -91,6 +91,26 @@ def validate_registered_formulation(formulation: Formulation) -> None:
     _resolve_registered_methods(formulation)
 
 
+def validate_formulation_selection(cfg: Mapping[str, Any]) -> Formulation:
+    """Check configuration and verify every selected implementation before a run.
+
+    Parameters
+    ----------
+    cfg : mapping
+        Annual scientific configuration whose formulation and registered
+        process/response implementations must agree.
+
+    Returns
+    -------
+    Formulation
+        Selected formulation after all declared process and BMP response
+        methods have been resolved successfully.
+    """
+    form = select_formulation(cfg)
+    validate_registered_formulation(form)
+    return form
+
+
 def build_method_plan(cfg: Mapping[str, Any], mode: str) -> ScientificMethodPlan:
     """Resolve the worker's actual mode and optional user formulation choice.
 

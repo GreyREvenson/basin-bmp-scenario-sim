@@ -23,7 +23,7 @@ from basin_bmp_sim.domain.annual_input_keys import (
 from basin_bmp_sim.domain.landscape import fingerprint_upstream
 from basin_bmp_sim.domain.parcel_graph import immediate_upstream_indices
 from basin_bmp_sim.science.formulations.plet_rusle.parameters import PLET_PATHWAY_VALUES
-from basin_bmp_sim.science.formulations.registry import validate_formulation_selection
+from basin_bmp_sim.science.formulations.builder import validate_formulation_selection
 
 
 def _outlet_values(table, column):

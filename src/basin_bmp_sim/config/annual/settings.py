@@ -209,7 +209,7 @@ def validate_config(cfg: Dict[str, Any]) -> None:
     unknown_top = sorted(str(key) for key in cfg if str(key).lower() not in allowed_top_level)
     if unknown_top:
         raise ValueError(f"Unknown configuration key(s): {unknown_top}")
-    from basin_bmp_sim.science.formulations.registry import validate_formulation_selection
+    from basin_bmp_sim.science.formulations.builder import validate_formulation_selection
     validate_formulation_selection(cfg)
 
     value = ci_get(cfg, "huc_parameters")

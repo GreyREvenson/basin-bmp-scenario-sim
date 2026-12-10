@@ -12,9 +12,9 @@ from basin_bmp_sim.science.bmp_response.registry import (
     BMPResponseMethod, RESPONSE_IMPLEMENTATIONS, resolve_response_method,
 )
 from basin_bmp_sim.science.formulations.builder import (
-    build_method_plan, validate_registered_formulation,
+    build_method_plan, validate_formulation_selection, validate_registered_formulation,
 )
-from basin_bmp_sim.science.formulations.registry import FORMULATIONS, validate_formulation_selection
+from basin_bmp_sim.science.formulations.registry import FORMULATIONS
 from basin_bmp_sim.science.formulations.methods import (
     PROCESS_IMPLEMENTATIONS, ProcessImplementation,
     resolve_process_method, resolve_plet_process_methods,

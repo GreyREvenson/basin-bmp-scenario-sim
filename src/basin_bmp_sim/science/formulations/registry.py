@@ -1,9 +1,10 @@
 """Supported, versioned scientific model formulations.
 
 Each definition names a compatible combination of process and BMP response
-methods. Registration and compatibility checks establish software support;
-they do not establish empirical validity for a particular study domain.
-Additional combinations require an explicit definition and implementation.
+methods. Selection checks the declared configuration against these definitions;
+the builder verifies their executable implementations. Software support does
+not establish empirical validity for a particular study domain. Additional
+combinations require an explicit definition and implementation.
 """
 from __future__ import annotations
 from dataclasses import dataclass
@@ -86,25 +87,4 @@ def select_formulation(cfg: Mapping[str, Any]) -> Formulation:
                 f"Unapproved BMP response method {method!r} for {kind!r} "
                 f"in formulation {requested!r}; currently approved: {approved!r}"
             )
-    return form
-
-
-def validate_formulation_selection(cfg: Mapping[str, Any]) -> Formulation:
-    """Check configuration and verify every selected implementation before a run.
-
-    Parameters
-    ----------
-    cfg : mapping
-        Annual scientific configuration whose formulation and registered
-        process/response implementations must agree.
-
-    Returns
-    -------
-    Formulation
-        Selected formulation after all declared process and BMP response
-        methods have been resolved successfully.
-    """
-    form = select_formulation(cfg)
-    from basin_bmp_sim.science.formulations.builder import validate_registered_formulation
-    validate_registered_formulation(form)
     return form

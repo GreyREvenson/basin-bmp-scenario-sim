@@ -3,11 +3,59 @@
 from __future__ import annotations
 
 import ast
+from graphlib import CycleError, TopologicalSorter
 from importlib import resources
 from pathlib import Path
+import subprocess
+import sys
+
+import pytest
 
 import basin_bmp_sim
 from basin_bmp_sim.verification.release_gate import audit_reference_evaluator
+from architecture_imports import import_targets
+
+
+def _module_name(source: Path, package: Path) -> str:
+    """Identify a package source module without importing its implementation.
+
+    Parameters
+    ----------
+    source : pathlib.Path
+        Python source file located inside the package.
+    package : pathlib.Path
+        Directory containing the top-level package initializer.
+
+    Returns
+    -------
+    str
+        Qualified module name, using the package name for initializer files.
+    """
+    parts = source.relative_to(package).with_suffix("").parts
+    if parts[-1] == "__init__":
+        parts = parts[:-1]
+    return ".".join((package.name, *parts))
+
+
+def _source_imports(source: Path, package: Path) -> tuple[tuple[str, int], ...]:
+    """Resolve explicit imports in a package file for boundary diagnostics.
+
+    Parameters
+    ----------
+    source : pathlib.Path
+        Python source file inspected without execution.
+    package : pathlib.Path
+        Top-level package directory used to resolve relative imports.
+
+    Returns
+    -------
+    tuple of tuple of str and int
+        Absolute import candidates paired with their original source lines.
+    """
+    return import_targets(
+        source.read_text(encoding="utf-8"), _module_name(source, package),
+        is_package=source.name == "__init__.py",
+    )
 
 
 def test_source_tree_has_single_package_and_no_legacy_alias_files():
@@ -81,21 +129,15 @@ def test_internal_python_imports_use_canonical_package_name():
         "basin_bmp_sim.execution.bmi_coupling",
     )
     for file in package.rglob("*.py"):
-        tree = ast.parse(file.read_text(encoding="utf-8"), filename=str(file))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                modules = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.module is not None:
-                modules = [node.module, *(f"{node.module}.{alias.name}" for alias in node.names)]
-            else:
-                continue
+        for module, line in _source_imports(file, package):
             assert not any(module == prefix or module.startswith(prefix + ".")
-                           for module in modules for prefix in retired), file
+                           for prefix in retired), (file, line, module)
 
 
 def test_numerical_analysis_is_separate_from_figure_rendering():
     """Keep numerical analysis usable independently of graphical presentation."""
-    analysis = Path(basin_bmp_sim.__file__).parent / "analysis"
+    package = Path(basin_bmp_sim.__file__).parent
+    analysis = package / "analysis"
     for file in analysis.rglob("*.py"):
         if file.is_relative_to(analysis / "reporting"):
             continue
@@ -103,11 +145,10 @@ def test_numerical_analysis_is_separate_from_figure_rendering():
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 assert not node.name.startswith("render_"), file
-            elif isinstance(node, ast.Import):
-                assert not any(alias.name.split(".")[0] == "matplotlib"
-                               for alias in node.names), file
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                assert node.module.split(".")[0] != "matplotlib", file
+        for module, line in _source_imports(file, package):
+            assert module.split(".")[0] != "matplotlib", (file, line, module)
+            assert not (module == "basin_bmp_sim.analysis.reporting" or
+                        module.startswith("basin_bmp_sim.analysis.reporting.")), (file, line, module)
 
 
 def test_packaged_scientific_asset_and_reference_evaluator_are_accessible():
@@ -123,14 +164,68 @@ def test_completed_outputs_and_analysis_do_not_import_execution():
     package = Path(basin_bmp_sim.__file__).parent
     for owner in ("outputs", "analysis"):
         for file in (package / owner).rglob("*.py"):
-            tree = ast.parse(file.read_text(encoding="utf-8"), filename=str(file))
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    names = [alias.name for alias in node.names]
-                elif isinstance(node, ast.ImportFrom) and node.module:
-                    names = [node.module]
-                else:
-                    continue
-                assert not any(name == "basin_bmp_sim.execution" or
-                               name.startswith("basin_bmp_sim.execution.")
-                               for name in names), file
+            for module, line in _source_imports(file, package):
+                assert not (module == "basin_bmp_sim.execution" or
+                            module.startswith("basin_bmp_sim.execution.")), (file, line, module)
+
+
+def test_formulation_registry_does_not_import_the_executable_builder():
+    """Keep formulation declarations independent of executable method binding."""
+    package = Path(basin_bmp_sim.__file__).parent
+    registry = package / "science" / "formulations" / "registry.py"
+    builder = "basin_bmp_sim.science.formulations.builder"
+    for module, line in _source_imports(registry, package):
+        assert not (module == builder or module.startswith(builder + ".")), (registry, line, module)
+
+
+def test_formulation_implementation_has_no_explicit_cross_module_import_cycles():
+    """Keep formulation composition acyclic without fixing its module layout."""
+    package = Path(basin_bmp_sim.__file__).parent
+    sources = {
+        _module_name(file, package): file
+        for file in (package / "science" / "formulations").rglob("*.py")
+    }
+    graph = {
+        module: {target for target, _ in _source_imports(file, package)
+                 if target in sources and target != module}
+        for module, file in sources.items()
+    }
+    try:
+        tuple(TopologicalSorter(graph).static_order())
+    except CycleError as exc:
+        pytest.fail("Formulation import cycle: " + " -> ".join(exc.args[1]))
+
+
+def test_formulation_registry_selection_does_not_load_scientific_implementations():
+    """Select formulation metadata without importing builders or numerical code."""
+    package = Path(basin_bmp_sim.__file__).parent
+    code = """
+import importlib.abc
+import sys
+
+sys.path.insert(0, sys.argv[1])
+blocked = (
+    "basin_bmp_sim.science.formulations.builder",
+    "basin_bmp_sim.science.formulations.methods",
+    "basin_bmp_sim.science.formulations.plet_rusle",
+    "basin_bmp_sim.science.bmp_response",
+    "basin_bmp_sim.science.annual",
+    "basin_bmp_sim.science.hydrology",
+    "basin_bmp_sim.science.sediment",
+)
+class BlockImplementation(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if any(fullname == prefix or fullname.startswith(prefix + ".") for prefix in blocked):
+            raise AssertionError("Registry loaded implementation: " + fullname)
+
+sys.meta_path.insert(0, BlockImplementation())
+from basin_bmp_sim.science.formulations.registry import select_formulation
+
+assert select_formulation({}).baseline_mode == "statistical"
+assert select_formulation({"load_generation": {"mode": "plet_rusle"}}).identifier == "plet_rusle_annual_v1"
+"""
+    completed = subprocess.run(
+        [sys.executable, "-I", "-S", "-c", code, str(package.parent)],
+        capture_output=True, text=True,
+    )
+    assert completed.returncode == 0, completed.stderr

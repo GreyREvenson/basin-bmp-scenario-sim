@@ -403,9 +403,18 @@ identifiers used for random streams, and
 belong to the current pass, so they cannot carry sampled values between
 evaluations.
 
-[Formulation construction](../src/basin_bmp_sim/science/formulations/builder.py)
-chooses statistical or PLET/RUSLE baseline calculations and configured process
-methods. [BMP-response methods](../src/basin_bmp_sim/science/bmp_response/registry.py),
+[The formulation registry](../src/basin_bmp_sim/science/formulations/registry.py)
+owns the supported definitions and configuration selection. It can be inspected
+without importing executable scientific methods. The
+[builder](../src/basin_bmp_sim/science/formulations/builder.py) owns
+`validate_formulation_selection`: it selects a definition, verifies its process
+and BMP-response implementations, and returns the validated definition. Annual
+configuration validation and input preparation call this builder entry point.
+The builder also constructs the method plan used by each realization. This
+dependency runs from the builder to the registry; the registry does not import
+the builder or its scientific implementations.
+
+[BMP-response methods](../src/basin_bmp_sim/science/bmp_response/registry.py),
 AFO processes, hydrology, sediment calculations, mass accounting and outlet
 delivery update that evaluation's state. Loads, efficiency, failure and other
 supported scientific draws can vary between replicates while the inventory
@@ -485,6 +494,14 @@ Choose regression coverage around the responsibility being changed:
   records and incremental summaries for the quantities they share.
 - **A6/A9:** exercise failed publication and cleanup as well as successful runs;
   confirm that failed work cannot acquire a completed manifest.
+
+The [package architecture tests](../tests/test_package_architecture.py) check
+dependency direction using resolved absolute and relative imports, including
+names imported from parent packages. Completed-output readers and numerical
+analysis stay independent of execution. Formulation definitions stay independent
+of their implementations, and the formulation modules have no explicit import
+cycles. These static checks complement the runtime tests of model-independent
+execution; dynamically constructed import names still require runtime coverage.
 
 ## Contributor checks
 

@@ -1,7 +1,7 @@
 """Approved formulations reject arbitrary, scientifically unreviewed mixes."""
 from __future__ import annotations
 import pytest
-from basin_bmp_sim.science.formulations.registry import validate_formulation_selection
+from basin_bmp_sim.science.formulations.builder import validate_formulation_selection
 from basin_bmp_sim.domain.practices import design_family, practice_report_name, resolve_practice
 
 
