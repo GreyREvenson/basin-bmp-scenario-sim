@@ -1,7 +1,8 @@
 """Parameter names, class labels, defaults and parcel overrides for PLET/RUSLE."""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Union
+from copy import deepcopy
+from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Mapping, Optional, Sequence, Union
 
 from basin_bmp_sim.common.columns import COL_PID
 
@@ -259,6 +260,11 @@ class _ParcelRowIndex:
         self.keys = keys
         self._numeric = None
         self._text = None
+        self._row_values = None
+        self._row_columns = None
+        self._row_attrs = None
+        self._row_allows_duplicate_labels = True
+        self._row_canonical_parameters = False
         if table is None or table.empty:
             self.defaults = ()
             self._nonnull = ()
@@ -333,8 +339,8 @@ class _ParcelRowIndex:
             exact = ()
         return self.defaults + exact
 
-    def select(self, pid):
-        """Select last-occurrence survivors without rescanning source rows.
+    def _selected_positions(self, pid) -> list[tuple[int, int]]:
+        """Resolve survivor ranks and source positions without materializing rows.
 
         Duplicates retain their order within defaults followed by exact rows.
         Series.duplicated keeps pandas' raw-label/null handling for callers
@@ -347,18 +353,88 @@ class _ParcelRowIndex:
 
         Returns
         -------
-        pandas.DataFrame
-            Selected copies of source rows, indexed by their positions within
-            the combined default/exact sequence. Requires a DataFrame source.
+        list of tuple of int
+            Each survivor's rank in the combined default/exact sequence and
+            its position in the source table, in retained order.
         """
         positions = self.positions(pid)
         ranks = range(len(positions))
         if self.keys is not None and positions:
             keep = ~self.keys.iloc[list(positions)].duplicated(keep="last").to_numpy()
             ranks = [i for i, retained in enumerate(keep) if retained]
-        selected = self.table.iloc[[positions[i] for i in ranks]].copy()
-        selected.index = list(ranks)
+        return [(rank, positions[rank]) for rank in ranks]
+
+    def select(self, pid):
+        """Copy surviving rows with their original combined-sequence ranks.
+
+        Parameters
+        ----------
+        pid : int or str
+            Parcel identifier whose matching table rows are requested.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Independent selected frame with unchanged columns and column
+            dtypes. Requires a DataFrame source.
+        """
+        selected_positions = self._selected_positions(pid)
+        selected = self.table.iloc[[position for _, position in selected_positions]].copy()
+        selected.index = [rank for rank, _ in selected_positions]
         return selected
+
+    def iter_rows(self, pid, *, canonical_parameters: bool = False) -> Iterator[pd.Series]:
+        """Yield fresh rows using one iterrows-compatible matrix per pass.
+
+        Parameters
+        ----------
+        pid : int or str
+            Parcel identifier whose surviving rows are requested.
+        canonical_parameters : bool, optional
+            Add or replace ``_canonical_parameter`` before pandas combines
+            column dtypes, matching parameter-row iteration. Concentration
+            rows retain the source frame's unmodified common dtype.
+
+        Yields
+        ------
+        pandas.Series
+            A copied surviving row named by its combined-sequence rank, with
+            independent values and metadata matching the previous iterrows
+            path. No distribution statistics are parsed here.
+
+        Notes
+        -----
+        The matrix is initialized only for a nonempty selection and belongs
+        to this transient index. Source tables must remain unchanged during
+        the processing pass. A fresh column index for each selection prevents
+        row-index metadata edits from reaching the source or later selections.
+        """
+        selected_positions = self._selected_positions(pid)
+        if not selected_positions:
+            return
+        import pandas as pd
+
+        if self._row_values is None or self._row_canonical_parameters != canonical_parameters:
+            frame = self.table
+            if canonical_parameters:
+                frame = frame.assign(
+                    _canonical_parameter=frame["parameter"].map(canonical_parameter_name)
+                )
+            self._row_values = frame.values
+            self._row_columns = frame.columns
+            self._row_attrs = deepcopy(frame.attrs)
+            self._row_allows_duplicate_labels = frame.flags.allows_duplicate_labels
+            self._row_canonical_parameters = canonical_parameters
+        values = self._row_values
+        attrs = self._row_attrs
+        allows_duplicate_labels = self._row_allows_duplicate_labels
+        columns = self._row_columns.copy(deep=True)
+        for rank, position in selected_positions:
+            row = pd.Series(values[position], index=columns, name=rank, copy=True)
+            if attrs:
+                row.attrs = deepcopy(attrs)
+            row.flags.allows_duplicate_labels = allows_duplicate_labels
+            yield row
 
 
 def _parameter_row_index(table: Optional[pd.DataFrame]) -> _ParcelRowIndex:
@@ -406,10 +482,4 @@ def _rows_for_pid(
         return []
 
     index = row_index if row_index is not None else _parameter_row_index(table)
-    combined = index.select(pid)
-    if combined.empty:
-        return []
-    combined = combined.assign(
-        _canonical_parameter=combined["parameter"].map(canonical_parameter_name)
-    )
-    return [row for _, row in combined.iterrows()]
+    return list(index.iter_rows(pid, canonical_parameters=True))

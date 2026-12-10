@@ -387,8 +387,18 @@ For PLET/RUSLE, each validation or sampling pass indexes its input rows before
 processing parcels. Parameter and concentration lookups preserve NULL-PID
 defaults, exact overrides and the surviving row order; hydrology retains its
 strict classification and parcel matching. The temporary indexes avoid repeated
-full-table scans and do not modify the prepared snapshot. Numeric parcel matching
-does not change the original parcel identifiers used for random streams, and
+full-table scans and do not modify the prepared snapshot. Parameter and
+concentration row access reuses a temporary values matrix for each input table,
+preserving pandas' row coercion without rebuilding a selected DataFrame for
+every parcel. Returned row values and metadata are isolated from the source
+table and later selections. Parameter
+rows keep their canonical-name column; concentration rows keep their original
+column set because numeric coercion can affect identifier and group strings.
+Statistics remain parsed after selection and the shared-draw cache check, so
+unused or overridden rows and rows covered by a cached draw are not eagerly
+interpreted. Matrix storage scales with its source table and is released with
+the current pass. Numeric parcel matching does not change the original parcel
+identifiers used for random streams, and
 `sample_group` still controls shared draws. Indexes and sampled-value caches
 belong to the current pass, so they cannot carry sampled values between
 evaluations.

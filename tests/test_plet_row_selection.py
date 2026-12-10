@@ -147,6 +147,22 @@ class ReferenceConcentrationRows:
             selected = selected.drop_duplicates(subset=["pollutant"], keep="last")
         return selected
 
+    def iter_rows(self, pid):
+        """Yield reference rows through the preceding frame-based iterator.
+
+        Parameters
+        ----------
+        pid : int or str
+            Query parcel identifier passed unchanged to reference selection.
+
+        Yields
+        ------
+        pandas.Series
+            Raw-pollutant survivors with the original pandas scalar coercion.
+        """
+        for _, row in self.select(pid).iterrows():
+            yield row
+
 
 class ReferenceHydrologyRows:
     """Select each hydrology row by the original strict table comparisons."""

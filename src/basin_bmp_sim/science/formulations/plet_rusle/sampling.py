@@ -147,8 +147,7 @@ def _sample_concentrations(ctx: Any, table: Optional[pd.DataFrame], parcel_ids: 
         if row_index is None:
             row_index = _ParcelRowIndex(table, None if table.empty else table["pollutant"])
         values: Dict[str, float] = {}
-        combined = row_index.select(pid)
-        for _, row in combined.iterrows():
+        for row in row_index.iter_rows(pid):
             pollutant = str(row["pollutant"]).strip().upper()
             variable_key, group_key = sample_group_key(
                 row, pid=str(pid), variable=pollutant
