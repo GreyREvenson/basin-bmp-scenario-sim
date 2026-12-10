@@ -347,6 +347,16 @@ meaning of the draw determines whether it represents variability, incomplete
 knowledge or a mixture; its position in the execution loop does not establish
 that interpretation.
 
+The combined [distribution validator](../src/basin_bmp_sim/config/input_distributions.py)
+parses each input row and converts its units once, then uses the same canonical
+statistics for numeric-schema and physical-domain checks. Numeric and unit
+errors anywhere in the table take priority over physical-bound errors. To keep
+that reporting order, the validator retains the first physical-error message
+while completing the remaining numeric checks. It retains no table-wide
+statistics cache and does not change the input frame. The standalone numeric
+and physical validators keep their separate contracts; a physical-only check
+skips rows without an applicable domain.
+
 Each prepared annual evaluator keeps a `PreparedAnnualInputs` snapshot for
 its parameter set. Its tables and lookup values are read-only by convention and
 reused across that evaluator's calls, avoiding repeated input processing.
@@ -372,6 +382,16 @@ owns the sampled baseline, changing loads, BMP responses and animal feeding
 operation (AFO) accounting. Both the context and mutable realization belong to
 one evaluation. The evaluator checks that the physical inventory's landscape,
 geometry and practices are compatible with the selected model.
+
+For PLET/RUSLE, each validation or sampling pass indexes its input rows before
+processing parcels. Parameter and concentration lookups preserve NULL-PID
+defaults, exact overrides and the surviving row order; hydrology retains its
+strict classification and parcel matching. The temporary indexes avoid repeated
+full-table scans and do not modify the prepared snapshot. Numeric parcel matching
+does not change the original parcel identifiers used for random streams, and
+`sample_group` still controls shared draws. Indexes and sampled-value caches
+belong to the current pass, so they cannot carry sampled values between
+evaluations.
 
 [Formulation construction](../src/basin_bmp_sim/science/formulations/builder.py)
 chooses statistical or PLET/RUSLE baseline calculations and configured process

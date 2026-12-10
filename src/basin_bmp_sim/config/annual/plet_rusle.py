@@ -11,6 +11,7 @@ import pandas as pd
 
 from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
     _plet_parameter_defaults,
+    _parameter_row_index,
     _rows_for_pid,
     canonical_parameter_name,
     normalize_plet_hsg,
@@ -123,8 +124,10 @@ def load_plet_rusle_tables(
     hydrology_source = _assemble_plet_hydrology_source(cfg, logger, **input_kwargs)
     parcel_pairs = {}
     if COL_PID in hydrology_source:
+        row_index = _parameter_row_index(plet_inputs)
         for pid in parcel_ids:
-            effective = {row["parameter"]: row["value"] for row in _rows_for_pid(plet_inputs, pid)}
+            effective = {row["parameter"]: row["value"]
+                         for row in _rows_for_pid(plet_inputs, pid, row_index=row_index)}
             parcel_pairs[pid] = (effective["land_cover"], effective["hsg"])
     plet_hydrology_lookup = _load_plet_hydrology_lookup(
         hydrology_source,
@@ -353,8 +356,10 @@ def _effective_plet_classification_pairs(
     """
 
     pairs: set[Tuple[str, str]] = set()
+    row_index = _parameter_row_index(table)
     for pid in map(str, parcel_ids):
-        effective = {canonical_parameter_name(row["parameter"]): row for row in _rows_for_pid(table, pid)}
+        effective = {canonical_parameter_name(row["parameter"]): row
+                     for row in _rows_for_pid(table, pid, row_index=row_index)}
         land_row = effective.get("land_cover")
         hsg_row = effective.get("hsg")
         if land_row is None or hsg_row is None:

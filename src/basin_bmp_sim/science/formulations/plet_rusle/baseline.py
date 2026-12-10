@@ -12,7 +12,10 @@ from basin_bmp_sim.science.afo.mass_balance import initialize_mass_balance
 
 from .parameters import apply_plet_parameter_defaults
 from .pathway_loads import calculate_plet_pathway_load_rates
-from .sampling import _sample_concentrations, _sample_parameter_table, _sample_plet_hydrology
+from .sampling import (
+    _HydrologyRowIndex, _sample_concentrations, _sample_parameter_table,
+    _sample_plet_hydrology,
+)
 from .state import PletRusleState
 
 
@@ -54,6 +57,7 @@ def initialize_plet_rusle_state(ctx: Any, *, process_methods=None) -> Tuple[np.n
     load_rates = np.zeros((len(parcel_ids), len(ctx.inputs.pollutants)), dtype=float)
     pathway_load_rates = np.zeros((len(parcel_ids), len(ctx.inputs.pollutants), len(PLET_PATHWAY_VALUES)), dtype=float)
     hydrology_cache: Dict[Tuple[str, str], float] = {}
+    hydrology_rows = _HydrologyRowIndex(ctx) if parcel_ids else None
     for i, pid in enumerate(parcel_ids):
         # Input completeness and concentration coverage are validated once in
         # input_config before scenario workers start.
@@ -63,6 +67,7 @@ def initialize_plet_rusle_state(ctx: Any, *, process_methods=None) -> Tuple[np.n
             plet[i]["hsg"],
             pid=pid,
             cache=hydrology_cache,
+            row_index=hydrology_rows,
         )
         combined = dict(plet[i])
         combined.update(derived_hydrology)

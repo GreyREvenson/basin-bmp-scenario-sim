@@ -14,6 +14,8 @@ from basin_bmp_sim.science.annual.parameters import sampling_kind_for_parameter
 from basin_bmp_sim.science.random_streams import scientific_stream
 
 from .parameters import (
+    _ParcelRowIndex,
+    _parameter_row_index,
     _rows_for_pid,
     canonical_parameter_name,
     normalize_plet_hsg,
@@ -75,9 +77,12 @@ def _sample_parameter_table(
     """
     sampled: List[Dict[str, Any]] = []
     cache: Dict[Tuple[str, str, str], Any] = {}
+    row_index = None
     for pid in parcel_ids:
+        if row_index is None:
+            row_index = _parameter_row_index(table)
         values: Dict[str, Any] = {}
-        for row in _rows_for_pid(table, str(pid)):
+        for row in _rows_for_pid(table, str(pid), row_index=row_index):
             parameter = canonical_parameter_name(row["parameter"])
             variable_key, group_key = sample_group_key(
                 row, pid=str(pid), variable=parameter
@@ -137,20 +142,12 @@ def _sample_concentrations(ctx: Any, table: Optional[pd.DataFrame], parcel_ids: 
     cache: Dict[Tuple[str, str], float] = {}
     if table is None:
         return [{} for _ in parcel_ids]
+    row_index = None
     for pid in parcel_ids:
+        if row_index is None:
+            row_index = _ParcelRowIndex(table, None if table.empty else table["pollutant"])
         values: Dict[str, float] = {}
-        defaults = table[table["pid"].isna()]
-        try:
-            target_pid = int(pid)
-            pids = pd.to_numeric(table["pid"], errors="coerce")
-            exact = table[table["pid"].notna() & (pids == target_pid)]
-        except (TypeError, ValueError):
-            exact = table[
-                table["pid"].notna() & (table["pid"].astype(str) == str(pid))
-            ]
-        combined = pd.concat([defaults, exact], ignore_index=True)
-        if not combined.empty:
-            combined = combined.drop_duplicates(subset=["pollutant"], keep="last")
+        combined = row_index.select(pid)
         for _, row in combined.iterrows():
             pollutant = str(row["pollutant"]).strip().upper()
             variable_key, group_key = sample_group_key(
@@ -170,6 +167,62 @@ def _sample_concentrations(ctx: Any, table: Optional[pd.DataFrame], parcel_ids: 
     return sampled
 
 
+class _HydrologyRowIndex:
+    """Index hydrology row positions without parsing distributions or drawing."""
+
+    def __init__(self, ctx) -> None:
+        """Prepare strict class and optional parcel keys for one baseline.
+
+        Parameters
+        ----------
+        ctx : Any
+            Scientific context providing the validated hydrology input table.
+
+        Raises
+        ------
+        ValueError
+            If no nonempty hydrology DataFrame is available.
+        """
+        generation = getattr(ctx.inputs, "load_generation", {}) or {}
+        self.table = generation.get("_hydrology_lookup_table")
+        if self.table is None or not isinstance(self.table, pd.DataFrame) or self.table.empty:
+            raise ValueError(
+                "plet_rusle requires validated curve-number and infiltration-fraction input tables"
+            )
+        self.by_parcel = "pid" in self.table
+        columns = [self.table[name].astype(str) for name in ("land_cover", "hsg", "parameter")]
+        if self.by_parcel:
+            columns.append(self.table["pid"].map(str))
+        self.positions: dict[tuple[str, ...], list[int]] = {}
+        for position, key in enumerate(zip(*columns)):
+            self.positions.setdefault(key, []).append(position)
+
+    def matching(self, land_cover, hsg, parameter, pid):
+        """Return strict class/parameter/PID matches, retaining duplicate rows.
+
+        Parameters
+        ----------
+        land_cover : str
+            Canonical land-cover classification.
+        hsg : str
+            Canonical hydrologic soil group.
+        parameter : str
+            Hydrology variable requested for this class pair.
+        pid : str
+            Exact string parcel key, used only for tables with a PID column.
+
+        Returns
+        -------
+        sequence of int
+            Matching source-row positions, including duplicate matches so
+            the sampler can retain its exact-one-row validation.
+        """
+        key = (land_cover, hsg, parameter)
+        if self.by_parcel:
+            key += (str(pid),)
+        return self.positions.get(key, ())
+
+
 def _sample_plet_hydrology(
     ctx: Any,
     land_cover: Any,
@@ -177,6 +230,7 @@ def _sample_plet_hydrology(
     *,
     pid: str,
     cache: Dict[Tuple[str, str], float],
+    row_index: Optional[_HydrologyRowIndex] = None,
 ) -> Dict[str, Any]:
     """Sample CN and infiltration fraction for one parcel's PLET class pair.
 
@@ -199,6 +253,9 @@ def _sample_plet_hydrology(
             Parcel identifier.
         cache : Dict[Tuple[str, str], float]
             Cache of previously sampled values.
+        row_index : _HydrologyRowIndex or None, optional
+            Transient row positions prepared once for this baseline. Direct
+            calls continue to resolve their context's table themselves.
 
         Returns
         -------
@@ -211,34 +268,22 @@ def _sample_plet_hydrology(
             If the validated hydrology lookup is unavailable, ambiguous, or lacks statistics for the requested class pair.
 
     """
-    load_generation = getattr(ctx.inputs, "load_generation", {}) or {}
-    table = load_generation.get("_hydrology_lookup_table")
-    if table is None or not isinstance(table, pd.DataFrame) or table.empty:
-        raise ValueError(
-            "plet_rusle requires validated curve-number and infiltration-fraction input tables"
-        )
-
+    index = row_index if row_index is not None else _HydrologyRowIndex(ctx)
     canonical_land_cover = normalize_plet_land_cover(land_cover)
     canonical_hsg = normalize_plet_hsg(hsg)
-    subset = table[
-        (table["land_cover"].astype(str) == canonical_land_cover)
-        & (table["hsg"].astype(str) == canonical_hsg)
-    ]
-    if "pid" in subset:
-        subset = subset[subset["pid"].map(str) == str(pid)]
     values: Dict[str, Any] = {
         "land_cover": canonical_land_cover,
         "hsg": canonical_hsg,
     }
     for parameter in _PLET_DERIVED_PARAMETERS:
-        rows = subset[subset["parameter"].astype(str) == parameter]
-        if len(rows) != 1:
+        positions = index.matching(canonical_land_cover, canonical_hsg, parameter, pid)
+        if len(positions) != 1:
             raise ValueError(
                 "PLET hydrology inputs must contain exactly one row for "
                 f"land_cover={canonical_land_cover}, hsg={canonical_hsg}, "
-                f"parameter={parameter}; found {len(rows)}"
+                f"parameter={parameter}; found {len(positions)}"
             )
-        row = rows.iloc[0]
+        row = index.table.iloc[positions[0]]
         stats = stats_from_row(
             row,
             {

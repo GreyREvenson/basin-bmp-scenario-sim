@@ -4,12 +4,14 @@ from __future__ import annotations
 from typing import Dict, Optional, Sequence
 import pandas as pd
 from basin_bmp_sim.science.formulations.plet_rusle.parameters import (
+    _ParcelRowIndex,
+    _parameter_row_index,
     _rows_for_pid,
     canonical_parameter_name,
     normalize_plet_hsg,
     normalize_plet_land_cover,
 )
-from basin_bmp_sim.common.columns import COL_PID, COL_POLLUTANT
+from basin_bmp_sim.common.columns import COL_POLLUTANT
 
 
 def validate_plet_input_table(table: pd.DataFrame, parcel_ids: Sequence[str]) -> pd.DataFrame:
@@ -66,8 +68,10 @@ def validate_plet_input_table(table: pd.DataFrame, parcel_ids: Sequence[str]) ->
             normalized.at[row_index, "value"] = normalize_plet_land_cover(value)
         else:
             normalized.at[row_index, "value"] = normalize_plet_hsg(value)
+    row_index = _parameter_row_index(normalized)
     for pid in map(str, parcel_ids):
-        effective = {canonical_parameter_name(row["parameter"]): row for row in _rows_for_pid(normalized, pid)}
+        effective = {canonical_parameter_name(row["parameter"]): row
+                     for row in _rows_for_pid(normalized, pid, row_index=row_index)}
         missing = [parameter for parameter in PLET_CLASSIFICATION_PARAMETERS if parameter not in effective]
         if missing:
             raise ValueError(f"PLET inputs for pid={pid} are missing required classifications: {missing}")
@@ -125,7 +129,16 @@ def validate_plet_runtime_inputs(
                 "supply 'sdr' instead"
             )
 
-    def effective_parameters(table: Optional[pd.DataFrame], pid: str) -> Dict[str, pd.Series]:
+    plet_rows = _parameter_row_index(plet_inputs)
+    rusle_rows = _parameter_row_index(rusle_inputs)
+    surface_rows = _ParcelRowIndex(pollutant_concentrations)
+    groundwater_rows = _ParcelRowIndex(groundwater_concentrations)
+    surface_pols = (None if pollutant_concentrations is None or pollutant_concentrations.empty
+                    else pollutant_concentrations[COL_POLLUTANT].astype(str))
+    groundwater_pols = (None if groundwater_concentrations is None or groundwater_concentrations.empty
+                        else groundwater_concentrations[COL_POLLUTANT].astype(str))
+
+    def effective_parameters(table: Optional[pd.DataFrame], pid: str, row_index) -> Dict[str, pd.Series]:
         """Return the effective parameter rows for a parcel.
 
         Parameters
@@ -135,6 +148,8 @@ def validate_plet_runtime_inputs(
             supplies no parameters.
         pid : str
             Parcel identifier.
+        row_index : _ParcelRowIndex
+            Transient index for this input table.
 
         Returns
         -------
@@ -143,16 +158,18 @@ def validate_plet_runtime_inputs(
         """
         if table is None:
             return {}
-        return {canonical_parameter_name(row["parameter"]): row for row in _rows_for_pid(table, pid)}
+        return {canonical_parameter_name(row["parameter"]): row
+                for row in _rows_for_pid(table, pid, row_index=row_index)}
 
-    def has_concentration(table: Optional[pd.DataFrame], pid: str, pollutant: str) -> bool:
+    def has_concentration(row_index, pols, pid: str, pollutant: str) -> bool:
         """Return whether a parcel has a pollutant concentration input.
 
         Parameters
         ----------
-        table : pandas.DataFrame or None
-            Surface or subsurface concentration rows keyed by parcel and pollutant,
-            including optional null-PID defaults.
+        row_index : _ParcelRowIndex
+            Surface or subsurface row positions, including null-PID defaults.
+        pols : pandas.Series or None
+            Raw pollutant labels converted to strings once for this table.
         pid : str
             Parcel identifier.
         pollutant : str
@@ -163,34 +180,27 @@ def validate_plet_runtime_inputs(
         bool
             ``True`` when a matching concentration input exists; otherwise ``False``.
         """
-        if table is None or table.empty:
+        if pols is None:
             return False
-        pols = table[COL_POLLUTANT].astype(str)
-        try:
-            target_pid = int(pid)
-            pids = pd.to_numeric(table[COL_PID], errors="coerce")
-            pid_match = table[COL_PID].isna() | (pids == target_pid)
-        except (TypeError, ValueError):
-            pid_match = table[COL_PID].isna() | (table[COL_PID].astype(str) == str(pid))
-        return bool((pid_match & (pols == pollutant)).any())
+        return any(pols.iloc[position] == pollutant for position in row_index.positions(pid))
 
     for pid in map(str, parcel_ids):
-        plet_effective = effective_parameters(plet_inputs, pid)
+        plet_effective = effective_parameters(plet_inputs, pid, plet_rows)
         missing_plet = [name for name in _REQUIRED_PLET_INPUTS if name not in plet_effective]
         if missing_plet:
             raise ValueError(f"PLET inputs for pid={pid} are missing required parameters: {missing_plet}")
-        rusle_effective = effective_parameters(rusle_inputs, pid)
+        rusle_effective = effective_parameters(rusle_inputs, pid, rusle_rows)
         if rusle_effective:
             missing_rusle = [name for name in _REQUIRED_RUSLE if name not in rusle_effective]
             if missing_rusle:
                 raise ValueError(f"RUSLE inputs for pid={pid} are incomplete; missing: {missing_rusle}")
         for pollutant in pollutants:
             pol = str(pollutant).upper()
-            if pol in {"TN", "TP"} and not has_concentration(pollutant_concentrations, pid, pol):
+            if pol in {"TN", "TP"} and not has_concentration(surface_rows, surface_pols, pid, pol):
                 raise ValueError(f"Surface concentration for pid={pid}, pollutant={pol} is required")
-            if pol != "TSS" and not has_concentration(groundwater_concentrations, pid, pol):
+            if pol != "TSS" and not has_concentration(groundwater_rows, groundwater_pols, pid, pol):
                 raise ValueError(
                     f"Subsurface concentration for pid={pid}, pollutant={pol} is required in plet_rusle mode"
                 )
-            if pol == "TSS" and not rusle_effective and not has_concentration(pollutant_concentrations, pid, pol):
+            if pol == "TSS" and not rusle_effective and not has_concentration(surface_rows, surface_pols, pid, pol):
                 raise ValueError(f"TSS for pid={pid} requires complete RUSLE inputs or a TSS concentration")

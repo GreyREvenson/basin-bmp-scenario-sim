@@ -235,7 +235,154 @@ def apply_plet_parameter_defaults(
     return out
 
 
-def _rows_for_pid(table: Optional[pd.DataFrame], pid: Union[int, str]) -> List[pd.Series]:
+class _ParcelRowIndex:
+    """Select parcel rows using transient positions into an unchanged table.
+
+    Numeric and textual PID indexes retain the lookup's original pandas
+    conversion rules. ``keys`` optionally identifies duplicate rows; its
+    values are not scientific statistics and no sampling occurs here.
+    """
+
+    def __init__(self, table: Optional[pd.DataFrame], keys=None) -> None:
+        """Prepare default row positions for one table-processing call.
+
+        Parameters
+        ----------
+        table : pandas.DataFrame or None
+            Unchanged source rows. Null PIDs supply defaults; ``None`` or an
+            empty table supplies no row positions.
+        keys : pandas.Series or None, optional
+            Duplicate keys aligned positionally with the source table. The
+            last matching occurrence survives when rows are selected.
+        """
+        self.table = table
+        self.keys = keys
+        self._numeric = None
+        self._text = None
+        if table is None or table.empty:
+            self.defaults = ()
+            self._nonnull = ()
+        else:
+            nulls = table[COL_PID].isna().to_numpy()
+            self.defaults = tuple(i for i, missing in enumerate(nulls) if missing)
+            self._nonnull = tuple(i for i, missing in enumerate(nulls) if not missing)
+
+    def _group_positions(self, values):
+        """Group source positions while preserving the converted PID dtype.
+
+        Parameters
+        ----------
+        values : pandas.Series
+            Numeric or textual PID values aligned with the source rows.
+
+        Returns
+        -------
+        tuple
+            Unique pandas PID labels and their source-position tuples. Rows
+            whose original PID is null remain separate default positions.
+        """
+        import pandas as pd
+
+        codes, labels = pd.factorize(values, sort=False)
+        groups = [[] for _ in labels]
+        for position in self._nonnull:
+            code = codes[position]
+            if code >= 0:
+                groups[code].append(position)
+        return pd.Index(labels), tuple(tuple(group) for group in groups)
+
+    def positions(self, pid) -> tuple[int, ...]:
+        """Return defaults followed by exact matches in their source order.
+
+        Parameters
+        ----------
+        pid : int or str
+            Query identifier. Integer-convertible queries use pandas numeric
+            matching; other queries use the original string comparison.
+
+        Returns
+        -------
+        tuple of int
+            Default and exact source-row positions before duplicate removal.
+        """
+        if self.table is None or self.table.empty:
+            return ()
+        import pandas as pd
+
+        try:
+            target = int(pid)
+            if self._numeric is None:
+                self._numeric = self._group_positions(
+                    pd.to_numeric(self.table[COL_PID], errors="coerce")
+                )
+            labels, groups = self._numeric
+            # pandas Boolean comparisons accept numeric zero/one, whereas
+            # a Boolean Index deliberately rejects integer get_loc keys.
+            if pd.api.types.is_bool_dtype(labels.dtype):
+                if target not in (0, 1):
+                    return self.defaults
+                target = bool(target)
+        except (TypeError, ValueError):
+            if self._text is None:
+                self._text = self._group_positions(self.table[COL_PID].astype(str))
+            labels, groups = self._text
+            target = str(pid)
+        try:
+            exact = groups[labels.get_loc(target)]
+        except KeyError:
+            exact = ()
+        return self.defaults + exact
+
+    def select(self, pid):
+        """Select last-occurrence survivors without rescanning source rows.
+
+        Duplicates retain their order within defaults followed by exact rows.
+        Series.duplicated keeps pandas' raw-label/null handling for callers
+        whose keys are not canonical parameter strings.
+
+        Parameters
+        ----------
+        pid : int or str
+            Parcel identifier whose matching table rows are requested.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Selected copies of source rows, indexed by their positions within
+            the combined default/exact sequence. Requires a DataFrame source.
+        """
+        positions = self.positions(pid)
+        ranks = range(len(positions))
+        if self.keys is not None and positions:
+            keep = ~self.keys.iloc[list(positions)].duplicated(keep="last").to_numpy()
+            ranks = [i for i, retained in enumerate(keep) if retained]
+        selected = self.table.iloc[[positions[i] for i in ranks]].copy()
+        selected.index = list(ranks)
+        return selected
+
+
+def _parameter_row_index(table: Optional[pd.DataFrame]) -> _ParcelRowIndex:
+    """Index canonical parameter keys once for a parcel-processing loop.
+
+    Parameters
+    ----------
+    table : pandas.DataFrame or None
+        Parameter rows containing PID and parameter labels, if available.
+
+    Returns
+    -------
+    _ParcelRowIndex
+        Transient row-selection metadata with canonical duplicate keys.
+    """
+    keys = (None if table is None or table.empty
+            else table["parameter"].map(canonical_parameter_name))
+    return _ParcelRowIndex(table, keys)
+
+
+def _rows_for_pid(
+    table: Optional[pd.DataFrame], pid: Union[int, str], *,
+    row_index: Optional[_ParcelRowIndex] = None,
+) -> List[pd.Series]:
     """Resolve NULL default rows plus parcel-specific overrides for one parcel.
 
     Parameters
@@ -246,6 +393,8 @@ def _rows_for_pid(table: Optional[pd.DataFrame], pid: Union[int, str]) -> List[p
     pid : int or str
         Parcel identifier whose default and overriding parameter rows are
         requested.
+    row_index : _ParcelRowIndex or None, optional
+        Transient index prepared once for this table and processing loop.
 
     Returns
     -------
@@ -256,22 +405,11 @@ def _rows_for_pid(table: Optional[pd.DataFrame], pid: Union[int, str]) -> List[p
     if table is None or table.empty:
         return []
 
-    import pandas as pd
-
-    default_rows = table[table[COL_PID].isna()]
-    try:
-        target_pid = int(pid)
-        numeric_pids = pd.to_numeric(table[COL_PID], errors="coerce")
-        exact_rows = table[table[COL_PID].notna() & (numeric_pids == target_pid)]
-    except (TypeError, ValueError):
-        exact_rows = table[
-            table[COL_PID].notna() & (table[COL_PID].astype(str) == str(pid))
-        ]
-    combined = pd.concat([default_rows, exact_rows], ignore_index=True)
+    index = row_index if row_index is not None else _parameter_row_index(table)
+    combined = index.select(pid)
     if combined.empty:
         return []
     combined = combined.assign(
         _canonical_parameter=combined["parameter"].map(canonical_parameter_name)
     )
-    combined = combined.drop_duplicates(subset=["_canonical_parameter"], keep="last")
     return [row for _, row in combined.iterrows()]

@@ -268,6 +268,10 @@ def test_plet_initialization_uses_full_hydrologic_parcel_universe(monkeypatch) -
             pollutant_concentrations=object(),
             groundwater_concentrations=None,
             pollutants=['TSS'],
+            load_generation={"_hydrology_lookup_table": pd.DataFrame([
+                {"land_cover": "cropland", "hsg": "B", "parameter": "cn", "value": 75.0},
+                {"land_cover": "cropland", "hsg": "B", "parameter": "infiltration_fraction", "value": 0.2},
+            ])},
         ),
     )
 
