@@ -605,31 +605,73 @@ compare larger ensembles before concluding that memory has reached its bound.
 
 ## Package verification
 
-Build a wheel (an installable Python package archive), install it in a fresh
-environment outside the checkout and check its dependencies. Replace the wheel
-path below with the actual build artifact.
+Build one wheel (an installable Python package archive) and create a fresh
+virtual environment without system site packages. Run these commands from the
+repository root; choose new environment and evidence directories.
 
 ```bash
 python -m pip wheel --no-deps -w dist .
-python -m pip install "/path/to/dist/basin_bmp_sim-0.1.0-py3-none-any.whl[reporting]"
-python -m pip check
-python -m pip show -f basin-bmp-sim
+python -m venv ../basin-bmp-wheel-env
 ```
 
-Confirm that the wheel includes `reference_backend/inventory_demo.py`, the
-bundled manure excretion reference CSV and the license. Copy
-`examples/independent` into an otherwise fresh working directory and exercise
-the installed commands:
+Activate that environment so `python` selects its interpreter:
+
+| Shell | Activation command from the repository root |
+|---|---|
+| Bash | `source ../basin-bmp-wheel-env/bin/activate` |
+| Windows Command Prompt | `..\basin-bmp-wheel-env\Scripts\activate.bat` |
+| Windows PowerShell | `..\basin-bmp-wheel-env\Scripts\Activate.ps1` |
+
+The [installed-distribution helper](../scripts/verify_installed_distribution.py)
+copies the independent examples and runs the installed commands in an external
+workspace. It rejects editable installations, inherited system packages and
+project imports outside the new environment. Use the actual wheel filename if
+the project version differs from this example. Complete the core stage before
+installing reporting dependencies:
 
 ```bash
-basin-bmp-run examples/independent/study.yaml outputs/independent
-basin-bmp-report outputs/independent
+python -I -m pip install dist/basin_bmp_sim-0.1.0-py3-none-any.whl
+python -I scripts/verify_installed_distribution.py core examples/independent ../installed-wheel-evidence --wheel dist/basin_bmp_sim-0.1.0-py3-none-any.whl
+python -I -m pip install "dist/basin_bmp_sim-0.1.0-py3-none-any.whl[reporting]"
+python -I scripts/verify_installed_distribution.py reporting examples/independent ../installed-wheel-evidence --wheel dist/basin_bmp_sim-0.1.0-py3-none-any.whl
 ```
 
-Check completion in `study_manifest.json` and `report/report_manifest.json`.
-The manually triggered [dependency workflow](../.github/workflows/dependency-verification.yml)
-runs regression/documentation checks and installed core-wheel workflows on
-Linux and Windows.
+Each stage runs `pip check`, verifies installed wheel member bytes and metadata,
+and preserves command logs. The core stage checks all three scientific modes,
+generated and saved inventory sources, and numerical analysis without plotting
+or annual-model dependencies. The reporting stage runs the original summary
+study, creates figures and collects the actual host's acceptance/portability
+evidence. Its verification copy changes only `execution.retention` to `detailed`
+and `execution.batch_size` to 2, preserving the 144-evaluation scientific grid.
+This makes the serial/spawn comparison include all individual responses as well
+as summaries. The original example files remain unchanged.
+
+`core.json` and `reporting.json` identify successful stages. `logs/` retains
+command output, `workspace/` retains the copied inputs and run artifacts, and
+`evidence/` contains evaluator acceptance and the actual host's portability
+report. Reporting requires the same wheel, helper, interpreter and completed
+core artifacts. A failed stage keeps its logs. For a complete retry, use a fresh
+environment and evidence directory, starting with core dependencies. Reports remain unsigned local
+observations, and absent platform evidence remains absent.
+
+### Automated Windows and Linux checks
+
+Run the manually triggered
+[Dependency verification workflow](../.github/workflows/dependency-verification.yml)
+from GitHub Actions on the branch being reviewed. It builds one wheel and gives
+that same artifact, helper and example inputs to fresh Linux and Windows jobs.
+The installed-wheel jobs operate outside a checkout. They publish separate host
+artifacts, and a final job validates both completed stage receipts before
+submitting scientific evidence to the existing release gate. A missing or
+unfinished host remains pending; mismatched or changed complete evidence fails.
+
+Inspect `installed-wheel-Linux`, `installed-wheel-Windows` and
+`architecture-release-readiness` alongside the regression-matrix artifacts.
+The matrix checks its two configured Python/pandas combinations, documentation,
+water-quality integration and docstrings. The readiness JSON covers evaluator
+evidence; acceptance of the whole change also requires the regression jobs to
+succeed. Workflow configuration alone does not establish a Windows or Linux
+result; inspect the actual completed run and its artifacts.
 
 ## Release evidence
 
@@ -649,6 +691,12 @@ first two selected inventories for every strategy/parameter set using replicate
 1, including repeated and fresh-instance evaluations and a caller-failure
 cleanup case. Portability compares serial/spawned scientific summaries and all
 retained records, then checks completed resume and reporting.
+
+The shipped independent study uses summary retention, so that direct command
+compares summaries and zero individual response records. Use the installed
+helper above for a separate detailed fixture, or explicitly set detailed
+retention in matching verification studies on both hosts when complete
+individual-response comparison is required.
 
 Place both hosts' reports together and review them:
 

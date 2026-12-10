@@ -1,6 +1,8 @@
 name: Dependency verification
 on:
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   test:
     strategy:
@@ -19,26 +21,143 @@ jobs:
       - run: python -m pip install -e ".[annual,dev]" "pandas==${{ matrix.stack.pandas }}"
       - run: python -m pip check
       - run: python -m pip freeze
-      - run: python -m pytest tests
-      - run: python -m pytest scripts/test_documentation.py
-  core-wheel:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+      - run: python -m pytest tests scripts/test_documentation.py scripts/test_water_quality_integration.py --junitxml=test-results.xml
+      - run: python scripts/check_docstrings.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: tests-${{ matrix.os }}-python-${{ matrix.stack.python }}
+          path: test-results.xml
+          if-no-files-found: error
+  build-wheel:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: python -m pip wheel --no-deps -w dist .
-      - run: python -c "import glob, subprocess, sys; subprocess.check_call([sys.executable, '-m', 'pip', 'install', glob.glob('dist/*.whl')[0]])"
-      - run: python -m pip check
-      - run: basin-bmp-generate examples/independent/strategy.yaml outputs/inventories
-      - run: basin-bmp-stream outputs/inventories examples/independent/experiment.yaml outputs/manual/stream --source-kind inventory --retention detailed --workers 2
-      - run: basin-bmp-analyze examples/independent/analysis.yaml outputs/decision_report.json
-      - run: basin-bmp-stream examples/independent/strategy.yaml examples/independent/experiment.yaml outputs/stream --retention summary --workers 2
-      - run: python -m pip install matplotlib
-      - run: basin-bmp-run examples/independent/study.yaml outputs/study
-      - run: basin-bmp-report outputs/study
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installed-distribution-inputs
+          path: |
+            dist/*.whl
+            scripts/verify_installed_distribution.py
+            examples/independent/
+          if-no-files-found: error
+  installed-wheel:
+    needs: build-wheel
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          name: installed-distribution-inputs
+          path: ${{ runner.temp }}/basin-bmp-wheel-inputs
+      - name: Install the core wheel in a fresh environment
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          root = Path(os.environ['RUNNER_TEMP'])
+          environment = root / 'basin-bmp-wheel-env'
+          subprocess.run([sys.executable, '-m', 'venv', str(environment)], check=True)
+          python = environment / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
+          wheel, = (root / 'basin-bmp-wheel-inputs/dist').glob('*.whl')
+          subprocess.run([str(python), '-I', '-m', 'pip', 'install', str(wheel)], check=True, cwd=root)
+          subprocess.run([str(python), '-I', '-m', 'pip', 'check'], check=True, cwd=root)
+      - name: Verify core commands without scientific or plotting extras
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          import subprocess
+          root = Path(os.environ['RUNNER_TEMP'])
+          inputs = root / 'basin-bmp-wheel-inputs'
+          python = root / 'basin-bmp-wheel-env' / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
+          wheel, = (inputs / 'dist').glob('*.whl')
+          subprocess.run([str(python), '-I', str(inputs / 'scripts/verify_installed_distribution.py'),
+                          'core', str(inputs / 'examples/independent'), str(root / 'basin-bmp-acceptance'),
+                          '--wheel', str(wheel)], check=True, cwd=root)
+      - name: Add reporting and collect actual-host portability evidence
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          import subprocess
+          root = Path(os.environ['RUNNER_TEMP'])
+          inputs = root / 'basin-bmp-wheel-inputs'
+          python = root / 'basin-bmp-wheel-env' / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
+          wheel, = (inputs / 'dist').glob('*.whl')
+          subprocess.run([str(python), '-I', '-m', 'pip', 'install', str(wheel) + '[reporting]'], check=True, cwd=root)
+          subprocess.run([str(python), '-I', '-m', 'pip', 'check'], check=True, cwd=root)
+          subprocess.run([str(python), '-I', str(inputs / 'scripts/verify_installed_distribution.py'),
+                          'reporting', str(inputs / 'examples/independent'), str(root / 'basin-bmp-acceptance'),
+                          '--wheel', str(wheel)], check=True, cwd=root)
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: installed-wheel-${{ runner.os }}
+          path: ${{ runner.temp }}/basin-bmp-acceptance/
+          if-no-files-found: error
+  release-evidence:
+    needs: [test, build-wheel, installed-wheel]
+    if: always() && needs.build-wheel.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          name: installed-distribution-inputs
+          path: ${{ runner.temp }}/basin-bmp-wheel-inputs
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installed-wheel-*
+          merge-multiple: false
+          path: ${{ runner.temp }}/basin-bmp-host-reports
+      - name: Review matching Windows and Linux evidence
+        shell: python
+        run: |
+          import importlib.util
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          root = Path(os.environ['RUNNER_TEMP'])
+          inputs = root / 'basin-bmp-wheel-inputs'
+          environment = root / 'basin-bmp-gate-env'
+          subprocess.run([sys.executable, '-m', 'venv', str(environment)], check=True)
+          python = environment / 'bin/python'
+          wheel, = (inputs / 'dist').glob('*.whl')
+          subprocess.run([str(python), '-I', '-m', 'pip', 'install', str(wheel)], check=True, cwd=root)
+          reports = root / 'basin-bmp-host-reports'
+          spec = importlib.util.spec_from_file_location('installed_verification', inputs / 'scripts/verify_installed_distribution.py')
+          helper = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(helper)
+          hosts = {system: helper.completed_host_evidence(reports / ('installed-wheel-' + system), wheel, system)
+                   for system in ('Linux', 'Windows')}
+          command = [str(python), '-I', '-m', 'basin_bmp_sim.verification.release_gate',
+                     '--report', str(root / 'basin-bmp-readiness.json'), '--require-ready']
+          acceptance = next((host['acceptance'] for host in hosts.values() if host is not None), None)
+          if acceptance is not None:
+              command.extend(['--acceptance', str(acceptance)])
+          for system, host in hosts.items():
+              if host is not None:
+                  command.extend(['--' + system.lower(), str(host['portability'])])
+          subprocess.run(command, check=True, cwd=root)
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: architecture-release-readiness
+          path: ${{ runner.temp }}/basin-bmp-readiness.json
+          if-no-files-found: error
